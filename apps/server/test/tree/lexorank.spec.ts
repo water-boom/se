@@ -56,6 +56,21 @@ describe('LexoRankService (COMP-01 Base-36 Infinite Precision Ordering)', () => 
       const r2 = service.calculateMidRank('100', '200');
       expect(r1).toBe(r2);
     });
+
+    it('correctly handles all-zeros boundary without generating greater rank', () => {
+      // '0000' is strictly smaller than '00000'
+      const smaller = service.generateBetween(null, '00000');
+      expect(smaller < '00000').toBe(true);
+      expect(smaller).toBe('0000');
+
+      // '0' has reached the absolute lower bound in Base-36 space
+      expect(() => service.generateBetween(null, '0')).toThrow(BadRequestException);
+    });
+
+    it('detects exhausted space on trailing-zeros expansion and throws BadRequestException', () => {
+      // Between 'h00000' and 'h000000', there is no valid Base-36 string in open interval
+      expect(() => service.generateBetween('h00000', 'h000000')).toThrow(BadRequestException);
+    });
   });
 
   describe('Tree Cycle Validation (validateCycle)', () => {

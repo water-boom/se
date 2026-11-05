@@ -457,3 +457,37 @@ export interface WsVersionRestoredEvent {
   docId: string;
   newVersion: number;
 }
+
+// ------------------------------------------------------------------------------
+// 13. 辅助查询与操作 DTO (Auxiliary DTOs)
+// ------------------------------------------------------------------------------
+
+export interface TrashItemDto {
+  id: string;
+  title: string;
+  deletedAt: string;
+  deletedBy: string;
+  originalParentId: string | null;
+}
+
+export interface BindTagDto {
+  tagId: string;
+}
+
+export interface VersionDiffQueryDto {
+  v1: number;
+  v2: number;
+}
+
+export type ExportFormat = 'md' | 'markdown' | 'pdf' | 'html';
+
+export interface ExportQueryDto {
+  format: ExportFormat;
+}
+
+export interface AuditLogQueryDto extends PaginationQuery {
+  action?: string;
+  userId?: string;
+  startDate?: string;
+  endDate?: string;
+}

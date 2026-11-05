@@ -50,6 +50,12 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       switch (exception.code) {
+        case 'P2000': {
+          status = HttpStatus.BAD_REQUEST;
+          code = HttpStatus.BAD_REQUEST;
+          message = '输入内容超出字段允许的最大长度限制 (Value too long for column)';
+          break;
+        }
         case 'P2002': {
           status = HttpStatus.CONFLICT;
           code = HttpStatus.CONFLICT;
@@ -79,7 +85,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         }
       }
     } else if (exception instanceof Error) {
-      message = exception.message || 'Internal Server Error';
+      const isProduction = process.env.NODE_ENV === 'production';
+      message = isProduction ? 'Internal Server Error' : (exception.message || 'Internal Server Error');
       this.logger.error(`Unhandled exception: ${exception.message}`, exception.stack);
     } else {
       this.logger.error('Unknown exception caught', exception);

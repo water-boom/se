@@ -228,7 +228,7 @@ model UserFavorite {
   userId      String    @map("user_id") @db.VarChar(36)
   workspaceId String    @map("workspace_id") @db.VarChar(36)
   docId       String    @map("doc_id") @db.VarChar(36)
-  rank        String    @default("0|100000:") @db.VarChar(64)
+  rank        String    @default("h00000") @db.VarChar(64)
   createdAt   DateTime  @default(now()) @map("created_at")
 
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)

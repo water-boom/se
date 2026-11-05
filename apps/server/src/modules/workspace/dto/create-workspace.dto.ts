@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
 import { CreateWorkspaceDto } from '@syncnote/shared';
 
 export class CreateWorkspaceRequestDto implements CreateWorkspaceDto {
@@ -9,9 +9,9 @@ export class CreateWorkspaceRequestDto implements CreateWorkspaceDto {
 
   @IsString({ message: 'Slug 必须为字符串' })
   @IsNotEmpty({ message: 'Slug 不能为空' })
-  @MaxLength(50, { message: 'Slug 不能超过 50 字符' })
-  @Matches(/^[a-z0-9-]+$/, {
-    message: 'Slug 仅支持小写字母、数字和中划线 (-)',
+  @Length(3, 30, { message: 'Slug 长度必须在 3 到 30 个字符之间' })
+  @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/, {
+    message: 'Slug 仅支持小写字母、数字和中划线 (-)，且不能以中划线开头或结尾',
   })
   slug: string;
 
