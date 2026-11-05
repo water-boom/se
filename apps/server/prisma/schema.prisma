@@ -1,0 +1,259 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String            @id @default(uuid()) @db.VarChar(36)
+  email        String            @unique(map: "uk_user_email") @db.VarChar(100)
+  passwordHash String            @map("password_hash") @db.VarChar(100)
+  username     String            @db.VarChar(50)
+  avatarUrl    String?           @map("avatar_url") @db.VarChar(255)
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  workspaces   Workspace[]       @relation("WorkspaceOwner")
+  memberships  WorkspaceMember[]
+  createdDocs  Document[]        @relation("DocCreator")
+  lockedDocs   Document[]        @relation("DocLocker")
+  versions     DocumentVersion[]
+  acls         DocumentAcl[]
+  shares       DocumentShare[]
+  comments     Comment[]
+  favorites    UserFavorite[]
+  attachments  Attachment[]
+  auditLogs    AuditLog[]
+
+  @@map("user")
+}
+
+model Workspace {
+  id          String            @id @default(uuid()) @db.VarChar(36)
+  name        String            @db.VarChar(100)
+  slug        String            @unique(map: "uk_workspace_slug") @db.VarChar(50)
+  ownerId     String            @map("owner_id") @db.VarChar(36)
+  icon        String?           @db.VarChar(50)
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  owner       User              @relation("WorkspaceOwner", fields: [ownerId], references: [id])
+  members     WorkspaceMember[]
+  documents   Document[]
+  tags        Tag[]
+  favorites   UserFavorite[]
+  attachments Attachment[]
+  auditLogs   AuditLog[]
+
+  @@map("workspace")
+}
+
+model WorkspaceMember {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  workspaceId String    @map("workspace_id") @db.VarChar(36)
+  userId      String    @map("user_id") @db.VarChar(36)
+  role        String    @default("EDITOR") @db.VarChar(20)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId], map: "uk_ws_user")
+  @@map("workspace_member")
+}
+
+model Document {
+  id             String            @id @default(uuid()) @db.VarChar(36)
+  workspaceId    String            @map("workspace_id") @db.VarChar(36)
+  parentId       String?           @map("parent_id") @db.VarChar(36)
+  treePath       String            @map("tree_path") @db.VarChar(1024)
+  rank           String            @db.VarChar(64)
+  title          String            @default("无标题") @db.VarChar(200)
+  contentAst     Json              @default("{\"type\":\"doc\",\"content\":[]}") @map("content_ast") @db.JsonB
+  contentMd      String            @default("") @map("content_md") @db.Text
+  currentVersion Int               @default(1) @map("current_version")
+  isRestricted   Boolean           @default(false) @map("is_restricted")
+  isLocked       Boolean           @default(false) @map("is_locked")
+  lockedBy       String?           @map("locked_by") @db.VarChar(36)
+  isDeleted      Boolean           @default(false) @map("is_deleted")
+  createdBy      String            @map("created_by") @db.VarChar(36)
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  workspace      Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent         Document?         @relation("DocHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children       Document[]        @relation("DocHierarchy")
+  creator        User              @relation("DocCreator", fields: [createdBy], references: [id])
+  locker         User?             @relation("DocLocker", fields: [lockedBy], references: [id])
+
+  versions       DocumentVersion[]
+  acls           DocumentAcl[]
+  shares         DocumentShare[]
+  comments       Comment[]
+  attachments    Attachment[]
+  favorites      UserFavorite[]
+  tags           RelDocumentTag[]
+  auditLogs      AuditLog[]
+
+  @@index([workspaceId, parentId, isDeleted, rank], map: "idx_doc_ws_parent_rank")
+  @@index([treePath], map: "idx_doc_tree_path")
+  @@index([isDeleted], map: "idx_doc_deleted")
+  @@map("document")
+}
+
+model DocumentVersion {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  docId       String   @map("doc_id") @db.VarChar(36)
+  versionNum  Int      @map("version_num")
+  title       String   @db.VarChar(200)
+  contentAst  Json     @map("content_ast") @db.JsonB
+  contentMd   String   @map("content_md") @db.Text
+  changeNote  String?  @map("change_note") @db.VarChar(255)
+  authorId    String   @map("author_id") @db.VarChar(36)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  document    Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+  author      User     @relation(fields: [authorId], references: [id])
+
+  @@unique([docId, versionNum], map: "uk_doc_version")
+  @@map("document_version")
+}
+
+model DocumentAcl {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  docId      String   @map("doc_id") @db.VarChar(36)
+  userId     String   @map("user_id") @db.VarChar(36)
+  permission String   @default("READ") @db.VarChar(20)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  document   Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([docId, userId], map: "uk_doc_acl_user")
+  @@map("document_acl")
+}
+
+model DocumentShare {
+  id           String    @id @default(uuid()) @db.VarChar(36)
+  docId        String    @map("doc_id") @db.VarChar(36)
+  shareToken   String    @unique(map: "uk_share_token") @map("share_token") @db.VarChar(64)
+  passwordHash String?   @map("password_hash") @db.VarChar(100)
+  permission   String    @default("READ") @db.VarChar(20)
+  allowExport  Boolean   @default(true) @map("allow_export")
+  expiresAt    DateTime? @map("expires_at")
+  createdBy    String    @map("created_by") @db.VarChar(36)
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  document     Document  @relation(fields: [docId], references: [id], onDelete: Cascade)
+  creator      User      @relation(fields: [createdBy], references: [id])
+
+  @@index([docId], map: "idx_share_doc_id")
+  @@map("document_share")
+}
+
+model Comment {
+  id           String    @id @default(uuid()) @db.VarChar(36)
+  docId        String    @map("doc_id") @db.VarChar(36)
+  parentId     String?   @map("parent_id") @db.VarChar(36)
+  anchorMarkId String?   @map("anchor_mark_id") @db.VarChar(64)
+  content      String    @db.Text
+  isResolved   Boolean   @default(false) @map("is_resolved")
+  authorId     String    @map("author_id") @db.VarChar(36)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  document     Document  @relation(fields: [docId], references: [id], onDelete: Cascade)
+  author       User      @relation(fields: [authorId], references: [id])
+  parent       Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies      Comment[] @relation("CommentReplies")
+
+  @@index([docId, anchorMarkId, isResolved], map: "idx_comment_doc")
+  @@map("comment")
+}
+
+model Attachment {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  workspaceId String    @map("workspace_id") @db.VarChar(36)
+  docId       String?   @map("doc_id") @db.VarChar(36)
+  filename    String    @db.VarChar(255)
+  fileKey     String    @map("file_key") @db.VarChar(512)
+  fileSize    BigInt    @map("file_size")
+  mimeType    String    @map("mime_type") @db.VarChar(100)
+  fileSha256  String    @map("file_sha256") @db.VarChar(64)
+  createdBy   String    @map("created_by") @db.VarChar(36)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  document    Document? @relation(fields: [docId], references: [id], onDelete: SetNull)
+  creator     User      @relation(fields: [createdBy], references: [id])
+
+  @@index([docId], map: "idx_attachment_doc_id")
+  @@index([workspaceId, fileSha256], map: "idx_attachment_sha")
+  @@map("attachment")
+}
+
+model Tag {
+  id          String           @id @default(uuid()) @db.VarChar(36)
+  workspaceId String           @map("workspace_id") @db.VarChar(36)
+  name        String           @db.VarChar(50)
+  color       String           @default("#108ee9") @db.VarChar(20)
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  documents   RelDocumentTag[]
+
+  @@unique([workspaceId, name], map: "uk_ws_tag_name")
+  @@map("tag")
+}
+
+model RelDocumentTag {
+  docId     String   @map("doc_id") @db.VarChar(36)
+  tagId     String   @map("tag_id") @db.VarChar(36)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  document  Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+  tag       Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([docId, tagId])
+  @@index([tagId, docId], map: "idx_reltag_tag")
+  @@map("rel_document_tag")
+}
+
+model UserFavorite {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  userId      String    @map("user_id") @db.VarChar(36)
+  workspaceId String    @map("workspace_id") @db.VarChar(36)
+  docId       String    @map("doc_id") @db.VarChar(36)
+  rank        String    @default("0|100000:") @db.VarChar(64)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  document    Document  @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, docId], map: "uk_fav_user_doc")
+  @@index([userId, workspaceId, rank], map: "idx_fav_order")
+  @@map("user_favorite")
+}
+
+model AuditLog {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  workspaceId String    @map("workspace_id") @db.VarChar(36)
+  docId       String?   @map("doc_id") @db.VarChar(36)
+  userId      String?   @map("user_id") @db.VarChar(36)
+  action      String    @db.VarChar(50)
+  details     Json?     @db.JsonB
+  ipAddress   String?   @map("ip_address") @db.VarChar(50)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  document    Document? @relation(fields: [docId], references: [id], onDelete: Cascade)
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, docId, createdAt(sort: Desc)], map: "idx_audit_ws_doc")
+  @@map("audit_log")
+}
