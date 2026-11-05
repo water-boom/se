@@ -129,9 +129,6 @@ describe('LexoRankService (COMP-01 Base-36 Infinite Precision Ordering)', () => 
 
       for (let i = 0; i < count; i++) {
         const mid = service.generateBetween(leftBoundary, rightBoundary);
-        if (!(leftBoundary < mid && mid < rightBoundary)) {
-          console.error(`FAILED AT ${i}: left=${leftBoundary}, mid=${mid}, right=${rightBoundary}`);
-        }
         expect(leftBoundary < mid).toBe(true);
         expect(mid < rightBoundary).toBe(true);
         expect(mid).not.toContain(':');

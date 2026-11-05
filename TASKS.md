@@ -138,7 +138,7 @@
 
 ## 阶段三：树形目录、LexoRank 排序与回收站自愈 (Phase 3)
 
-### [ ] Task-09: LexoRank 单调排序引擎编写与高频插入单测验证
+### [x] Task-09: LexoRank 单调排序引擎编写与高频插入单测验证
 * **目标模块**：`apps/server/src/modules/tree/lexorank.service.ts`
 * **设计参考**：`docs/02_系统设计文档.md` 第 6.1 节
 * **任务内容**：

@@ -112,7 +112,7 @@ export class LexoRankService {
       const nVal = i < next.length ? this.charToVal(next[i]!) : 36;
 
       if (pVal === nVal) {
-        prefix += prev[i]!;
+        prefix += this.valToChar(pVal);
         i++;
         continue;
       }
