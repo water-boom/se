@@ -189,4 +189,102 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
       expect(attempt5.success).toBe(true);
     });
   });
+
+  describe('KnowledgeBaseStore Reactive Domain Operations', () => {
+    it('manages document CRUD, titles, and hierarchical movement', async () => {
+      const { kbStore } = await import('../src/services/knowledgeBaseStore');
+      const rootDoc = kbStore.createDoc(null, '集成测试根页面');
+      expect(rootDoc.id).toBeDefined();
+      expect(rootDoc.title).toBe('集成测试根页面');
+
+      const childDoc = kbStore.createDoc(rootDoc.id, '集成测试子页面');
+      expect(childDoc.parentId).toBe(rootDoc.id);
+
+      // Rename
+      kbStore.updateTitle(childDoc.id, '重命名子页面');
+      const found = kbStore.findDoc(childDoc.id);
+      expect(found?.title).toBe('重命名子页面');
+
+      // Move with cycle prevention
+      const moveCycle = kbStore.moveDoc(rootDoc.id, childDoc.id);
+      expect(moveCycle).toBe(false);
+
+      const moveValid = kbStore.moveDoc(childDoc.id, null);
+      expect(moveValid).toBe(true);
+      expect(kbStore.findDoc(childDoc.id)?.parentId).toBeNull();
+    });
+
+    it('enforces exclusive lease lock acquisition and release', async () => {
+      const { kbStore } = await import('../src/services/knowledgeBaseStore');
+      const doc = kbStore.createDoc(null, '加锁测试文档');
+
+      // User A acquires lock
+      const lock1 = kbStore.acquireLock(doc.id, 'user-A', 'Alice');
+      expect(lock1.success).toBe(true);
+
+      const state1 = kbStore.getLockState(doc.id);
+      expect(state1.isLocked).toBe(true);
+      expect(state1.lockedBy).toBe('user-A');
+
+      // User B attempts to acquire lock -> blocked
+      const lock2 = kbStore.acquireLock(doc.id, 'user-B', 'Bob');
+      expect(lock2.success).toBe(false);
+      expect(lock2.message).toContain('Alice');
+
+      // User A unlocks
+      const unlockRes = kbStore.unlock(doc.id, 'user-A');
+      expect(unlockRes).toBe(true);
+      expect(kbStore.getLockState(doc.id).isLocked).toBe(false);
+    });
+
+    it('manages version milestones and forward rollback (V_{n+1})', async () => {
+      const { kbStore } = await import('../src/services/knowledgeBaseStore');
+      const doc = kbStore.createDoc(null, '版本控制测试');
+      kbStore.updateContentMd(doc.id, '# V1 内容');
+      const v1 = kbStore.createVersion(doc.id, 'V1 初始里程碑');
+      expect(v1.versionNum).toBe(1);
+
+      kbStore.updateContentMd(doc.id, '# V2 内容修改');
+      const v2 = kbStore.createVersion(doc.id, 'V2 修改');
+      expect(v2.versionNum).toBe(2);
+
+      // Rollback to V1 -> Monotonic append V3
+      const v3 = kbStore.restoreVersion(doc.id, v1.id);
+      expect(v3).toBeDefined();
+      expect(v3?.versionNum).toBe(3);
+      expect(v3?.contentMd).toBe('# V1 内容');
+      expect(v3?.changeNote).toContain('前向回滚自版本 V1');
+    });
+
+    it('handles trash deletion and orphan self-healing (BR-06)', async () => {
+      const { kbStore } = await import('../src/services/knowledgeBaseStore');
+      const parent = kbStore.createDoc(null, '待删除父级');
+      const child = kbStore.createDoc(parent.id, '孤儿子级');
+
+      // Delete parent to trash
+      kbStore.deleteDoc(parent.id);
+      expect(kbStore.findDoc(parent.id)).toBeNull();
+
+      // Delete child to trash
+      kbStore.deleteDoc(child.id);
+      expect(kbStore.findDoc(child.id)).toBeNull();
+
+      // Restore child when parent is still in trash -> Orphan Self-Healing to Root!
+      kbStore.restoreTrash(child.id);
+      const restoredChild = kbStore.findDoc(child.id);
+      expect(restoredChild).toBeDefined();
+      expect(restoredChild?.parentId).toBeNull();
+      expect(restoredChild?.treePath).toBe(`/${child.id}/`);
+    });
+
+    it('performs full-text search across document titles and contents', async () => {
+      const { kbStore } = await import('../src/services/knowledgeBaseStore');
+      const searchDoc = kbStore.createDoc(null, '分布式高可用白皮书');
+      kbStore.updateContentMd(searchDoc.id, '系统采用 Raft 与 Redis 租约锁保障强一致性');
+
+      const res = kbStore.search('租约锁');
+      expect(res.length).toBeGreaterThan(0);
+      expect(res.some((r) => r.doc.id === searchDoc.id)).toBe(true);
+    });
+  });
 });
