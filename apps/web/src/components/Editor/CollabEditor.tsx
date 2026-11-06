@@ -1,0 +1,1106 @@
+import React, { useEffect, useState, useRef } from 'react';
+import { useEditor, EditorContent } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import Collaboration from '@tiptap/extension-collaboration';
+import * as Y from 'yjs';
+import { HocuspocusProvider } from '@hocuspocus/provider';
+import {
+  Bold,
+  Italic,
+  Strikethrough,
+  Code,
+  Heading1,
+  Heading2,
+  Heading3,
+  List,
+  ListOrdered,
+  Quote,
+  Minus,
+  Lock,
+  Unlock,
+  Share2,
+  History,
+  MessageSquare,
+  Download,
+  AlertCircle,
+  Sparkles,
+  Star,
+  PanelLeftClose,
+  Image as ImageIcon,
+  X,
+  Type,
+} from 'lucide-react';
+import { kbStore, LockState } from '../../services/knowledgeBaseStore';
+import { apiClient } from '../../services/apiClient';
+
+export function markdownToHtml(md: string): string {
+  if (!md) return '<p></p>';
+  const lines = md.split('\n');
+  const result: string[] = [];
+  let inList = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].trim();
+    if (!line) {
+      if (inList) {
+        result.push('</ul>');
+        inList = false;
+      }
+      continue;
+    }
+
+    // Format bold and code marks
+    line = line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+    line = line.replace(/`(.*?)`/g, '<code>$1</code>');
+
+    if (line.startsWith('- ') || line.startsWith('* ')) {
+      if (!inList) {
+        result.push('<ul>');
+        inList = true;
+      }
+      result.push(`<li>${line.slice(2)}</li>`);
+      continue;
+    } else if (inList) {
+      result.push('</ul>');
+      inList = false;
+    }
+
+    if (line.startsWith('### ')) {
+      result.push(`<h3>${line.slice(4)}</h3>`);
+    } else if (line.startsWith('## ')) {
+      result.push(`<h2>${line.slice(3)}</h2>`);
+    } else if (line.startsWith('# ')) {
+      result.push(`<h1>${line.slice(2)}</h1>`);
+    } else if (line.startsWith('> ')) {
+      result.push(`<blockquote><p>${line.slice(2)}</p></blockquote>`);
+    } else {
+      result.push(`<p>${line}</p>`);
+    }
+  }
+
+  if (inList) {
+    result.push('</ul>');
+  }
+
+  return result.join('');
+}
+
+export interface CollabUser {
+  id?: string;
+  name: string;
+  color: string;
+  avatar?: string;
+}
+
+export interface CollabEditorProps {
+  docId: string;
+  title: string;
+  currentUser: CollabUser;
+  serverUrl?: string;
+  token?: string;
+  ydoc?: Y.Doc;
+  provider?: HocuspocusProvider;
+  readOnly?: boolean;
+  isFavorite?: boolean;
+  workspaceName?: string;
+  isSidebarOpen?: boolean;
+  onToggleSidebar?: () => void;
+  onToggleFavorite?: () => void;
+  onTitleChange?: (newTitle: string) => void;
+  onOpenShare?: () => void;
+  onOpenVersions?: () => void;
+  onOpenComments?: () => void;
+  onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
+  commentCount?: number;
+}
+
+export const CollabEditor: React.FC<CollabEditorProps> = ({
+  docId,
+  title,
+  currentUser,
+  serverUrl = 'ws://localhost:1234',
+  token = 'demo-jwt-token',
+  ydoc: externalDoc,
+  provider: externalProvider,
+  readOnly: forceReadOnly = false,
+  isFavorite = false,
+  workspaceName = '团队空间',
+  isSidebarOpen = true,
+  onToggleSidebar,
+  onToggleFavorite,
+  onTitleChange,
+  onOpenShare,
+  onOpenVersions,
+  onOpenComments,
+  onExport,
+  commentCount = 0,
+}) => {
+  const [internalYdoc] = useState(() => externalDoc || new Y.Doc());
+  const [activeUsers, setActiveUsers] = useState<CollabUser[]>([]);
+  const [isConnected, setIsConnected] = useState<boolean>(false);
+  const [localTitle, setLocalTitle] = useState(title);
+  const [docEmoji, setDocEmoji] = useState('📄');
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [coverGradient, setCoverGradient] = useState<string | null>(null);
+  const [showCoverPicker, setShowCoverPicker] = useState(false);
+
+  // Exclusive Lease Lock State
+  const [lockState, setLockState] = useState<LockState>(() => kbStore.getLockState(docId));
+  const [lockRemaining, setLockRemaining] = useState<number>(0);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  // Slash Command Menu state
+  const [showSlashMenu, setShowSlashMenu] = useState(false);
+  const [slashMenuPos, setSlashMenuPos] = useState<{ top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    setLocalTitle(title);
+  }, [title]);
+
+  // Lock status polling, countdown & store subscription
+  useEffect(() => {
+    const updateLock = () => {
+      const state = kbStore.getLockState(docId);
+      setLockState(state);
+      if (state.isLocked && state.expiresAt) {
+        const remaining = Math.max(0, Math.floor((state.expiresAt - Date.now()) / 1000));
+        setLockRemaining(remaining);
+      } else {
+        setLockRemaining(0);
+      }
+    };
+    updateLock();
+    const interval = setInterval(updateLock, 1000);
+    const unsub = kbStore.subscribe(updateLock);
+    return () => {
+      clearInterval(interval);
+      unsub();
+    };
+  }, [docId]);
+
+  // Close menus on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+      setShowEmojiPicker(false);
+      setShowCoverPicker(false);
+    };
+    window.addEventListener('click', handleClickOutside);
+    return () => window.removeEventListener('click', handleClickOutside);
+  }, []);
+
+  const [provider] = useState(() => {
+    if (externalProvider) return externalProvider;
+    const p = new HocuspocusProvider({
+      url: `${serverUrl}?token=${encodeURIComponent(token)}&docId=${encodeURIComponent(docId)}`,
+      name: docId,
+      token,
+      document: internalYdoc,
+      onConnect: () => setIsConnected(true),
+      onDisconnect: () => setIsConnected(false),
+      onClose: () => setIsConnected(false),
+    });
+    return p;
+  });
+
+  useEffect(() => {
+    if (!provider || !provider.awareness) return;
+
+    provider.setAwarenessField('user', currentUser);
+
+    const updateUsers = () => {
+      if (!provider.awareness) return;
+      const states = Array.from(provider.awareness.getStates().values());
+      const users = states
+        .map((s: any) => s.user)
+        .filter(Boolean) as CollabUser[];
+      setActiveUsers(users);
+    };
+
+    provider.awareness.on('change', updateUsers);
+    updateUsers();
+
+    return () => {
+      if (provider.awareness) {
+        provider.awareness.off('change', updateUsers);
+      }
+    };
+  }, [provider, currentUser]);
+
+  useEffect(() => {
+    return () => {
+      if (!externalProvider && provider) {
+        provider.destroy();
+      }
+    };
+  }, [provider, currentUser, externalProvider]);
+
+  // Lock identification logic
+  const myUserId = currentUser.id || apiClient.getCurrentUser()?.id || 'user-current';
+  const isLockedByMe =
+    lockState.isLocked &&
+    (lockState.lockedBy === myUserId ||
+      lockState.lockedBy === 'user-current' ||
+      (apiClient.getCurrentUser()?.id && lockState.lockedBy === apiClient.getCurrentUser()?.id));
+  const isLockedByOther = lockState.isLocked && !isLockedByMe;
+  const isEditorReadOnly = forceReadOnly || isLockedByOther;
+  const isInitialSet = useRef(true);
+
+  // Floating Bubble selection toolbar coordinates
+  const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null);
+  const [isTextSelected, setIsTextSelected] = useState(false);
+
+  // 20s heartbeat auto-renewal for current lock holder
+  useEffect(() => {
+    if (!isLockedByMe) return;
+    const heartbeatTimer = setInterval(() => {
+      kbStore.renewLock(docId);
+    }, 20000);
+    return () => clearInterval(heartbeatTimer);
+  }, [isLockedByMe, docId]);
+
+  // Dismiss floating bubble toolbar on window scroll
+  useEffect(() => {
+    const handleScroll = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) {
+        setIsTextSelected(false);
+      }
+      setShowSlashMenu(false);
+    };
+    window.addEventListener('scroll', handleScroll, true);
+    return () => window.removeEventListener('scroll', handleScroll, true);
+  }, []);
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        undoRedo: false,
+      }),
+      Collaboration.configure({
+        document: internalYdoc,
+      }),
+    ],
+    editable: !isEditorReadOnly,
+    onCreate: ({ editor: ed }) => {
+      const kbDoc = kbStore.findDoc(docId);
+      if (kbDoc?.contentMd && ed.isEmpty) {
+        isInitialSet.current = true;
+        ed.commands.setContent(markdownToHtml(kbDoc.contentMd));
+        setTimeout(() => {
+          isInitialSet.current = false;
+        }, 100);
+      } else {
+        isInitialSet.current = false;
+      }
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
+      if (isEditorReadOnly) {
+        setIsTextSelected(false);
+        return;
+      }
+      const { from, to } = ed.state.selection;
+      if (from !== to) {
+        const domSelection = window.getSelection();
+        if (domSelection && domSelection.rangeCount > 0) {
+          const range = domSelection.getRangeAt(0);
+          const rect = range.getBoundingClientRect();
+          if (rect && rect.width > 0 && rect.top > 0) {
+            setBubblePos({
+              top: rect.top - 46,
+              left: Math.max(120, rect.left + rect.width / 2),
+            });
+            setIsTextSelected(true);
+            return;
+          }
+        }
+      }
+      setIsTextSelected(false);
+    },
+    onUpdate: ({ editor: ed }) => {
+      if (isInitialSet.current) return;
+      const text = ed.getText();
+      if (text) {
+        kbStore.updateContentMd(docId, text);
+      }
+
+      // Check for Slash Command trigger '/'
+      const { from } = ed.state.selection;
+      const charBefore = ed.state.doc.textBetween(Math.max(0, from - 1), from, '\n', '\0');
+      if (charBefore === '/') {
+        const domSelection = window.getSelection();
+        if (domSelection && domSelection.rangeCount > 0) {
+          const range = domSelection.getRangeAt(0);
+          const rect = range.getBoundingClientRect();
+          if (rect && rect.top > 0) {
+            setSlashMenuPos({
+              top: rect.bottom + 6,
+              left: Math.min(window.innerWidth - 260, Math.max(20, rect.left)),
+            });
+            setShowSlashMenu(true);
+            return;
+          }
+        }
+      }
+      setShowSlashMenu(false);
+    },
+  });
+
+  // Keep editor editable state in sync
+  useEffect(() => {
+    if (editor) {
+      editor.setEditable(!isEditorReadOnly);
+    }
+  }, [editor, isEditorReadOnly]);
+
+  const handleToggleLock = () => {
+    if (isLockedByMe) {
+      kbStore.unlock(docId, myUserId);
+      setLockState(kbStore.getLockState(docId));
+    } else {
+      const res = kbStore.acquireLock(docId, myUserId, currentUser.name);
+      if (res.success) {
+        setLockState(kbStore.getLockState(docId));
+      } else {
+        alert(res.message);
+      }
+    }
+  };
+
+  const executeSlashCommand = (action: () => void) => {
+    if (!editor) return;
+    const { from } = editor.state.selection;
+    editor.commands.deleteRange({ from: Math.max(0, from - 1), to: from });
+    action();
+    setShowSlashMenu(false);
+  };
+
+  const emojiOptions = ['📄', '📝', '💡', '🚀', '📌', '✨', '📚', '🎯', '⚙️', '🔍', '📋', '🎨', '💼', '📊', '⚡️', '🌟'];
+
+  const coverOptions = [
+    { name: '晨曦暖阳', gradient: 'linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)' },
+    { name: '蔚蓝天际', gradient: 'linear-gradient(135deg, #a1c4fd 0%, #c2e9fb 100%)' },
+    { name: '柔和薄荷', gradient: 'linear-gradient(135deg, #d4fc79 0%, #96e6a1 100%)' },
+    { name: '暮光紫霞', gradient: 'linear-gradient(135deg, #e0c3fc 0%, #8ec5fc 100%)' },
+    { name: '极简银灰', gradient: 'linear-gradient(135deg, #eef2f3 0%, #8e9eab 100%)' },
+  ];
+
+  if (!editor) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-8 text-[#787774]">
+        <div className="flex items-center gap-2.5">
+          <div className="w-4 h-4 border-2 border-[#37352f] border-t-transparent rounded-full animate-spin" />
+          <span className="text-xs font-medium">载入协同创作空间...</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full bg-white relative select-text">
+      {/* 1. Notion-style Top Bar Header */}
+      <header className="h-11 px-3 sm:px-6 border-b border-[rgba(55,53,47,0.08)] bg-white/90 backdrop-blur-md flex items-center justify-between sticky top-0 z-30 gap-2">
+        {/* Left: Sidebar Toggle + Breadcrumb Info */}
+        <div className={`flex items-center gap-1.5 min-w-0 text-xs text-[#787774] font-medium select-none transition-all duration-200 ${!isSidebarOpen ? 'ml-24 sm:ml-28' : ''}`}>
+          {isSidebarOpen && onToggleSidebar && (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              className="p-1 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#787774] hover:text-[#37352f] transition-colors"
+              title="折叠侧边栏 (Ctrl+\)"
+            >
+              <PanelLeftClose size={15} />
+            </button>
+          )}
+
+          <div className="flex items-center gap-1.5 truncate">
+            <span className="text-[#9b9a97]">{workspaceName}</span>
+            <span className="text-[#9b9a97]">/</span>
+            <span className="text-sm">{docEmoji}</span>
+            <span className="truncate max-w-xs sm:max-w-md md:max-w-lg lg:max-w-xl text-[#37352f] font-medium">
+              {localTitle || '无标题文档'}
+            </span>
+          </div>
+
+          <div className="hidden sm:flex items-center gap-1.5 ml-2 text-[11px]">
+            <span
+              className={`inline-block w-1.5 h-1.5 rounded-full ${
+                isConnected ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-[#9b9a97]'
+              }`}
+            />
+            <span className="text-[#9b9a97]">{isConnected ? '已同步' : '本地草稿'}</span>
+          </div>
+        </div>
+
+        {/* Right: Actions (Lock, Avatars, Share, Star, History, Comments, Export) */}
+        <div className="flex items-center gap-1 select-none text-xs">
+          {/* Active Collaborators */}
+          {activeUsers.length > 0 && (
+            <div className="flex items-center gap-1 mr-1">
+              <div className="flex -space-x-1.5 overflow-hidden">
+                {activeUsers.map((user, idx) => (
+                  <div
+                    key={idx}
+                    title={user.name}
+                    className="inline-block h-5 w-5 rounded-full ring-2 ring-white flex items-center justify-center text-[9px] text-white font-bold shadow-xs"
+                    style={{ backgroundColor: user.color || '#3b82f6' }}
+                  >
+                    {user.name.slice(0, 1).toUpperCase()}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Exclusive Lease Lock Button */}
+          <button
+            type="button"
+            onClick={handleToggleLock}
+            disabled={isLockedByOther}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors ${
+              isLockedByMe
+                ? 'bg-amber-100 text-amber-900 font-medium hover:bg-amber-200'
+                : isLockedByOther
+                ? 'bg-rose-50 text-rose-600 opacity-90 cursor-not-allowed'
+                : 'text-[#37352f] hover:bg-[rgba(55,53,47,0.08)]'
+            }`}
+            title={
+              isLockedByMe
+                ? `排他锁定中 (剩余 ${lockRemaining}s，点击主动释放)`
+                : isLockedByOther
+                ? `由 ${lockState.lockedByName || '其他成员'} 锁定中`
+                : '申请排他锁，防止他人并发覆写'
+            }
+          >
+            {isLockedByMe ? (
+              <>
+                <Lock size={12} className="text-amber-800" />
+                <span>锁定中 ({lockRemaining}s)</span>
+              </>
+            ) : isLockedByOther ? (
+              <>
+                <Lock size={12} className="text-rose-500" />
+                <span>他人锁定</span>
+              </>
+            ) : (
+              <>
+                <Unlock size={12} className="text-[#787774]" />
+                <span className="hidden sm:inline">排他锁</span>
+              </>
+            )}
+          </button>
+
+          {/* Share Button (Notion Style Blue Pill) */}
+          <button
+            type="button"
+            onClick={onOpenShare}
+            className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-[#2383e2] text-white hover:bg-[#1a73e8] transition-colors shadow-2xs"
+            title="生成受控外链"
+          >
+            <Share2 size={12} />
+            <span>分享</span>
+          </button>
+
+          {/* Favorite Star Button (Notion Header Feature) */}
+          {onToggleFavorite && (
+            <button
+              type="button"
+              onClick={onToggleFavorite}
+              className="p-1.5 rounded hover:bg-[rgba(55,53,47,0.08)] transition-colors"
+              title={isFavorite ? '取消收藏' : '添加收藏'}
+            >
+              <Star
+                size={14}
+                className={isFavorite ? 'text-amber-500 fill-amber-500' : 'text-[#787774]'}
+              />
+            </button>
+          )}
+
+          {/* Comments Button */}
+          <button
+            type="button"
+            onClick={onOpenComments}
+            className="p-1.5 rounded text-[#787774] hover:text-[#37352f] hover:bg-[rgba(55,53,47,0.08)] transition-colors relative"
+            title="文档批注与讨论"
+          >
+            <MessageSquare size={14} />
+            {commentCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 px-1 py-0.2 bg-amber-500 text-white rounded-full text-[9px] font-bold">
+                {commentCount}
+              </span>
+            )}
+          </button>
+
+          {/* Versions History */}
+          <button
+            type="button"
+            onClick={onOpenVersions}
+            className="p-1.5 rounded text-[#787774] hover:text-[#37352f] hover:bg-[rgba(55,53,47,0.08)] transition-colors"
+            title="历史里程碑版本"
+          >
+            <History size={14} />
+          </button>
+
+          {/* Export Menu */}
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setExportMenuOpen((prev) => !prev);
+              }}
+              className="p-1.5 rounded text-[#787774] hover:text-[#37352f] hover:bg-[rgba(55,53,47,0.08)] transition-colors"
+              title="导出文档"
+            >
+              <Download size={14} />
+            </button>
+
+            {exportMenuOpen && (
+              <div className="absolute right-0 top-full mt-1.5 w-44 bg-white border border-[rgba(55,53,47,0.09)] rounded-xl shadow-xl py-1.5 z-40 text-xs text-[#37352f] animate-in fade-in zoom-in-95 duration-100">
+                <div className="px-3 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider">
+                  导出副本
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExport?.('markdown');
+                    setExportMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center justify-between"
+                >
+                  <span>Markdown 文档</span>
+                  <span className="text-[10px] text-[#9b9a97]">.md</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExport?.('html');
+                    setExportMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center justify-between"
+                >
+                  <span>独立 HTML 网页</span>
+                  <span className="text-[10px] text-[#9b9a97]">.html</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExport?.('pdf');
+                    setExportMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center justify-between"
+                >
+                  <span>PDF 打印副本</span>
+                  <span className="text-[10px] text-[#9b9a97]">.pdf</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExport?.('docx');
+                    setExportMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center justify-between"
+                >
+                  <span>Word 文档</span>
+                  <span className="text-[10px] text-[#9b9a97]">.docx</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* 2. Full Notion-style Fixed Formatting Bar (Zero features stripped) */}
+      {!isEditorReadOnly && (
+        <div className="border-b border-[rgba(55,53,47,0.08)] bg-white/95 backdrop-blur-xs sticky top-11 z-20 select-none">
+          <div className="max-w-3xl mx-auto px-6 sm:px-10 md:px-12 py-1 flex items-center justify-between overflow-x-auto text-xs text-[#37352f]">
+            <div className="flex items-center gap-1 flex-shrink-0">
+              {/* Headings */}
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().setParagraph().run()}
+                  className={`px-2 py-1 rounded text-xs transition-colors ${
+                    editor.isActive('paragraph') && !editor.isActive('heading')
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="普通正文"
+                >
+                  正文
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('heading', { level: 1 })
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="一级大标题 (H1)"
+                >
+                  <Heading1 size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('heading', { level: 2 })
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="二级副标题 (H2)"
+                >
+                  <Heading2 size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('heading', { level: 3 })
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="三级小标题 (H3)"
+                >
+                  <Heading3 size={15} />
+                </button>
+              </div>
+
+              <div className="w-px h-4 bg-[rgba(55,53,47,0.1)] mx-1" />
+
+              {/* Text Styling Marks */}
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleBold().run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('bold')
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="加粗 (Ctrl+B)"
+                >
+                  <Bold size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleItalic().run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('italic')
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="斜体 (Ctrl+I)"
+                >
+                  <Italic size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleStrike().run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('strike')
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="删除线"
+                >
+                  <Strikethrough size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleCode().run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('code')
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="行内代码 (Ctrl+E)"
+                >
+                  <Code size={15} />
+                </button>
+              </div>
+
+              <div className="w-px h-4 bg-[rgba(55,53,47,0.1)] mx-1" />
+
+              {/* Lists & Structural Blocks */}
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleBulletList().run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('bulletList')
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="无序列表"
+                >
+                  <List size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleOrderedList().run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('orderedList')
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="有序列表"
+                >
+                  <ListOrdered size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleBlockquote().run()}
+                  className={`p-1 rounded transition-colors ${
+                    editor.isActive('blockquote')
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                  }`}
+                  title="引用块"
+                >
+                  <Quote size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().setHorizontalRule().run()}
+                  className="p-1 rounded hover:bg-[rgba(55,53,47,0.08)] text-[#787774] transition-colors"
+                  title="插入分割线"
+                >
+                  <Minus size={15} />
+                </button>
+              </div>
+            </div>
+
+            <div className="text-[11px] text-[#9b9a97] hidden lg:block flex-shrink-0 pl-3">
+              输入 <kbd className="px-1 py-0.2 bg-[rgba(55,53,47,0.08)] rounded font-mono">/</kbd> 唤出快捷指令
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Locked Warning Notice */}
+      {isLockedByOther && (
+        <div className="bg-amber-50/90 border-b border-amber-200/80 px-8 py-2 text-xs text-amber-900 flex items-center gap-2">
+          <AlertCircle size={14} className="text-amber-700 flex-shrink-0" />
+          <span>
+            当前文档正由 <strong>{lockState.lockedByName || '其他成员'}</strong> 独占排他编辑中，系统已开启<strong>只读保护</strong>。
+          </span>
+        </div>
+      )}
+
+      {/* 3. Notion Document Canvas with Optional Cover Banner */}
+      <div className="flex-1 overflow-y-auto w-full relative">
+        {/* Cover Banner (Notion Style) */}
+        {coverGradient && (
+          <div
+            style={{ background: coverGradient }}
+            className="h-36 w-full relative group transition-all"
+          >
+            {!isEditorReadOnly && (
+              <div className="absolute right-4 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 bg-black/40 backdrop-blur-sm px-2 py-1 rounded-md text-white text-xs">
+                <button
+                  type="button"
+                  onClick={() => setShowCoverPicker(true)}
+                  className="hover:underline flex items-center gap-1"
+                >
+                  <ImageIcon size={12} />
+                  <span>更换封面</span>
+                </button>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={() => setCoverGradient(null)}
+                  className="hover:underline flex items-center gap-1 text-red-200"
+                >
+                  <X size={12} />
+                  <span>移除</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="px-6 sm:px-10 md:px-12 py-8 max-w-3xl mx-auto w-full">
+          {/* Header Hover Actions: Add Icon & Add Cover (Notion Signature) */}
+          <div className="group mb-4">
+            <div className="flex items-center gap-2 text-xs text-[#9b9a97] opacity-0 group-hover:opacity-100 transition-opacity mb-2">
+              <button
+                type="button"
+                disabled={isEditorReadOnly}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowEmojiPicker(true);
+                }}
+                className="hover:bg-[rgba(55,53,47,0.08)] px-2 py-1 rounded text-[#787774] hover:text-[#37352f] flex items-center gap-1"
+              >
+                <span>{docEmoji}</span>
+                <span>更换图标</span>
+              </button>
+              {!coverGradient && !isEditorReadOnly && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowCoverPicker(true);
+                  }}
+                  className="hover:bg-[rgba(55,53,47,0.08)] px-2 py-1 rounded text-[#787774] hover:text-[#37352f] flex items-center gap-1"
+                >
+                  <ImageIcon size={13} />
+                  <span>添加封面</span>
+                </button>
+              )}
+            </div>
+
+            {/* Document Emoji Icon */}
+            <div className="relative inline-block mb-3">
+              <button
+                type="button"
+                disabled={isEditorReadOnly}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowEmojiPicker((prev) => !prev);
+                }}
+                className={`text-5xl hover:scale-105 active:scale-95 transition-transform duration-150 p-1 -ml-1 rounded-xl hover:bg-[rgba(55,53,47,0.06)] ${
+                  coverGradient ? '-mt-12 ring-4 ring-white rounded-2xl bg-white shadow-xs' : ''
+                }`}
+                title="更换文档图标"
+              >
+                {docEmoji}
+              </button>
+              {showEmojiPicker && !isEditorReadOnly && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute left-0 top-full mt-2 bg-white border border-[rgba(55,53,47,0.12)] rounded-xl shadow-2xl p-2.5 z-50 grid grid-cols-4 gap-1 animate-in fade-in zoom-in-95 duration-100 w-56"
+                >
+                  {emojiOptions.map((e) => (
+                    <button
+                      key={e}
+                      type="button"
+                      onClick={() => {
+                        setDocEmoji(e);
+                        setShowEmojiPicker(false);
+                      }}
+                      className="text-2xl p-2 hover:bg-[rgba(55,53,47,0.08)] rounded-lg transition-colors flex items-center justify-center"
+                    >
+                      {e}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Cover Picker Dialog */}
+            {showCoverPicker && !isEditorReadOnly && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white border border-[rgba(55,53,47,0.12)] rounded-xl shadow-2xl p-3 z-50 mb-4 animate-in fade-in zoom-in-95 duration-100 w-80"
+              >
+                <div className="text-xs font-semibold text-[#9b9a97] uppercase tracking-wider mb-2">
+                  选择精美渐变封面
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {coverOptions.map((c) => (
+                    <button
+                      key={c.name}
+                      type="button"
+                      onClick={() => {
+                        setCoverGradient(c.gradient);
+                        setShowCoverPicker(false);
+                      }}
+                      style={{ background: c.gradient }}
+                      className="h-14 rounded-lg border border-black/10 hover:ring-2 hover:ring-[#2383e2] transition-all flex items-end p-1.5"
+                    >
+                      <span className="text-[10px] font-medium bg-black/40 text-white px-1.5 py-0.5 rounded backdrop-blur-xs">
+                        {c.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Page Title Input */}
+            <input
+              type="text"
+              value={localTitle}
+              disabled={isEditorReadOnly}
+              onChange={(e) => {
+                setLocalTitle(e.target.value);
+                onTitleChange?.(e.target.value);
+              }}
+              placeholder="无标题文档"
+              className="text-3xl sm:text-4xl font-bold text-[#37352f] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2"
+            />
+
+            <div className="flex items-center gap-2 text-xs text-[#9b9a97] select-none font-normal">
+              <span className="flex items-center gap-1">
+                <Sparkles size={12} className="text-amber-500" />
+                实时多人协同就绪
+              </span>
+              <span>·</span>
+              <span>CRDT 字符级增量同步</span>
+            </div>
+          </div>
+
+          {/* ProseMirror Content Canvas */}
+          <div className="min-h-[550px] pb-32">
+            <EditorContent editor={editor} />
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Floating Slash Command Palette (Notion Signature '/' feature) */}
+      {showSlashMenu && slashMenuPos && !isEditorReadOnly && (
+        <div
+          style={{
+            position: 'fixed',
+            top: `${slashMenuPos.top}px`,
+            left: `${slashMenuPos.left}px`,
+            zIndex: 60,
+          }}
+          className="w-56 bg-white border border-[rgba(55,53,47,0.14)] rounded-xl shadow-2xl py-1.5 overflow-hidden animate-in fade-in zoom-in-95 duration-100 text-xs text-[#37352f]"
+        >
+          <div className="px-3 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider">
+            基础块指令
+          </div>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().setParagraph().run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <Type size={14} className="text-[#787774]" />
+            <span>普通段落 (Text)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 1 }).run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <Heading1 size={14} className="text-[#787774]" />
+            <span>一级大标题 (Heading 1)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 2 }).run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <Heading2 size={14} className="text-[#787774]" />
+            <span>二级副标题 (Heading 2)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 3 }).run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <Heading3 size={14} className="text-[#787774]" />
+            <span>三级小标题 (Heading 3)</span>
+          </button>
+          <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleBulletList().run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <List size={14} className="text-[#787774]" />
+            <span>无序列表 (Bullet list)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleOrderedList().run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <ListOrdered size={14} className="text-[#787774]" />
+            <span>有序列表 (Numbered list)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleBlockquote().run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <Quote size={14} className="text-[#787774]" />
+            <span>引用块 (Quote)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().setHorizontalRule().run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <Minus size={14} className="text-[#787774]" />
+            <span>水平分割线 (Divider)</span>
+          </button>
+        </div>
+      )}
+
+      {/* 5. Floating Selection Toolbar (BubbleMenu alternative) */}
+      {isTextSelected && bubblePos && !isEditorReadOnly && (
+        <div
+          style={{
+            position: 'fixed',
+            top: `${bubblePos.top}px`,
+            left: `${bubblePos.left}px`,
+            transform: 'translateX(-50%)',
+            zIndex: 50,
+          }}
+          className="flex items-center gap-0.5 bg-[#202020] text-white px-2 py-1.5 rounded-xl shadow-2xl ring-1 ring-white/10 animate-in fade-in zoom-in-95 duration-100 select-none text-xs"
+        >
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleBold().run()}
+            className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
+              editor.isActive('bold') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+            }`}
+            title="加粗 (Ctrl+B)"
+          >
+            <Bold size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleItalic().run()}
+            className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
+              editor.isActive('italic') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+            }`}
+            title="斜体 (Ctrl+I)"
+          >
+            <Italic size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleStrike().run()}
+            className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
+              editor.isActive('strike') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+            }`}
+            title="删除线"
+          >
+            <Strikethrough size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleCode().run()}
+            className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
+              editor.isActive('code') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+            }`}
+            title="行内代码"
+          >
+            <Code size={13} />
+          </button>
+          <div className="w-px h-3.5 bg-gray-600 mx-1" />
+          <button
+            type="button"
+            onClick={() => {
+              onOpenComments?.();
+            }}
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded-md text-amber-300 hover:bg-white/15 transition-colors text-[11px] font-medium"
+            title="划词批注"
+          >
+            <MessageSquare size={12} />
+            <span>批注</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

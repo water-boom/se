@@ -1,0 +1,240 @@
+import React, { useState, useEffect } from 'react';
+import { X, Copy, Check, Shield, Trash2, Key } from 'lucide-react';
+import { SharePermission } from '@syncnote/shared';
+import { kbStore, DocShareItem } from '../../services/knowledgeBaseStore';
+
+export interface ShareModalProps {
+  isOpen: boolean;
+  docId: string;
+  docTitle: string;
+  onClose: () => void;
+}
+
+export const ShareModal: React.FC<ShareModalProps> = ({
+  isOpen,
+  docId,
+  docTitle,
+  onClose,
+}) => {
+  const [permission, setPermission] = useState<SharePermission>(SharePermission.READ);
+  const [allowExport, setAllowExport] = useState<boolean>(true);
+  const [password, setPassword] = useState<string>('');
+  const [expiresInDays, setExpiresInDays] = useState<number>(7);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [shareList, setShareList] = useState<DocShareItem[]>(() => kbStore.getShares(docId));
+
+  useEffect(() => {
+    if (isOpen && docId) {
+      kbStore.loadShares(docId).then((list) => {
+        setShareList([...list]);
+      });
+    }
+  }, [isOpen, docId]);
+
+  const shares: DocShareItem[] = shareList.length > 0 ? shareList : kbStore.getShares(docId);
+
+  if (!isOpen) return null;
+
+  const handleCreateShare = (e: React.FormEvent) => {
+    e.preventDefault();
+    kbStore.createShare(docId, permission, allowExport, password, expiresInDays);
+    setPassword('');
+  };
+
+  const handleCopyLink = (token: string) => {
+    const url = `${window.location.origin}/share/${token}`;
+    navigator.clipboard?.writeText?.(url);
+    setCopiedToken(token);
+    setTimeout(() => setCopiedToken(null), 2000);
+  };
+
+  const handleRevoke = (shareId: string) => {
+    kbStore.revokeShare(docId, shareId);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-150">
+      <div
+        className="w-full max-w-lg bg-white rounded-xl shadow-2xl border border-gray-200 overflow-hidden flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+          <div className="flex items-center gap-2">
+            <Shield size={18} className="text-blue-600" />
+            <h2 className="text-base font-semibold text-gray-900">受控外链分享与访客凭证</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 hover:bg-gray-100 rounded text-gray-400 hover:text-gray-600"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Content */}
+        <div className="p-6 space-y-5 overflow-y-auto max-h-[calc(85vh-120px)]">
+          <div className="text-xs text-gray-500">
+            正在为文档 <strong className="text-gray-800">&quot;{docTitle}&quot;</strong> 配置安全外链。
+            受控外链支持 bcrypt 加盐密码保护与防导出铁律。
+          </div>
+
+          {/* Form */}
+          <form onSubmit={handleCreateShare} className="bg-gray-50/70 p-4 rounded-lg border border-gray-200 space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">访客权限</label>
+                <select
+                  value={permission}
+                  onChange={(e) => setPermission(e.target.value as SharePermission)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-md outline-none focus:border-blue-500"
+                >
+                  <option value={SharePermission.READ}>只读查阅 (READ)</option>
+                  <option value={SharePermission.COMMENT}>允许评论 (COMMENT)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">时效有效期</label>
+                <select
+                  value={expiresInDays}
+                  onChange={(e) => setExpiresInDays(Number(e.target.value))}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-md outline-none focus:border-blue-500"
+                >
+                  <option value={1}>1 天有效</option>
+                  <option value={7}>7 天有效 (推荐)</option>
+                  <option value={30}>30 天有效</option>
+                  <option value={0}>永久有效</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 items-center">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1 flex items-center gap-1">
+                  <Key size={12} className="text-gray-400" />
+                  <span>访问密码 (可选)</span>
+                </label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="留空即为免密公开"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-md outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="pt-4">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allowExport}
+                    onChange={(e) => setAllowExport(e.target.checked)}
+                    className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+                  />
+                  <span className="text-xs text-gray-700">允许访客离线导出</span>
+                </label>
+                <p className="text-[10px] text-gray-400 mt-0.5">未勾选时触发防导出铁律 (403 阻断)</p>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2 bg-blue-600 text-white rounded-md text-xs font-medium hover:bg-blue-700 transition-colors shadow-sm"
+            >
+              生成受控安全分享链接
+            </button>
+          </form>
+
+          {/* Active Shares List */}
+          <div>
+            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">
+              已签发的有效分享链接 ({shares.length})
+            </h3>
+
+            {shares.length === 0 ? (
+              <div className="text-xs text-gray-400 py-4 text-center border border-dashed border-gray-200 rounded-lg">
+                当前未创建任何受控外链
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {shares.map((share) => (
+                  <div
+                    key={share.id}
+                    className="p-3 bg-white border border-gray-200 rounded-lg flex items-center justify-between text-xs hover:border-gray-300 transition-colors"
+                  >
+                    <div className="space-y-1 min-w-0 pr-2">
+                      <div className="flex items-center gap-2 font-mono text-[11px] text-blue-600 truncate">
+                        <span>{share.shareToken}</span>
+                        {share.hasPassword && (
+                          <span className="px-1.5 py-0.2 bg-amber-50 text-amber-600 border border-amber-200 rounded text-[9px] font-sans">
+                            密码保护
+                          </span>
+                        )}
+                        {!share.allowExport && (
+                          <span className="px-1.5 py-0.2 bg-red-50 text-red-600 border border-red-200 rounded text-[9px] font-sans">
+                            禁止导出
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-gray-400 flex items-center gap-3">
+                        <span>权限: {share.permission}</span>
+                        <span>
+                          {share.expiresAt
+                            ? `到期: ${new Date(share.expiresAt).toLocaleDateString()}`
+                            : '永久有效'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyLink(share.shareToken)}
+                        className="px-2 py-1 bg-gray-100 hover:bg-gray-200 rounded text-gray-700 flex items-center gap-1 transition-colors"
+                        title="复制完整访问 URL"
+                      >
+                        {copiedToken === share.shareToken ? (
+                          <>
+                            <Check size={12} className="text-emerald-600" />
+                            <span className="text-emerald-600">已复制</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={12} />
+                            <span>复制</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRevoke(share.id)}
+                        className="p-1 hover:bg-red-50 rounded text-gray-400 hover:text-red-600 transition-colors"
+                        title="立即吊销此链接"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-3 border-t border-gray-100 bg-gray-50 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 text-xs text-gray-600 hover:bg-gray-200 rounded-md transition-colors"
+          >
+            完成
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,175 @@
+import crypto from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { DocPermission, UserRole } from '@syncnote/shared';
+
+export interface DecodedJwtPayload {
+  sub?: string;
+  email?: string;
+  username?: string;
+  tokenType?: string;
+  docId?: string;
+  permission?: string;
+  shareToken?: string;
+  allowExport?: boolean;
+  exp?: number;
+  [key: string]: any;
+}
+
+export let prisma = new PrismaClient();
+
+export function setPrismaClient(client: any) {
+  prisma = client;
+}
+
+export function createJwtToken(
+  payload: { sub?: string; email?: string; username?: string; tokenType?: string; exp?: number; [key: string]: any },
+  secret?: string,
+): string {
+  const jwtSecret =
+    secret ||
+    process.env.JWT_ACCESS_SECRET ||
+    'syncnote_access_super_secret_key_2026_at_least_32_bytes';
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const fullPayload = {
+    tokenType: payload.tokenType || 'access',
+    exp: Math.floor(Date.now() / 1000) + 7200,
+    email: payload.email || 'user@syncnote.test',
+    username: payload.username || 'TestUser',
+    ...payload,
+  };
+  const headerB64 = Buffer.from(JSON.stringify(header)).toString('base64url');
+  const payloadB64 = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', jwtSecret)
+    .update(`${headerB64}.${payloadB64}`)
+    .digest('base64url');
+  return `${headerB64}.${payloadB64}.${signature}`;
+}
+
+export function verifyJwtToken(token: string, secret?: string): DecodedJwtPayload | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [headerB64, payloadB64, signature] = parts;
+    const jwtSecret =
+      secret ||
+      process.env.JWT_ACCESS_SECRET ||
+      'syncnote_access_super_secret_key_2026_at_least_32_bytes';
+    if (!headerB64 || !payloadB64 || !signature) return null;
+    const computedSignature = crypto
+      .createHmac('sha256', jwtSecret)
+      .update(`${headerB64}.${payloadB64}`)
+      .digest('base64url');
+    if (signature !== computedSignature) return null;
+
+    const payloadStr = Buffer.from(payloadB64, 'base64url').toString('utf8');
+    const payload = JSON.parse(payloadStr) as DecodedJwtPayload;
+    if (payload.exp && Math.floor(Date.now() / 1000) > payload.exp) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export type PermissionCheckerFn = (
+  docId: string,
+  userId?: string,
+  sharePayload?: any,
+) => Promise<DocPermission>;
+
+let customPermissionChecker: PermissionCheckerFn | null = null;
+
+export function setCustomPermissionChecker(fn: PermissionCheckerFn | null) {
+  customPermissionChecker = fn;
+}
+
+export async function checkDocAccess(
+  docId: string,
+  userId?: string,
+  sharePayload?: { docId: string; permission: string; [key: string]: any },
+): Promise<DocPermission> {
+  if (customPermissionChecker) {
+    return await customPermissionChecker(docId, userId, sharePayload);
+  }
+
+  // 1. 第一优先级：受控外链分享凭证（登录用户与匿名访客一视同仁，严禁 !userId 阻断）
+  if (sharePayload && sharePayload.docId === docId) {
+    const permUpper = (sharePayload.permission || 'READ').toUpperCase();
+    return permUpper === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
+  }
+
+  if (!userId) {
+    return DocPermission.NONE;
+  }
+
+  const doc = await prisma.document.findUnique({
+    where: { id: docId },
+  });
+  if (!doc || doc.isDeleted) {
+    return DocPermission.NONE;
+  }
+
+  const wsMember = await prisma.workspaceMember.findUnique({
+    where: {
+      workspaceId_userId: {
+        workspaceId: doc.workspaceId,
+        userId,
+      },
+    },
+  });
+
+  if (!wsMember) {
+    return DocPermission.NONE;
+  }
+
+  if (wsMember.role === UserRole.OWNER) {
+    return DocPermission.OWNER;
+  }
+
+  const pathIds = doc.treePath ? doc.treePath.split('/').filter(Boolean) : [];
+  if (!pathIds.includes(doc.id)) {
+    pathIds.push(doc.id);
+  }
+  const reversePathIds = [...pathIds].reverse();
+
+  const restrictedAncestors = await prisma.document.findMany({
+    where: {
+      id: { in: reversePathIds },
+      isRestricted: true,
+    },
+    select: { id: true },
+  });
+
+  if (restrictedAncestors.length > 0) {
+    const restrictedSet = new Set(restrictedAncestors.map((a: { id: string }) => a.id));
+    const nearestRestrictedId = reversePathIds.find((id) => restrictedSet.has(id));
+
+    if (nearestRestrictedId) {
+      const acl = await prisma.documentAcl.findUnique({
+        where: {
+          docId_userId: {
+            docId: nearestRestrictedId,
+            userId,
+          },
+        },
+      });
+
+      if (!acl) {
+        return DocPermission.NONE;
+      }
+
+      const permUpper = (acl.permission || 'READ').toUpperCase();
+      if (permUpper === 'ADMIN') return DocPermission.ADMIN;
+      if (permUpper === 'EDIT') return DocPermission.EDIT;
+      return DocPermission.READ;
+    }
+  }
+
+  if (wsMember.role === UserRole.ADMIN) return DocPermission.ADMIN;
+  if (wsMember.role === UserRole.EDITOR) return DocPermission.EDIT;
+  if (wsMember.role === UserRole.VIEWER) return DocPermission.READ;
+
+  return DocPermission.NONE;
+}

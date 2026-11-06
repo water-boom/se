@@ -21,12 +21,16 @@ export class LexoRankService {
 
     // 2. 仅有 nextRank：首部插入 (生成严格小于 next 的 rank)
     if (!prev && next) {
-      return this.generateBefore(next);
+      const result = this.generateBefore(next);
+      this.assertMonotonic(prev, next, result);
+      return result;
     }
 
     // 3. 仅有 prevRank：尾部追加 (生成严格大于 prev 的 rank)
     if (prev && !next) {
-      return this.generateAfter(prev);
+      const result = this.generateAfter(prev);
+      this.assertMonotonic(prev, next, result);
+      return result;
     }
 
     // 4. 居中插入：prev < mid < next
@@ -34,7 +38,9 @@ export class LexoRankService {
       throw new BadRequestException(`prevRank (${prev}) 必须严格小于 nextRank (${next})`);
     }
 
-    return this.generateMid(prev, next);
+    const result = this.generateMid(prev, next);
+    this.assertMonotonic(prev, next, result);
+    return result;
   }
 
   /**
@@ -48,17 +54,49 @@ export class LexoRankService {
    * 树节点防环阻断校验
    * 严禁将页面移动到其自身或其任意子孙节点下方
    */
-  public validateCycle(targetParentPath: string, movingDocId: string): void {
-    if (!targetParentPath || !movingDocId) return;
+  public validateCycle(movingDocId: string, targetParentPath: string): void;
+  public validateCycle(targetParentPath: string, movingDocId: string): void;
+  public validateCycle(arg1: string, arg2: string): void {
+    if (!arg1 || !arg2) return;
+
+    if (arg1 === arg2) {
+      throw new BadRequestException('禁止将页面移动到其自身或其子孙节点下方（环路阻断）');
+    }
+
+    let movingDocId: string;
+    let targetParentPath: string;
+
+    if (arg1.includes('/')) {
+      targetParentPath = arg1;
+      movingDocId = arg2;
+    } else {
+      movingDocId = arg1;
+      targetParentPath = arg2;
+    }
+
     const ancestorIds = targetParentPath.split('/').filter(Boolean);
-    if (ancestorIds.includes(movingDocId)) {
+    if (ancestorIds.includes(movingDocId) || targetParentPath.includes(`/${movingDocId}/`)) {
       throw new BadRequestException('禁止将页面移动到其自身或其子孙节点下方（环路阻断）');
     }
   }
 
   private cleanRank(r?: string | null): string {
     if (!r) return '';
-    return r.replace(/^0\|/, '').replace(/:/g, '').trim().toLowerCase();
+    const trimmed = r.trim().toLowerCase();
+    const cleaned = trimmed.replace(/^[0-9a-z]+\|/, '').replace(/:/g, '');
+    if (cleaned && !/^[0-9a-z]+$/.test(cleaned)) {
+      throw new BadRequestException(`Rank 字符串包含非 Base-36 字符: "${r}"`);
+    }
+    return cleaned;
+  }
+
+  private assertMonotonic(prev: string, next: string, result: string): void {
+    if (prev && result <= prev) {
+      throw new BadRequestException(`生成的 rank (${result}) 必须严格大于 prevRank (${prev})`);
+    }
+    if (next && result >= next) {
+      throw new BadRequestException(`生成的 rank (${result}) 必须严格小于 nextRank (${next})`);
+    }
   }
 
   private charToVal(c: string): number {
@@ -76,8 +114,11 @@ export class LexoRankService {
       i++;
     }
     if (i === next.length) {
-      // next 全为 0，追加最小中值后缀 (由于短于新串，'0...' < '0...i')
-      return next + '0i';
+      // next 全为 0
+      if (next.length > 1) {
+        return next.slice(0, next.length - 1);
+      }
+      throw new BadRequestException('无法在最小边界前插入，请执行空间排序权重重平衡');
     }
 
     const nVal = this.charToVal(next[i]!);
@@ -104,6 +145,15 @@ export class LexoRankService {
   }
 
   private generateMid(prev: string, next: string): string {
+    // 边界特例：next 仅在 prev 后面连续追加 '0'（如 prev='a', next='a0' 或 'a00'）
+    if (next.startsWith(prev) && /^0+$/.test(next.slice(prev.length))) {
+      const numZeros = next.length - prev.length;
+      if (numZeros <= 1) {
+        throw new BadRequestException(`无法在边界 (${prev}) 与 (${next}) 之间生成新的 Rank，请触发空间重平衡`);
+      }
+      return prev + '0'.repeat(Math.floor(numZeros / 2));
+    }
+
     let i = 0;
     let prefix = '';
 

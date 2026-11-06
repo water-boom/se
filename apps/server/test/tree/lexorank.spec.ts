@@ -39,16 +39,43 @@ describe('LexoRankService (COMP-01 Base-36 Infinite Precision Ordering)', () => 
       expect(mid).not.toContain(':');
     });
 
-    it('handles legacy 0|...: strings and strips colons cleanly', () => {
-      const mid = service.generateBetween('0|100000:', '0|200000:');
-      expect(mid).not.toContain(':');
-      expect(mid).not.toContain('|');
-      expect('100000' < mid && mid < '200000').toBe(true);
+    it('handles legacy 0|...:, 1|...:, 2|...: strings and strips colons and whitespace cleanly', () => {
+      const mid0 = service.generateBetween('0|100000:', '0|200000:');
+      expect(mid0).not.toContain(':');
+      expect(mid0).not.toContain('|');
+      expect('100000' < mid0 && mid0 < '200000').toBe(true);
+
+      const mid1 = service.generateBetween(' 1|100000: ', ' 2|200000: ');
+      expect(mid1).not.toContain(':');
+      expect(mid1).not.toContain('|');
+      expect('100000' < mid1 && mid1 < '200000').toBe(true);
     });
 
     it('throws BadRequestException if prevRank >= nextRank', () => {
       expect(() => service.generateBetween('b', 'a')).toThrow(BadRequestException);
       expect(() => service.generateBetween('same', 'same')).toThrow(BadRequestException);
+    });
+
+    it('throws BadRequestException when rank contains invalid non-Base-36 characters', () => {
+      expect(() => service.generateBetween('invalid!', 'zzzz')).toThrow(BadRequestException);
+      expect(() => service.generateBetween('100', '200#')).toThrow(BadRequestException);
+    });
+
+    it('handles all-zero strings correctly in generateBefore', () => {
+      const beforeSixZeros = service.generateBetween(null, '000000');
+      expect(beforeSixZeros < '000000').toBe(true);
+      expect(beforeSixZeros).toBe('00000');
+
+      expect(() => service.generateBetween(null, '0')).toThrow(BadRequestException);
+    });
+
+    it('handles zero-extension boundary cases in generateMid correctly', () => {
+      const mid = service.generateBetween('a', 'a00');
+      expect(mid).toBe('a0');
+      expect('a' < mid && mid < 'a00').toBe(true);
+
+      expect(() => service.generateBetween('a', 'a0')).toThrow(BadRequestException);
+      expect(() => service.generateBetween('a0', 'a00')).toThrow(BadRequestException);
     });
 
     it('calculateMidRank alias works identically to generateBetween', () => {
@@ -171,6 +198,32 @@ describe('LexoRankService (COMP-01 Base-36 Infinite Precision Ordering)', () => 
 
       const sorted = [...inserted].sort();
       expect(inserted).toEqual(sorted);
+    });
+
+    it('100 arbitrary random position insertions maintain strictly monotonic list', () => {
+      const list: string[] = [service.generateBetween()]; // starts with ['h00000']
+      const count = 100;
+
+      for (let i = 0; i < count; i++) {
+        // pick random insertion point from 0 to list.length
+        const insertIdx = Math.floor(Math.random() * (list.length + 1));
+        const prev = insertIdx > 0 ? list[insertIdx - 1] : null;
+        const next = insertIdx < list.length ? list[insertIdx] : null;
+
+        const rank = service.generateBetween(prev, next);
+        expect(rank).not.toContain(':');
+        if (prev) expect(prev < rank).toBe(true);
+        if (next) expect(rank < next).toBe(true);
+
+        list.splice(insertIdx, 0, rank);
+      }
+
+      expect(list.length).toBe(count + 1);
+      const uniqueSet = new Set(list);
+      expect(uniqueSet.size).toBe(list.length);
+
+      const sorted = [...list].sort();
+      expect(list).toEqual(sorted);
     });
   });
 });

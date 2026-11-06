@@ -14,8 +14,15 @@ export class TransformInterceptor<T> implements NestInterceptor<T, ApiResponse<T
     context: ExecutionContext,
     next: CallHandler,
   ): Observable<ApiResponse<T>> {
+    const res = context.switchToHttp()?.getResponse?.();
     return next.handle().pipe(
       map((data) => {
+        if (res && res.headersSent) {
+          return data;
+        }
+        if (Buffer.isBuffer(data) || (data && typeof data === 'object' && 'getStream' in data)) {
+          return data;
+        }
         // If response is already in standard ApiResponse envelope format
         if (
           data &&

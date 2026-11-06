@@ -1,0 +1,76 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditLogDto } from '@syncnote/shared';
+
+@Injectable()
+export class AuditService {
+  private readonly logger = new Logger(AuditService.name);
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async recordLog(params: {
+    workspaceId: string;
+    docId?: string | null;
+    userId?: string | null;
+    action: string;
+    details?: Record<string, any> | null;
+    ipAddress?: string | null;
+  }): Promise<void> {
+    try {
+      await this.prisma.auditLog.create({
+        data: {
+          workspaceId: params.workspaceId,
+          docId: params.docId ?? null,
+          userId: params.userId ?? null,
+          action: params.action,
+          details: params.details ?? undefined,
+          ipAddress: params.ipAddress ?? null,
+        },
+      });
+    } catch (error) {
+      this.logger.error(`Failed to record audit log: ${(error as Error).message}`);
+    }
+  }
+
+  async getWorkspaceAuditLogs(
+    workspaceId: string,
+    query?: {
+      docId?: string;
+      action?: string;
+      limit?: number;
+      offset?: number;
+    },
+  ): Promise<AuditLogDto[]> {
+    const where: any = { workspaceId };
+    if (query?.docId) {
+      where.docId = query.docId;
+    }
+    if (query?.action) {
+      where.action = query.action;
+    }
+
+    const logs = await this.prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: query?.limit ? Number(query.limit) : 50,
+      skip: query?.offset ? Number(query.offset) : 0,
+      include: {
+        user: {
+          select: { username: true },
+        },
+      },
+    });
+
+    return logs.map((log: any) => ({
+      id: log.id,
+      workspaceId: log.workspaceId,
+      docId: log.docId,
+      userId: log.userId,
+      username: log.user?.username ?? null,
+      action: log.action,
+      details: log.details as Record<string, any> | null,
+      ipAddress: log.ipAddress,
+      createdAt: log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt),
+    }));
+  }
+}

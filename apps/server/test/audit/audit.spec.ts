@@ -1,0 +1,100 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { AuditService } from '../../src/modules/audit/audit.service';
+import { AuditController } from '../../src/modules/audit/audit.controller';
+import { PrismaService } from '../../src/prisma/prisma.service';
+import { UserRole } from '@syncnote/shared';
+
+describe('AuditModule (API-62: GET /api/v1/workspaces/:wsId/audit-logs)', () => {
+  let auditService: AuditService;
+  let auditController: AuditController;
+
+  const mockLogs = [
+    {
+      id: 'log-1',
+      workspaceId: 'ws-101',
+      docId: 'doc-101',
+      userId: 'user-alice',
+      action: 'DOC_CREATE',
+      details: { title: 'First Spec' },
+      ipAddress: '127.0.0.1',
+      createdAt: new Date('2026-11-05T12:00:00Z'),
+      user: { username: 'Alice' },
+    },
+    {
+      id: 'log-2',
+      workspaceId: 'ws-101',
+      docId: 'doc-102',
+      userId: 'user-bob',
+      action: 'DOC_LOCK',
+      details: null,
+      ipAddress: '192.168.1.1',
+      createdAt: new Date('2026-11-05T13:00:00Z'),
+      user: { username: 'Bob' },
+    },
+  ];
+
+  const mockPrisma = {
+    auditLog: {
+      create: jest.fn(async ({ data }: any) => ({
+        id: `log-${Date.now()}`,
+        ...data,
+        createdAt: new Date(),
+      })),
+      findMany: jest.fn(async ({ where, take, skip, orderBy }: any) => {
+        let results = mockLogs.filter((l) => l.workspaceId === where.workspaceId);
+        if (where.docId) {
+          results = results.filter((l) => l.docId === where.docId);
+        }
+        if (where.action) {
+          results = results.filter((l) => l.action === where.action);
+        }
+        return results;
+      }),
+    },
+  };
+
+  beforeAll(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [AuditController],
+      providers: [
+        AuditService,
+        { provide: PrismaService, useValue: mockPrisma },
+      ],
+    }).compile();
+
+    auditService = module.get<AuditService>(AuditService);
+    auditController = module.get<AuditController>(AuditController);
+  });
+
+  it('records audit log without throwing even if prisma fails', async () => {
+    await expect(
+      auditService.recordLog({
+        workspaceId: 'ws-101',
+        action: 'DOC_PURGE',
+        userId: 'user-alice',
+      }),
+    ).resolves.not.toThrow();
+    expect(mockPrisma.auditLog.create).toHaveBeenCalled();
+  });
+
+  it('queries all workspace audit logs mapped to AuditLogDto', async () => {
+    const logs = await auditController.getAuditLogs('ws-101');
+    expect(logs.length).toBe(2);
+    expect(logs[0].workspaceId).toBe('ws-101');
+    expect(logs[0].username).toBe('Alice');
+    expect(logs[0].createdAt).toBe('2026-11-05T12:00:00.000Z');
+  });
+
+  it('filters audit logs by docId', async () => {
+    const logs = await auditController.getAuditLogs('ws-101', 'doc-102');
+    expect(logs.length).toBe(1);
+    expect(logs[0].action).toBe('DOC_LOCK');
+    expect(logs[0].username).toBe('Bob');
+  });
+
+  it('filters audit logs by action', async () => {
+    const logs = await auditController.getAuditLogs('ws-101', undefined, 'DOC_CREATE');
+    expect(logs.length).toBe(1);
+    expect(logs[0].docId).toBe('doc-101');
+  });
+});

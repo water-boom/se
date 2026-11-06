@@ -294,6 +294,10 @@ export interface TagDto {
   createdAt: string;
 }
 
+export interface AttachTagDto {
+  tagId: string;
+}
+
 export interface ReorderFavoritesDto {
   favoriteId: string;
   prevRank?: string;
@@ -306,6 +310,18 @@ export interface FavoriteItemDto {
   docTitle: string;
   rank: string;
   createdAt: string;
+}
+
+export interface TrashItemDto {
+  id: string;
+  workspaceId: string;
+  parentId: string | null;
+  treePath: string;
+  rank: string;
+  title: string;
+  isDeleted: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 // ------------------------------------------------------------------------------
@@ -400,6 +416,7 @@ export interface PresignUploadDto {
   mimeType: string;
   fileSha256: string;
   docId?: string;
+  workspaceId?: string;
 }
 
 export interface PresignUploadResponse {
@@ -421,6 +438,11 @@ export interface AttachmentDto {
   fileKey: string;
   docId: string | null;
   createdAt: string;
+}
+
+export interface AttachmentDownloadResponse {
+  downloadUrl: string;
+  filename: string;
 }
 
 export interface SearchQueryDto {
