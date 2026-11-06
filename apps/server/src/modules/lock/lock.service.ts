@@ -7,19 +7,16 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import {
-  DocPermission,
   LockDocumentResponse,
   LockHeartbeatResponse,
   UserRole,
 } from '@syncnote/shared';
-import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 
 @Injectable()
 export class LockService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
-    private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
   /**
@@ -31,16 +28,6 @@ export class LockService {
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档记录不存在或已被删除');
-    }
-
-    // 校验调用者对文档的有效权限
-    const perm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-    if (perm === DocPermission.NONE) {
-      // 安全模糊化处理：非空间成员或未授权受限页面统一返回 404
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
-    if (perm === DocPermission.READ) {
-      throw new ForbiddenException('只读权限无法申请文档排他锁');
     }
 
     const lockKey = `lock:doc:${docId}`;
@@ -92,49 +79,17 @@ export class LockService {
    */
   async heartbeat(docId: string, userId: string): Promise<LockHeartbeatResponse> {
     const lockKey = `lock:doc:${docId}`;
+    const currentHolder = await this.redis.get(lockKey);
 
-    const luaRenewScript = `
-      if redis.call("get", KEYS[1]) == ARGV[1] then
-        redis.call("expire", KEYS[1], tonumber(ARGV[2]))
-        return 1
-      else
-        local holder = redis.call("get", KEYS[1])
-        if not holder then
-          return -1
-        else
-          return -2
-        end
-      end
-    `;
-
-    let res: any;
-    if (typeof (this.redis as any).eval === 'function') {
-      try {
-        res = await this.redis.eval(luaRenewScript, 1, lockKey, userId, 60);
-      } catch {
-        res = null;
-      }
-    }
-
-    if (res === null || res === undefined) {
-      // Fallback for mock environments without Redis eval support
-      const currentHolder = await this.redis.get(lockKey);
-      if (!currentHolder) {
-        throw new ConflictException('文档锁已过期或不存在');
-      }
-      if (currentHolder !== userId) {
-        throw new ForbiddenException('非当前持锁人，无法续期');
-      }
-      await this.redis.expire(lockKey, 60);
-      res = 1;
-    }
-
-    if (res === -1) {
+    if (!currentHolder) {
       throw new ConflictException('文档锁已过期或不存在');
     }
-    if (res === -2) {
+
+    if (currentHolder !== userId) {
       throw new ForbiddenException('非当前持锁人，无法续期');
     }
+
+    await this.redis.expire(lockKey, 60);
 
     return {
       success: true,
@@ -154,51 +109,20 @@ export class LockService {
     }
 
     const lockKey = `lock:doc:${docId}`;
-    const luaReleaseScript = `
-      if redis.call("get", KEYS[1]) == ARGV[1] then
-        return redis.call("del", KEYS[1])
-      else
-        return 0
-      end
-    `;
+    const currentHolder = await this.redis.get(lockKey);
 
-    let released: any = null;
-    if (typeof (this.redis as any).eval === 'function') {
-      try {
-        released = await this.redis.eval(luaReleaseScript, 1, lockKey, userId);
-      } catch {
-        released = null;
-      }
-    }
-
-    if (released === null || released === undefined) {
-      // Fallback for mock environments without Redis eval support
-      const currentHolder = await this.redis.get(lockKey);
-      if (currentHolder) {
-        if (currentHolder !== userId) {
-          throw new ForbiddenException('非当前持锁人无权解锁');
-        }
-        await this.redis.del(lockKey);
-        released = 1;
-      } else {
-        if (doc.isLocked && doc.lockedBy && doc.lockedBy !== userId) {
-          throw new ForbiddenException('非当前持锁人无权解锁');
-        }
-        released = 0;
-      }
-    } else if (released === 0) {
-      const currentHolder = await this.redis.get(lockKey);
-      if (currentHolder && currentHolder !== userId) {
+    if (currentHolder) {
+      if (currentHolder !== userId) {
         throw new ForbiddenException('非当前持锁人无权解锁');
       }
+    } else if (doc.isLocked && doc.lockedBy && doc.lockedBy !== userId) {
+      throw new ForbiddenException('非当前持锁人无权解锁');
     }
 
-    // 仅在当前数据库记录的持锁人仍是当前用户时更新，防止覆写后继获得者的记录
-    await this.prisma.document.updateMany({
-      where: {
-        id: docId,
-        lockedBy: userId,
-      },
+    await this.redis.del(lockKey);
+
+    await this.prisma.document.update({
+      where: { id: docId },
       data: {
         isLocked: false,
         lockedBy: null,

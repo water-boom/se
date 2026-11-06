@@ -1,7 +1,6 @@
 import { Server } from '@hocuspocus/server';
 import { DocPermission } from '@syncnote/shared';
 import dotenv from 'dotenv';
-import { Redis } from 'ioredis';
 import {
   checkDocAccess,
   createJwtToken,
@@ -16,101 +15,6 @@ import { yDocToProseMirrorAstAndMd } from './serializer.js';
 dotenv.config();
 
 const port = Number(process.env.COLLAB_PORT) || 1234;
-
-let collabRedisClient: Redis | null = null;
-let collabRedisSub: Redis | null = null;
-
-export function getCollabRedisClient(): Redis | null {
-  if (!collabRedisClient && process.env.NODE_ENV !== 'test') {
-    try {
-      collabRedisClient = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
-        lazyConnect: true,
-        maxRetriesPerRequest: 1,
-        enableOfflineQueue: false,
-      });
-      collabRedisClient.on('error', () => {});
-    } catch {
-      collabRedisClient = null;
-    }
-  }
-  return collabRedisClient;
-}
-
-export function setCollabRedisClients(client: any, sub: any) {
-  collabRedisClient = client;
-  collabRedisSub = sub;
-}
-
-export function setupRedisSubscribers(serverInstance: any, subClient?: any) {
-  const sub = subClient || collabRedisSub;
-  if (!sub) return;
-
-  try {
-    sub.subscribe('channel:doc:lock', 'channel:doc:unlock', 'channel:doc:reset', (err: any) => {
-      if (err) console.error('Failed to subscribe to redis channels in collab server:', err);
-    });
-
-    sub.on('message', async (channel: string, message: string) => {
-      try {
-        const data = JSON.parse(message);
-        const docId = data.docId;
-        if (!docId) return;
-
-        if (channel === 'channel:doc:lock') {
-          const doc = (serverInstance as any).documents?.get(docId);
-          if (doc && typeof doc.getConnections === 'function') {
-            doc.getConnections().forEach((conn: any) => {
-              if (conn.context?.userId !== data.lockedBy) {
-                conn.readOnly = true;
-                conn.context.isLocked = true;
-                if (typeof conn.sendStateless === 'function') {
-                  conn.sendStateless(
-                    JSON.stringify({
-                      type: 'DOC_LOCKED',
-                      docId,
-                      lockedBy: data.lockedBy,
-                      username: data.username,
-                    }),
-                  );
-                }
-              }
-            });
-          }
-        } else if (channel === 'channel:doc:unlock') {
-          const doc = (serverInstance as any).documents?.get(docId);
-          if (doc && typeof doc.getConnections === 'function') {
-            doc.getConnections().forEach((conn: any) => {
-              if (conn.context?.permission && conn.context.permission !== DocPermission.READ) {
-                conn.readOnly = false;
-                conn.context.isLocked = false;
-              }
-              if (typeof conn.sendStateless === 'function') {
-                conn.sendStateless(
-                  JSON.stringify({
-                    type: 'DOC_UNLOCKED',
-                    docId,
-                  }),
-                );
-              }
-            });
-          }
-        } else if (channel === 'channel:doc:reset') {
-          // Version rollback happened in REST API!
-          // Cancel in-memory debounced save so stale memory state does not overwrite DB
-          persistenceManager.cancelPending(docId);
-          const doc = (serverInstance as any).documents?.get(docId);
-          if (doc && typeof (serverInstance as any).unloadDocument === 'function') {
-            (serverInstance as any).unloadDocument(doc);
-          }
-        }
-      } catch (e) {
-        console.error('Error handling redis sub message in collab server:', e);
-      }
-    });
-  } catch (err) {
-    console.error('Failed to setup redis subscribers:', err);
-  }
-}
 
 function extractAuthContext(payload: any) {
   const isShare = payload.tokenType === 'share';
@@ -184,24 +88,10 @@ export function createCollabServer(customPort?: number) {
           if (permission === DocPermission.NONE) {
             throw { code: 4403, reason: 'Forbidden: No permission to access document' };
           }
-          data.context.userId = userId;
           data.context.user = user;
           data.context.permission = permission;
           if (permission === DocPermission.READ) {
             data.connection.readOnly = true;
-          }
-
-          // Redis DualController: Check if document is currently exclusively locked by another user
-          const redis = collabRedisClient || getCollabRedisClient();
-          if (redis && (redis.status === 'ready' || redis.status === 'connect')) {
-            try {
-              const lockHolder = await redis.get(`lock:doc:${docId}`);
-              if (lockHolder && lockHolder !== userId) {
-                data.connection.readOnly = true;
-                data.context.isLocked = true;
-                data.context.lockHolder = lockHolder;
-              }
-            } catch {}
           }
         }
       }
@@ -229,26 +119,11 @@ export function createCollabServer(customPort?: number) {
         throw { code: 4403, reason: 'Forbidden: No permission to access document' };
       }
 
-      data.context.userId = userId;
       data.context.user = user;
       data.context.permission = permission || DocPermission.READ;
 
       if (data.context.permission === DocPermission.READ) {
         data.connection.readOnly = true;
-      }
-
-      if (docId) {
-        const redis = collabRedisClient || getCollabRedisClient();
-        if (redis && (redis.status === 'ready' || redis.status === 'connect')) {
-          try {
-            const lockHolder = await redis.get(`lock:doc:${docId}`);
-            if (lockHolder && lockHolder !== userId) {
-              data.connection.readOnly = true;
-              data.context.isLocked = true;
-              data.context.lockHolder = lockHolder;
-            }
-          } catch {}
-        }
       }
 
       return {
@@ -277,16 +152,10 @@ export {
   setPrismaClient,
   verifyJwtToken,
   yDocToProseMirrorAstAndMd,
-  collabRedisClient,
-  collabRedisSub,
 };
 
 if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
   server.listen().then(() => {
     console.log(`SyncNote Collab Server listening on port ${port}`);
-    try {
-      collabRedisSub = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
-      setupRedisSubscribers(server, collabRedisSub);
-    } catch {}
   });
 }

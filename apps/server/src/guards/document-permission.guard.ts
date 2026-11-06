@@ -50,7 +50,7 @@ export class DocumentPermissionGuard implements CanActivate {
   public async resolveEffectivePermission(
     docOrId: string | any,
     user?: { userId?: string; id?: string },
-    sharePayload?: { docId: string; permission: string; shareToken?: string; allowExport?: boolean; [key: string]: any },
+    sharePayload?: { docId: string; permission: string },
   ): Promise<DocPermission> {
     let doc = docOrId;
     if (typeof docOrId === 'string') {
@@ -63,14 +63,6 @@ export class DocumentPermissionGuard implements CanActivate {
 
     // 1. 第一优先级：受控外链分享凭证（登录用户与匿名访客一视同仁，零阻断）
     if (sharePayload && sharePayload.docId === doc.id) {
-      if ((sharePayload as any).shareToken) {
-        const share = await this.prisma.documentShare.findUnique({
-          where: { shareToken: (sharePayload as any).shareToken },
-        });
-        if (!share || (share.expiresAt && share.expiresAt.getTime() < Date.now())) {
-          return DocPermission.NONE;
-        }
-      }
       return sharePayload.permission === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
     }
 

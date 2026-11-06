@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DocPermission, FavoriteItemDto, UserRole } from '@syncnote/shared';
+import { DocPermission, FavoriteItemDto } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LexoRankService } from '../tree/lexorank.service';
 import { DocumentPermissionGuard } from '../document/document-permission.guard';
@@ -55,10 +55,6 @@ export class FavoriteService {
           select: {
             id: true,
             title: true,
-            workspaceId: true,
-            treePath: true,
-            isRestricted: true,
-            isDeleted: true,
           },
         },
       },
@@ -67,35 +63,13 @@ export class FavoriteService {
       },
     });
 
-    if (membership.role === UserRole.OWNER) {
-      return favorites.map((fav) => ({
-        id: fav.id,
-        docId: fav.docId,
-        docTitle: fav.document?.title || '无标题',
-        rank: fav.rank,
-        createdAt: typeof fav.createdAt?.toISOString === 'function' ? fav.createdAt.toISOString() : String(fav.createdAt),
-      }));
-    }
-
-    const visibleFavorites: FavoriteItemDto[] = [];
-    for (const fav of favorites) {
-      if (!fav.document) continue;
-      const perm = await this.permissionGuard.resolveEffectivePermission(
-        fav.document,
-        { userId },
-      );
-      if (perm !== DocPermission.NONE) {
-        visibleFavorites.push({
-          id: fav.id,
-          docId: fav.docId,
-          docTitle: fav.document.title || '无标题',
-          rank: fav.rank,
-          createdAt: typeof fav.createdAt?.toISOString === 'function' ? fav.createdAt.toISOString() : String(fav.createdAt),
-        });
-      }
-    }
-
-    return visibleFavorites;
+    return favorites.map((fav) => ({
+      id: fav.id,
+      docId: fav.docId,
+      docTitle: fav.document?.title || '无标题',
+      rank: fav.rank,
+      createdAt: typeof fav.createdAt?.toISOString === 'function' ? fav.createdAt.toISOString() : String(fav.createdAt),
+    }));
   }
 
   /**

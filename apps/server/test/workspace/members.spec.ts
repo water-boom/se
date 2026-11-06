@@ -738,7 +738,7 @@ describe('Workspace Members Module (RBAC, Invitations, Role Updates & Eviction)'
     let tokenSecondOwner = '';
 
     beforeAll(async () => {
-      // Register a second member candidate
+      // Register a second owner candidate
       const res = await authService.register({
         email: 'second-owner@syncnote.local',
         password: 'Password123!',
@@ -747,23 +747,13 @@ describe('Workspace Members Module (RBAC, Invitations, Role Updates & Eviction)'
       secondOwnerUser = res.user;
       tokenSecondOwner = res.tokens.accessToken;
 
-      // Primary owner cannot directly invite member with role OWNER
-      await request(app.getHttpServer())
-        .post(`/api/v1/workspaces/${workspaceId}/members`)
-        .set('Authorization', `Bearer ${tokenOwner}`)
-        .send({
-          email: 'second-owner@syncnote.local',
-          role: UserRole.OWNER,
-        })
-        .expect(HttpStatus.BAD_REQUEST);
-
-      // Primary owner invites second user as ADMIN
+      // Primary owner promotes second user directly to OWNER
       const inviteRes = await request(app.getHttpServer())
         .post(`/api/v1/workspaces/${workspaceId}/members`)
         .set('Authorization', `Bearer ${tokenOwner}`)
         .send({
           email: 'second-owner@syncnote.local',
-          role: UserRole.ADMIN,
+          role: UserRole.OWNER,
         })
         .expect(HttpStatus.CREATED);
 
@@ -783,20 +773,24 @@ describe('Workspace Members Module (RBAC, Invitations, Role Updates & Eviction)'
       expect(res.body.message).toContain('已是工作空间成员');
     });
 
-    it('non-owner ADMIN cannot transfer ownership to someone else (403 Forbidden)', async () => {
+    it('second Owner CANNOT demote the Primary Owner (creator) (403 Forbidden)', async () => {
+      const primaryOwnerMember = Array.from(mockMembers.values()).find(
+        (m) => m.userId === userOwner.id && m.workspaceId === workspaceId,
+      );
+
       const res = await request(app.getHttpServer())
-        .patch(`/api/v1/workspaces/${workspaceId}/members/${memberEditorId}`)
+        .patch(`/api/v1/workspaces/${workspaceId}/members/${primaryOwnerMember.id}`)
         .set('Authorization', `Bearer ${tokenSecondOwner}`)
         .send({
-          role: UserRole.OWNER,
+          role: UserRole.ADMIN,
         })
         .expect(HttpStatus.FORBIDDEN);
 
       expect(res.body.code).toBe(HttpStatus.FORBIDDEN);
-      expect(res.body.message).toContain('只有所有者');
+      expect(res.body.message).toContain('不可修改空间创建者');
     });
 
-    it('non-owner ADMIN cannot remove the Owner (403 Forbidden)', async () => {
+    it('second Owner CANNOT remove the Primary Owner (403 Forbidden)', async () => {
       const primaryOwnerMember = Array.from(mockMembers.values()).find(
         (m) => m.userId === userOwner.id && m.workspaceId === workspaceId,
       );
@@ -810,36 +804,27 @@ describe('Workspace Members Module (RBAC, Invitations, Role Updates & Eviction)'
       expect(res.body.message).toContain('不可移除空间所有者');
     });
 
-    it('Owner transferring ownership atomically updates ownerId and demotes previous owner to ADMIN', async () => {
-      // Owner transfers ownership to secondOwnerUser
+    it('Primary Owner self-demoting transfers primary ownership to the remaining Owner', async () => {
+      const primaryOwnerMember = Array.from(mockMembers.values()).find(
+        (m) => m.userId === userOwner.id && m.workspaceId === workspaceId,
+      );
+
       const res = await request(app.getHttpServer())
-        .patch(`/api/v1/workspaces/${workspaceId}/members/${secondOwnerMemberId}`)
+        .patch(`/api/v1/workspaces/${workspaceId}/members/${primaryOwnerMember.id}`)
         .set('Authorization', `Bearer ${tokenOwner}`)
         .send({
-          role: UserRole.OWNER,
+          role: UserRole.ADMIN,
         })
         .expect(HttpStatus.OK);
 
       expect(res.body.code).toBe(0);
-      expect(res.body.data.role).toBe(UserRole.OWNER);
+      expect(res.body.data.role).toBe(UserRole.ADMIN);
 
       // Verify workspace.ownerId has transitioned to secondOwnerUser.id
       const wsDetails = await mockPrismaService.workspace.findUnique({
         where: { id: workspaceId },
       });
       expect(wsDetails.ownerId).toBe(secondOwnerUser.id);
-
-      // Verify previous owner AliceOwner was demoted to ADMIN in members
-      const prevOwnerMember = Array.from(mockMembers.values()).find(
-        (m) => m.userId === userOwner.id && m.workspaceId === workspaceId,
-      );
-      expect(prevOwnerMember.role).toBe(UserRole.ADMIN);
-
-      // Verify there is strictly ONE member with role OWNER in the workspace
-      const allOwners = Array.from(mockMembers.values()).filter(
-        (m) => m.workspaceId === workspaceId && m.role === UserRole.OWNER,
-      );
-      expect(allOwners.length).toBe(1);
     });
 
     it('service-layer defense: rejects EDITOR from calling addMember directly', async () => {

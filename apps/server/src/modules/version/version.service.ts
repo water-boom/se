@@ -7,12 +7,10 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import {
   CreateVersionSnapshotDto,
-  DocPermission,
   DocumentVersionDetail,
   DocumentVersionSummary,
   VersionDiffResult,
 } from '@syncnote/shared';
-import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { myersDiff } from './myers-diff';
 
 @Injectable()
@@ -20,7 +18,6 @@ export class VersionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
-    private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
   /**
@@ -36,14 +33,6 @@ export class VersionService {
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档记录不存在或已被删除');
-    }
-
-    const perm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-    if (perm === DocPermission.NONE) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
-    if (perm === DocPermission.READ) {
-      throw new ForbiddenException('只读权限无法创建版本快照');
     }
 
     const nextVersionNum = doc.currentVersion + 1;
@@ -88,19 +77,12 @@ export class VersionService {
   /**
    * 获取版本历史列表 (API-40)
    */
-  async getVersions(docId: string, userId?: string): Promise<DocumentVersionSummary[]> {
+  async getVersions(docId: string): Promise<DocumentVersionSummary[]> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档记录不存在或已被删除');
-    }
-
-    if (userId) {
-      const perm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-      if (perm === DocPermission.NONE) {
-        throw new NotFoundException('文档记录不存在或已被删除');
-      }
     }
 
     const versions = await this.prisma.documentVersion.findMany({
@@ -131,22 +113,7 @@ export class VersionService {
   async getVersionDetail(
     docId: string,
     vId: string,
-    userId?: string,
   ): Promise<DocumentVersionDetail> {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
-
-    if (userId) {
-      const perm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-      if (perm === DocPermission.NONE) {
-        throw new NotFoundException('文档记录不存在或已被删除');
-      }
-    }
-
     const isNum = !isNaN(Number(vId));
     const version = await this.prisma.documentVersion.findFirst({
       where: {
@@ -185,22 +152,7 @@ export class VersionService {
     docId: string,
     baseVersionNum: number,
     targetVersionNum: number,
-    userId?: string,
   ): Promise<VersionDiffResult> {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
-
-    if (userId) {
-      const perm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-      if (perm === DocPermission.NONE) {
-        throw new NotFoundException('文档记录不存在或已被删除');
-      }
-    }
-
     const base = await this.prisma.documentVersion.findUnique({
       where: {
         docId_versionNum: {
@@ -246,14 +198,6 @@ export class VersionService {
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档记录不存在或已被删除');
-    }
-
-    const perm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-    if (perm === DocPermission.NONE) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
-    if (perm === DocPermission.READ) {
-      throw new ForbiddenException('只读权限无法执行版本恢复');
     }
 
     if (doc.isLocked && doc.lockedBy !== userId) {

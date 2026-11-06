@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Trash2, RotateCcw, AlertTriangle, FileText } from 'lucide-react';
 import { kbStore, TrashItem } from '../../services/knowledgeBaseStore';
+import { apiClient } from '../../services/apiClient';
 
 export interface TrashModalProps {
   isOpen: boolean;
@@ -14,6 +15,28 @@ export const TrashModal: React.FC<TrashModalProps> = ({
   onRestored,
 }) => {
   const [trashItems, setTrashItems] = useState<TrashItem[]>(() => kbStore.getTrash());
+
+  useEffect(() => {
+    if (isOpen) {
+      const activeWs = kbStore.getActiveWorkspace();
+      if (activeWs?.id) {
+        apiClient.getTrashList(activeWs.id).then((list) => {
+          setTrashItems(list.map((t) => ({
+            id: t.id,
+            workspaceId: t.workspaceId,
+            title: t.title,
+            parentId: t.parentId,
+            treePath: t.treePath,
+            deletedAt: t.updatedAt,
+          })));
+        }).catch(() => {
+          setTrashItems(kbStore.getTrash());
+        });
+      } else {
+        setTrashItems(kbStore.getTrash());
+      }
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

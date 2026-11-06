@@ -1,4 +1,3 @@
-version: '3.8'
 
 services:
   postgres:
@@ -34,7 +33,7 @@ services:
       retries: 5
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:latest
     container_name: syncnote-minio
     restart: always
     command: server /data --console-address ":9001"
@@ -54,7 +53,7 @@ services:
 
   # 自动初始化创建 syncnote-assets 存储桶，彻底规避 NoSuchBucket 异常
   minio-init:
-    image: minio/mc:latest
+    image: pgsty/silo:latest
     container_name: syncnote-minio-init
     depends_on:
       minio:

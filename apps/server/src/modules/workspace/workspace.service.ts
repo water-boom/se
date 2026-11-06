@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -159,7 +158,7 @@ export class WorkspaceService {
         workspaceId_userId: { workspaceId, userId },
       },
     });
-    if (!member || member.role !== UserRole.OWNER || ws.ownerId !== userId) {
+    if (!member || member.role !== UserRole.OWNER) {
       throw new ForbiddenException('仅空间所有者 (Owner) 可解散工作空间');
     }
 
@@ -199,11 +198,8 @@ export class WorkspaceService {
     }
 
     const targetRole = dto.role || UserRole.EDITOR;
-    if (targetRole === UserRole.OWNER) {
-      if (operatorMember.role !== UserRole.OWNER) {
-        throw new ForbiddenException('只有所有者 (Owner) 可委派所有者角色');
-      }
-      throw new BadRequestException('不能直接邀请为空间所有者，所有者仅支持通过转让机制变更');
+    if (targetRole === UserRole.OWNER && operatorMember.role !== UserRole.OWNER) {
+      throw new ForbiddenException('只有所有者 (Owner) 可委派所有者角色');
     }
 
     const targetEmail = dto.email.trim().toLowerCase();
@@ -338,56 +334,40 @@ export class WorkspaceService {
       }
     }
 
-    // 所有者转让机制 (Atomic Ownership Transfer)
-    if (dto.role === UserRole.OWNER) {
-      if (operatorMember.role !== UserRole.OWNER || operatorMember.userId !== ws.ownerId) {
-        throw new ForbiddenException('只有当前空间主所有者 (Owner) 可转让所有者角色');
-      }
-      if (targetMember.userId === operatorMember.userId) {
-        return {
-          id: targetMember.id,
-          userId: targetMember.user.id,
-          username: targetMember.user.username,
-          email: targetMember.user.email,
-          avatarUrl: targetMember.user.avatarUrl,
-          role: UserRole.OWNER,
-          joinedAt: targetMember.createdAt.toISOString(),
-        };
-      }
-
-      // 原子转让：在同一事务中完成原所有者自降为 ADMIN、新所有者晋升为 OWNER 并更新 workspace.ownerId
-      const updated = await this.prisma.$transaction(async (tx) => {
-        await tx.workspaceMember.update({
-          where: { id: operatorMember.id },
-          data: { role: UserRole.ADMIN },
-        });
-
-        await tx.workspace.update({
-          where: { id: workspaceId },
-          data: { ownerId: targetMember.userId },
-        });
-
-        return await tx.workspaceMember.update({
-          where: { id: targetMember.id },
-          data: { role: UserRole.OWNER },
-          include: { user: true },
-        });
+    // Strictly prevent downgrading or changing the last Owner
+    if (targetMember.role === UserRole.OWNER && dto.role !== UserRole.OWNER) {
+      const ownerCount = await this.prisma.workspaceMember.count({
+        where: { workspaceId, role: UserRole.OWNER },
       });
+      if (ownerCount <= 1) {
+        throw new ForbiddenException(
+          '工作空间必须保留至少一位所有者 (Owner)，不可降级最后一位所有者',
+        );
+      }
 
-      return {
-        id: updated.id,
-        userId: updated.user.id,
-        username: updated.user.username,
-        email: updated.user.email,
-        avatarUrl: updated.user.avatarUrl,
-        role: updated.role as UserRole,
-        joinedAt: updated.createdAt.toISOString(),
-      };
-    }
-
-    // 严禁直接降级唯一的 Owner（除非通过上述所有者转让）
-    if (targetMember.role === UserRole.OWNER) {
-      throw new ForbiddenException('工作空间必须保留至少一位所有者 (Owner)，不可降级最后一位所有者');
+      // If the target is the workspace creator/primary owner (ws.ownerId)
+      if (targetMember.userId === ws.ownerId) {
+        if (operatorMember.userId !== ws.ownerId) {
+          throw new ForbiddenException('不可修改空间创建者 (Primary Owner) 的所有者角色');
+        }
+        // Primary owner demoting themselves: transfer primary ownership to another existing Owner
+        const otherOwner = await this.prisma.workspaceMember.findFirst({
+          where: {
+            workspaceId,
+            role: UserRole.OWNER,
+            userId: { not: targetMember.userId },
+          },
+        });
+        if (!otherOwner) {
+          throw new ForbiddenException(
+            '工作空间必须保留至少一位所有者 (Owner)，不可降级最后一位所有者',
+          );
+        }
+        await this.prisma.workspace.update({
+          where: { id: workspaceId },
+          data: { ownerId: otherOwner.userId },
+        });
+      }
     }
 
     const updated = await this.prisma.workspaceMember.update({

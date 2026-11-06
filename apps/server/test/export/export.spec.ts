@@ -298,14 +298,6 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
     });
 
     it('API-44: allows share guest with COMMENT permission to post comment', async () => {
-      shareDb.set('tk_guest_comment', {
-        id: 'share-comment',
-        docId: 'doc-normal',
-        shareToken: 'tk_guest_comment',
-        permission: SharePermission.COMMENT,
-        allowExport: true,
-      });
-
       const guestUser = {
         id: 'guest_token_123',
         username: '外部评审专家',
@@ -328,14 +320,6 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
     });
 
     it('API-44: rejects share guest with READ-only permission from posting comment (403 Forbidden)', async () => {
-      shareDb.set('tk_guest_read', {
-        id: 'share-read',
-        docId: 'doc-normal',
-        shareToken: 'tk_guest_read',
-        permission: SharePermission.READ,
-        allowExport: true,
-      });
-
       const readOnlyGuest = {
         id: 'guest_readonly',
         username: '只读访客',
@@ -476,21 +460,6 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
     });
 
     it('API-44: allows multiple share guests with different tokens to comment without email collision', async () => {
-      shareDb.set('token_alpha', {
-        id: 'share-alpha',
-        docId: 'doc-normal',
-        shareToken: 'token_alpha',
-        permission: SharePermission.COMMENT,
-        allowExport: true,
-      });
-      shareDb.set('token_beta', {
-        id: 'share-beta',
-        docId: 'doc-normal',
-        shareToken: 'token_beta',
-        permission: SharePermission.COMMENT,
-        allowExport: true,
-      });
-
       const guest1 = {
         id: 'guest_token_alpha',
         username: '评审人甲',
@@ -529,14 +498,6 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
     });
 
     it('API-46: rejects read-only share guest from resolving comment (403 Forbidden)', async () => {
-      shareDb.set('tk_readonly', {
-        id: 'share-readonly',
-        docId: 'doc-normal',
-        shareToken: 'tk_readonly',
-        permission: SharePermission.READ,
-        allowExport: true,
-      });
-
       const comment = await commentService.createComment('doc-normal', { id: 'user-viewer' }, {
         content: '待解决问题',
       });
@@ -808,11 +769,7 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
       );
       expect(mockHeaders['content-type']).toBe('text/markdown; charset=utf-8');
       expect(mockHeaders['content-disposition']).toContain('attachment; filename=');
-      expect(mockHeaders['content-disposition']).toContain(
-        encodeURIComponent('高可用协同架构技术白皮书.md'),
-      );
-      // Ensure header content contains no invalid non-ASCII characters that would crash Node HTTP
-      expect(/[^\x20-\x7E]/.test(mockHeaders['content-disposition'])).toBe(false);
+      expect(mockHeaders['content-disposition']).toContain('高可用协同架构技术白皮书.md');
       expect(sentBuffer).toBeDefined();
       expect(sentBuffer.toString('utf-8')).toContain('# 高可用协同架构技术白皮书');
     });

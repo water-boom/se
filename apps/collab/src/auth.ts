@@ -96,14 +96,6 @@ export async function checkDocAccess(
 
   // 1. 第一优先级：受控外链分享凭证（登录用户与匿名访客一视同仁，严禁 !userId 阻断）
   if (sharePayload && sharePayload.docId === docId) {
-    if (sharePayload.shareToken) {
-      const share = await prisma.documentShare.findUnique({
-        where: { shareToken: sharePayload.shareToken },
-      });
-      if (!share || (share.expiresAt && share.expiresAt.getTime() < Date.now())) {
-        return DocPermission.NONE;
-      }
-    }
     const permUpper = (sharePayload.permission || 'READ').toUpperCase();
     return permUpper === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
   }

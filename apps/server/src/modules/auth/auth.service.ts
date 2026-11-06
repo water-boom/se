@@ -155,16 +155,10 @@ export class AuthService {
       },
     );
 
-    const decoded: any = this.jwtService.decode(accessToken);
-    const expiresIn =
-      decoded && typeof decoded === 'object' && decoded.exp && decoded.iat
-        ? decoded.exp - decoded.iat
-        : 7200;
-
     return {
       accessToken,
       refreshToken,
-      expiresIn,
+      expiresIn: 7200, // 2h in seconds
     };
   }
 

@@ -22,7 +22,7 @@
 
 ---
 
-### [ ] Task-02: 启动底层依赖 Docker 容器集群并验证连通性
+### [x] Task-02: 启动底层依赖 Docker 容器集群并验证连通性
 * **目标模块**：`docker-compose.yml`, `.env`
 * **设计参考**：`docs/02_系统设计文档.md` 第 1.3 节
 * **任务内容**：
@@ -38,7 +38,7 @@
 
 ---
 
-### [ ] Task-03: Prisma Schema 落地与首个数据库迁移生成
+### [x] Task-03: Prisma Schema 落地与首个数据库迁移生成
 * **目标模块**：`apps/server/prisma/schema.prisma`
 * **设计参考**：`docs/02_系统设计文档.md` 第 4.2 & 4.3 节
 * **任务内容**：

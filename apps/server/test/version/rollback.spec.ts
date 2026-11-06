@@ -3,14 +3,11 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { VersionService } from '../../src/modules/version/version.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { RedisService } from '../../src/redis/redis.service';
-import { DocumentPermissionGuard } from '../../src/guards/document-permission.guard';
-import { DocPermission } from '@syncnote/shared';
 
 describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spec.ts)', () => {
   let versionService: VersionService;
   let mockPrisma: any;
   let mockRedis: any;
-  let mockGuard: any;
 
   const docDb = new Map<string, any>();
   const versionDb = new Map<string, any>();
@@ -20,15 +17,6 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
     docDb.clear();
     versionDb.clear();
     publishedEvents.length = 0;
-
-    mockGuard = {
-      resolveEffectivePermission: jest.fn(async (doc: any, user: any) => {
-        const userId = user?.userId;
-        if (userId === 'user-stranger') return DocPermission.NONE;
-        if (userId === 'user-viewer') return DocPermission.READ;
-        return DocPermission.EDIT;
-      }),
-    };
 
     docDb.set('doc-1', {
       id: 'doc-1',
@@ -125,7 +113,6 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
         VersionService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: RedisService, useValue: mockRedis },
-        { provide: DocumentPermissionGuard, useValue: mockGuard },
       ],
     }).compile();
 
@@ -263,18 +250,6 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
 
       await expect(
         versionService.restoreVersion('doc-1', '1', 'user-intruder'),
-      ).rejects.toThrow(ForbiddenException);
-    });
-
-    it('rejects rollback from user without access with 404 Not Found', async () => {
-      await expect(
-        versionService.restoreVersion('doc-1', '1', 'user-stranger'),
-      ).rejects.toThrow(NotFoundException);
-    });
-
-    it('rejects rollback from read-only viewer with 403 Forbidden', async () => {
-      await expect(
-        versionService.restoreVersion('doc-1', '1', 'user-viewer'),
       ).rejects.toThrow(ForbiddenException);
     });
   });

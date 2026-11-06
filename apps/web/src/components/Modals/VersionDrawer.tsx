@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, History, RotateCcw, Plus, User } from 'lucide-react';
 import { DocumentVersionDetail } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
@@ -20,8 +20,20 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   const [selectedVerId, setSelectedVerId] = useState<string | null>(null);
   const [changeNote, setChangeNote] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [versionList, setVersionList] = useState<DocumentVersionDetail[]>(() => kbStore.getVersions(docId));
 
-  const versions: DocumentVersionDetail[] = kbStore.getVersions(docId);
+  useEffect(() => {
+    if (isOpen && docId) {
+      kbStore.loadVersions(docId).then((v) => {
+        setVersionList([...v]);
+        if (v.length > 0 && !selectedVerId) {
+          setSelectedVerId(v[0].id);
+        }
+      });
+    }
+  }, [isOpen, docId]);
+
+  const versions: DocumentVersionDetail[] = versionList.length > 0 ? versionList : kbStore.getVersions(docId);
   const selectedVersion = versions.find((v) => v.id === selectedVerId) || versions[0];
 
   if (!isOpen) return null;

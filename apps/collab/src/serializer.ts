@@ -59,12 +59,7 @@ export function astToMarkdown(node: any): string {
       for (const mark of node.marks) {
         if (mark.type === 'bold') t = `**${t}**`;
         if (mark.type === 'italic') t = `*${t}*`;
-        if (mark.type === 'strike' || mark.type === 'strikethrough') t = `~~${t}~~`;
         if (mark.type === 'code') t = `\`${t}\``;
-        if (mark.type === 'link') {
-          const href = mark.attrs?.href || '';
-          t = `[${t}](${href})`;
-        }
       }
     }
     return t;
@@ -78,14 +73,6 @@ export function astToMarkdown(node: any): string {
   if (node.type === 'listItem') {
     return (node.content || []).map(astToMarkdown).join('\n');
   }
-  if (node.type === 'taskList') {
-    return (node.content || []).map(astToMarkdown).join('\n');
-  }
-  if (node.type === 'taskItem') {
-    const check = node.attrs?.checked ? '- [x] ' : '- [ ] ';
-    const content = (node.content || []).map(astToMarkdown).join('\n');
-    return `${check}${content}`;
-  }
   if (node.type === 'codeBlock') {
     const lang = node.attrs?.language || '';
     const text = (node.content || []).map(astToMarkdown).join('');
@@ -94,46 +81,6 @@ export function astToMarkdown(node: any): string {
   if (node.type === 'blockquote') {
     const text = (node.content || []).map(astToMarkdown).join('\n');
     return `> ${text}`;
-  }
-  if (node.type === 'horizontalRule') {
-    return '---';
-  }
-  if (node.type === 'hardBreak') {
-    return '\n';
-  }
-  if (node.type === 'image') {
-    const src = node.attrs?.src || '';
-    const alt = node.attrs?.alt || '';
-    const title = node.attrs?.title ? ` "${node.attrs.title}"` : '';
-    return `![${alt}](${src}${title})`;
-  }
-  if (node.type === 'table') {
-    const rows = node.content || [];
-    if (rows.length === 0) return '';
-    const renderedRows: string[] = [];
-    rows.forEach((row: any, rowIndex: number) => {
-      const cells = (row.content || []).map((cell: any) => {
-        return (cell.content || [])
-          .map(astToMarkdown)
-          .join(' ')
-          .replace(/\n+/g, ' ')
-          .replace(/\|/g, '\\|')
-          .trim();
-      });
-      renderedRows.push(`| ${cells.join(' | ')} |`);
-      if (rowIndex === 0) {
-        const delimiter = cells.map(() => '---').join(' | ');
-        renderedRows.push(`| ${delimiter} |`);
-      }
-    });
-    return renderedRows.join('\n');
-  }
-  if (node.type === 'tableRow') {
-    const cells = (node.content || []).map((c: any) => astToMarkdown(c).trim()).join(' | ');
-    return `| ${cells} |`;
-  }
-  if (node.type === 'tableCell' || node.type === 'tableHeader') {
-    return (node.content || []).map(astToMarkdown).join(' ').replace(/\n+/g, ' ');
   }
   if (node.content) {
     return node.content.map(astToMarkdown).join('');

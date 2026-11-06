@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, MessageSquare, Reply, CheckCircle2, Circle, Trash2, Send } from 'lucide-react';
 import { CommentDto } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
@@ -20,8 +20,17 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
   const [newCommentText, setNewCommentText] = useState('');
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [commentList, setCommentList] = useState<CommentDto[]>(() => kbStore.getComments(docId));
 
-  const comments: CommentDto[] = kbStore.getComments(docId);
+  useEffect(() => {
+    if (isOpen && docId) {
+      kbStore.loadComments(docId).then((list) => {
+        setCommentList([...list]);
+      });
+    }
+  }, [isOpen, docId]);
+
+  const comments: CommentDto[] = commentList.length > 0 ? commentList : kbStore.getComments(docId);
 
   if (!isOpen) return null;
 

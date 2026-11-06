@@ -30,13 +30,10 @@ export class ExportController {
   ) {
     const result = await this.exportService.exportDocument(docId, format, user);
 
-    const asciiFallback = result.filename.replace(/[^\x20-\x7E]/g, '_');
-    const encodedFilename = encodeURIComponent(result.filename);
-
     res.setHeader('Content-Type', result.contentType);
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedFilename}`,
+      `attachment; filename="${result.filename}"; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
     );
 
     res.send(result.buffer);

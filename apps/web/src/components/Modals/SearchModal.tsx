@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, FileText, ArrowRight, X } from 'lucide-react';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
+import { apiClient } from '../../services/apiClient';
 
 export interface SearchModalProps {
   isOpen: boolean;
@@ -26,11 +27,59 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    if (query.trim()) {
-      setResults(kbStore.search(query));
-    } else {
+    let isCancelled = false;
+    const trimmed = query.trim();
+    if (!trimmed) {
       setResults([]);
+      return;
     }
+
+    const localResults = kbStore.search(trimmed);
+    setResults(localResults);
+
+    const activeWs = kbStore.getActiveWorkspace();
+    if (activeWs?.id) {
+      apiClient.search(activeWs.id, trimmed).then((backendItems) => {
+        if (isCancelled) return;
+        if (backendItems && backendItems.length > 0) {
+          const remoteResults: { doc: ExtendedDocNode; matchedSnippet: string }[] = backendItems.map((item: any) => {
+            const foundLocal = kbStore.findDoc(item.docId);
+            return {
+              doc: foundLocal || ({
+                id: item.docId,
+                title: item.title,
+                treePath: '',
+                workspaceId: activeWs.id,
+                rank: '',
+                parentId: null,
+                isRestricted: false,
+                isLocked: false,
+                lockedBy: null,
+                createdAt: '',
+                updatedAt: '',
+              } as ExtendedDocNode),
+              matchedSnippet: item.matchedSnippet || item.title,
+            };
+          });
+
+          // Merge unique by doc.id
+          const seen = new Set(remoteResults.map((r) => r.doc.id));
+          for (const lr of localResults) {
+            if (!seen.has(lr.doc.id)) {
+              remoteResults.push(lr);
+              seen.add(lr.doc.id);
+            }
+          }
+          setResults(remoteResults);
+        }
+      }).catch(() => {
+        // use localResults
+      });
+    }
+
+    return () => {
+      isCancelled = true;
+    };
   }, [query]);
 
   if (!isOpen) return null;

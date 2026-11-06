@@ -12,12 +12,14 @@ import {
   Trash2,
   Copy,
   Lock,
+  Unlock,
 } from 'lucide-react';
 import { ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
 
 export interface DirectoryTreeProps {
   nodes: ExtendedDocNode[];
   selectedDocId: string | null;
+  currentUserId?: string;
   tags?: TagItem[];
   onSelectDoc: (docId: string) => void;
   onAddDoc?: (parentId: string | null) => void;
@@ -25,11 +27,13 @@ export interface DirectoryTreeProps {
   onRenameDoc?: (docId: string, newTitle: string) => void;
   onDeleteDoc?: (docId: string) => void;
   onToggleFavorite?: (docId: string) => void;
+  onToggleLock?: (docId: string) => void;
 }
 
 export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   nodes,
   selectedDocId,
+  currentUserId,
   tags = [],
   onSelectDoc,
   onAddDoc,
@@ -37,6 +41,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   onRenameDoc,
   onDeleteDoc,
   onToggleFavorite,
+  onToggleLock,
 }) => {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
     // Default expand root nodes
@@ -193,6 +198,14 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
       .map((tagId) => tags.find((t) => t.id === tagId))
       .filter(Boolean) as TagItem[];
 
+    const isNodeLockedByMe = Boolean(
+      node.isLocked &&
+        (node.lockedBy === currentUserId ||
+          node.lockedBy === 'user-current' ||
+          (currentUserId && node.lockedBy === currentUserId))
+    );
+    const isNodeLockedByOther = Boolean(node.isLocked && !isNodeLockedByMe);
+
     return (
       <div key={node.id} className="relative select-none text-sm font-normal">
         {/* Drop indicator top */}
@@ -201,7 +214,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
         )}
 
         <div
-          draggable={!isRenaming}
+          draggable={!isRenaming && !isNodeLockedByOther}
           onDragStart={(e) => handleDragStart(node.id, e)}
           onDragOver={(e) => handleDragOver(node.id, e)}
           onDragLeave={handleDragLeave}
@@ -211,33 +224,33 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           }}
           onDoubleClick={(e) => handleStartRename(node, e)}
           style={{ paddingLeft: `${level * 16 + 8}px` }}
-          className={`group flex items-center pr-2 py-1.5 cursor-pointer rounded-md transition-colors ${
+          className={`group flex items-center pr-2 py-1 my-0.5 cursor-pointer rounded-md text-xs transition-colors ${
             isSelected
-              ? 'bg-blue-50 text-blue-700 font-medium'
-              : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
-          } ${isOver && dropPosition === 'inside' ? 'outline outline-2 outline-blue-400 bg-blue-50/50' : ''}`}
+              ? 'bg-[rgba(55,53,47,0.08)] text-[#37352f] font-medium'
+              : 'text-[#787774] hover:bg-[rgba(55,53,47,0.05)] hover:text-[#37352f]'
+          } ${isOver && dropPosition === 'inside' ? 'outline outline-2 outline-[#2383e2] bg-blue-50/40' : ''}`}
         >
           {/* Collapse/Expand Toggle */}
           <button
             type="button"
             onClick={(e) => toggleExpand(node.id, e)}
-            className={`w-4 h-4 mr-1 flex items-center justify-center text-gray-400 hover:text-gray-600 rounded ${
+            className={`w-4 h-4 mr-0.5 flex items-center justify-center text-[#9b9a97] hover:text-[#37352f] rounded ${
               hasChildren ? 'visible' : 'invisible'
             }`}
           >
-            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </button>
 
           {/* Node Icon */}
-          <span className="mr-2 text-gray-500">
+          <span className="mr-1.5 text-[#9b9a97] group-hover:text-[#37352f]">
             {hasChildren ? (
               isExpanded ? (
-                <FolderOpen size={16} className="text-amber-500" />
+                <FolderOpen size={14} className="text-[#787774]" />
               ) : (
-                <Folder size={16} className="text-amber-500" />
+                <Folder size={14} className="text-[#9b9a97]" />
               )
             ) : (
-              <FileText size={16} className="text-blue-500" />
+              <FileText size={14} className={isSelected ? 'text-[#37352f]' : 'text-[#9b9a97]'} />
             )}
           </span>
 
@@ -253,7 +266,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 if (e.key === 'Escape') setRenamingId(null);
               }}
               onBlur={() => handleFinishRename(node.id)}
-              className="flex-1 px-1.5 py-0.5 text-xs bg-white border border-blue-500 rounded outline-none text-gray-900 shadow-sm"
+              className="flex-1 px-1.5 py-0.5 text-xs bg-white border border-[#2383e2] rounded outline-none text-[#37352f] shadow-2xs"
             />
           ) : (
             <span className="truncate flex-1 text-xs">{node.title || '无标题文档'}</span>
@@ -262,10 +275,22 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           {/* Indicators: Favorite & Lock */}
           <div className="flex items-center gap-1 ml-1">
             {node.isFavorite && (
-              <Star size={11} className="text-amber-400 fill-amber-400" />
+              <Star size={11} className="text-amber-500 fill-amber-500" />
             )}
             {node.isLocked && (
-              <Lock size={11} className="text-red-500" />
+              <span
+                title={
+                  isNodeLockedByMe
+                    ? '当前页面已被你排他锁定（编辑中）'
+                    : '当前页面已被他人排他锁定（只读）'
+                }
+                className="flex items-center"
+              >
+                <Lock
+                  size={11}
+                  className={isNodeLockedByMe ? 'text-amber-600' : 'text-rose-500'}
+                />
+              </span>
             )}
             {nodeTags.map((tag) => (
               <span
@@ -287,7 +312,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 onAddDoc?.(node.id);
                 setExpandedIds((prev) => new Set(prev).add(node.id));
               }}
-              className="p-1 hover:bg-gray-200 rounded text-gray-500 hover:text-gray-700"
+              className="p-0.5 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#9b9a97] hover:text-[#37352f]"
             >
               <Plus size={13} />
             </button>
@@ -295,7 +320,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               type="button"
               title="操作菜单"
               onClick={(e) => handleOpenMenu(node, e)}
-              className="p-1 hover:bg-gray-200 rounded text-gray-500 hover:text-gray-700"
+              className="p-0.5 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#9b9a97] hover:text-[#37352f]"
             >
               <MoreHorizontal size={13} />
             </button>
@@ -304,7 +329,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
         {/* Drop indicator bottom */}
         {isOver && dropPosition === 'bottom' && (
-          <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-500 z-10" />
+          <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#2383e2] z-10" />
         )}
 
         {/* Children Render */}
@@ -378,15 +403,68 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             <span>复制页面链接</span>
           </button>
 
+          {/* Exclusive Lease Lock Toggle */}
+          {activeMenuDoc.isLocked ? (
+            activeMenuDoc.lockedBy === currentUserId || activeMenuDoc.lockedBy === 'user-current' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleLock?.(activeMenuDoc.id);
+                  setMenuDocId(null);
+                }}
+                className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-amber-50 text-amber-800"
+              >
+                <Unlock size={14} className="text-amber-600" />
+                <span>释放排他锁</span>
+              </button>
+            ) : (
+              <div className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-rose-500 opacity-80 cursor-not-allowed">
+                <Lock size={14} className="text-rose-500" />
+                <span>他人排他锁定中 (只读)</span>
+              </div>
+            )
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleLock?.(activeMenuDoc.id);
+                setMenuDocId(null);
+              }}
+              className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-gray-100 text-[#37352f]"
+            >
+              <Lock size={14} className="text-[#787774]" />
+              <span>申请排他锁</span>
+            </button>
+          )}
+
           <div className="my-1 border-t border-gray-100" />
 
           <button
             type="button"
+            disabled={
+              activeMenuDoc.isLocked &&
+              activeMenuDoc.lockedBy !== currentUserId &&
+              activeMenuDoc.lockedBy !== 'user-current'
+            }
             onClick={() => {
+              if (
+                activeMenuDoc.isLocked &&
+                activeMenuDoc.lockedBy !== currentUserId &&
+                activeMenuDoc.lockedBy !== 'user-current'
+              ) {
+                alert('该文档正由他人独占锁定，无法移入回收站');
+                return;
+              }
               onDeleteDoc?.(activeMenuDoc.id);
               setMenuDocId(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-red-600 hover:bg-red-50"
+            className={`w-full px-3 py-1.5 text-left flex items-center gap-2 ${
+              activeMenuDoc.isLocked &&
+              activeMenuDoc.lockedBy !== currentUserId &&
+              activeMenuDoc.lockedBy !== 'user-current'
+                ? 'opacity-40 cursor-not-allowed text-gray-400'
+                : 'text-red-600 hover:bg-red-50'
+            }`}
           >
             <Trash2 size={14} />
             <span>移入回收站</span>

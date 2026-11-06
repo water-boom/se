@@ -298,8 +298,6 @@ export interface AttachTagDto {
   tagId: string;
 }
 
-export type BindTagDto = AttachTagDto;
-
 export interface ReorderFavoritesDto {
   favoriteId: string;
   prevRank?: string;
@@ -324,9 +322,6 @@ export interface TrashItemDto {
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
-  deletedAt?: string;
-  deletedBy?: string;
-  originalParentId?: string | null;
 }
 
 // ------------------------------------------------------------------------------
@@ -483,26 +478,4 @@ export interface WsVersionRestoredEvent {
   type: 'VERSION_RESTORED_RESET';
   docId: string;
   newVersion: number;
-}
-
-// ------------------------------------------------------------------------------
-// 13. 辅助查询与操作 DTO (Auxiliary DTOs)
-// ------------------------------------------------------------------------------
-
-export interface VersionDiffQueryDto {
-  v1: number;
-  v2: number;
-}
-
-export type ExportFormat = 'md' | 'markdown' | 'pdf' | 'html';
-
-export interface ExportQueryDto {
-  format: ExportFormat;
-}
-
-export interface AuditLogQueryDto extends PaginationQuery {
-  action?: string;
-  userId?: string;
-  startDate?: string;
-  endDate?: string;
 }

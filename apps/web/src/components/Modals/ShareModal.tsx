@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Copy, Check, Shield, Trash2, Key } from 'lucide-react';
 import { SharePermission } from '@syncnote/shared';
 import { kbStore, DocShareItem } from '../../services/knowledgeBaseStore';
@@ -21,8 +21,17 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [password, setPassword] = useState<string>('');
   const [expiresInDays, setExpiresInDays] = useState<number>(7);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [shareList, setShareList] = useState<DocShareItem[]>(() => kbStore.getShares(docId));
 
-  const shares: DocShareItem[] = kbStore.getShares(docId);
+  useEffect(() => {
+    if (isOpen && docId) {
+      kbStore.loadShares(docId).then((list) => {
+        setShareList([...list]);
+      });
+    }
+  }, [isOpen, docId]);
+
+  const shares: DocShareItem[] = shareList.length > 0 ? shareList : kbStore.getShares(docId);
 
   if (!isOpen) return null;
 

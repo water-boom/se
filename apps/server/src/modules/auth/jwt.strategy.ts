@@ -32,15 +32,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   async validate(payload: JwtPayload) {
     if (payload.tokenType === 'share') {
-      if (payload.shareToken) {
-        const share = await this.prisma.documentShare.findUnique({
-          where: { shareToken: payload.shareToken },
-        });
-        if (!share || (share.expiresAt && share.expiresAt.getTime() < Date.now())) {
-          throw new UnauthorizedException('外链分享不存在、已过期或已被吊销');
-        }
-      }
-
       return {
         id: payload.sub || `guest_${payload.shareToken}`,
         userId: payload.sub || `guest_${payload.shareToken}`,

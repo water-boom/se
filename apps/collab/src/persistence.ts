@@ -5,14 +5,11 @@ import { yDocToProseMirrorAstAndMd } from './serializer.js';
 
 export class PersistenceManager {
   private timers: Map<string, NodeJS.Timeout> = new Map();
-  private firstChangeTimes: Map<string, number> = new Map();
   private redisClient: Redis | null = null;
   private debounceMs: number;
-  private maxWaitMs: number;
 
-  constructor(options?: { debounceMs?: number; maxWaitMs?: number; redisUrl?: string }) {
+  constructor(options?: { debounceMs?: number; redisUrl?: string }) {
     this.debounceMs = options?.debounceMs ?? 2000;
-    this.maxWaitMs = options?.maxWaitMs ?? 10000;
     const redisUrl = options?.redisUrl || process.env.REDIS_URL || 'redis://localhost:6379';
     try {
       this.redisClient = new Redis(redisUrl, {
@@ -38,52 +35,15 @@ export class PersistenceManager {
     this.debounceMs = ms;
   }
 
-  public getMaxWaitMs(): number {
-    return this.maxWaitMs;
-  }
-
-  public setMaxWaitMs(ms: number) {
-    this.maxWaitMs = ms;
-  }
-
-  public cancelPending(docId: string): void {
-    if (this.timers.has(docId)) {
-      clearTimeout(this.timers.get(docId)!);
-      this.timers.delete(docId);
-    }
-    this.firstChangeTimes.delete(docId);
-  }
-
   public handleDocumentChange(docId: string, ydoc: Y.Doc): void {
-    const now = Date.now();
-    const firstChange = this.firstChangeTimes.get(docId) ?? now;
-    if (!this.firstChangeTimes.has(docId)) {
-      this.firstChangeTimes.set(docId, firstChange);
-    }
-
-    const elapsed = now - firstChange;
-    if (elapsed >= this.maxWaitMs) {
-      if (this.timers.has(docId)) {
-        clearTimeout(this.timers.get(docId)!);
-        this.timers.delete(docId);
-      }
-      this.firstChangeTimes.delete(docId);
-      this.saveDocument(docId, ydoc);
-      return;
-    }
-
     if (this.timers.has(docId)) {
       clearTimeout(this.timers.get(docId)!);
     }
-
-    const remaining = this.maxWaitMs - elapsed;
-    const delay = Math.min(this.debounceMs, remaining);
 
     const timer = setTimeout(async () => {
       this.timers.delete(docId);
-      this.firstChangeTimes.delete(docId);
       await this.saveDocument(docId, ydoc);
-    }, delay);
+    }, this.debounceMs);
 
     this.timers.set(docId, timer);
   }
@@ -118,7 +78,6 @@ export class PersistenceManager {
       clearTimeout(this.timers.get(docId)!);
       this.timers.delete(docId);
     }
-    this.firstChangeTimes.delete(docId);
     await this.saveDocument(docId, ydoc);
   }
 
@@ -127,7 +86,6 @@ export class PersistenceManager {
       clearTimeout(timer);
     }
     this.timers.clear();
-    this.firstChangeTimes.clear();
     if (this.redisClient && this.redisClient.status !== 'end') {
       try {
         this.redisClient.disconnect();

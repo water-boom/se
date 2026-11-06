@@ -1,0 +1,407 @@
+import {
+  AuthResponseData,
+  UserProfile,
+  WorkspaceSummary,
+  WorkspaceMemberDto,
+  DocumentTreeNode,
+  DocumentDetailResponse,
+  TrashItemDto,
+  TagDto,
+  FavoriteItemDto,
+  DocumentVersionSummary,
+  DocumentVersionDetail,
+  CommentDto,
+  ShareItemDto,
+  LockDocumentResponse,
+  LockHeartbeatResponse,
+} from '@syncnote/shared';
+
+const API_BASE_URL =
+  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL) ||
+  'http://localhost:3000/api/v1';
+
+class ApiClient {
+  private token: string | null = null;
+  private currentUser: UserProfile | null = null;
+
+  constructor() {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      this.token = localStorage.getItem('syncnote_access_token');
+    }
+  }
+
+  getToken(): string {
+    return this.token || '';
+  }
+
+  setToken(token: string | null) {
+    this.token = token;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (token) {
+        localStorage.setItem('syncnote_access_token', token);
+      } else {
+        localStorage.removeItem('syncnote_access_token');
+      }
+    }
+  }
+
+  getCurrentUser(): UserProfile | null {
+    return this.currentUser;
+  }
+
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {},
+  ): Promise<T> {
+    const url = `${API_BASE_URL}${endpoint}`;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...((options.headers as Record<string, string>) || {}),
+    };
+
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    const response = await fetch(url, {
+      ...options,
+      headers,
+    });
+
+    if (!response.ok) {
+      let errMessage = `HTTP error ${response.status}`;
+      try {
+        const errJson = await response.json();
+        errMessage = errJson.message || errJson.error || errMessage;
+      } catch {
+        // use default message
+      }
+      throw new Error(errMessage);
+    }
+
+    const contentType = response.headers.get('content-type');
+    if (contentType && contentType.includes('application/json')) {
+      const json = await response.json();
+      // Handle standard envelope { code, message, data }
+      if (json && typeof json === 'object' && 'code' in json && 'data' in json) {
+        return json.data as T;
+      }
+      return json as T;
+    }
+
+    return (await response.text()) as unknown as T;
+  }
+
+  // --- Auth ---
+  async ensureAuth(): Promise<{ user: UserProfile; token: string }> {
+    if (this.token) {
+      try {
+        const user = await this.request<UserProfile>('/auth/me');
+        this.currentUser = user;
+        return { user, token: this.token };
+      } catch {
+        this.setToken(null);
+      }
+    }
+
+    // Try default login
+    const defaultCredentials = {
+      email: 'alex@syncnote.test',
+      password: 'password123',
+    };
+
+    try {
+      const res = await this.request<AuthResponseData>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(defaultCredentials),
+      });
+      this.setToken(res.tokens.accessToken);
+      this.currentUser = res.user;
+      return { user: res.user, token: res.tokens.accessToken };
+    } catch {
+      // If login failed, try registering
+      const regRes = await this.request<AuthResponseData>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...defaultCredentials,
+          username: 'Alex',
+        }),
+      });
+      this.setToken(regRes.tokens.accessToken);
+      this.currentUser = regRes.user;
+      return { user: regRes.user, token: regRes.tokens.accessToken };
+    }
+  }
+
+  // --- Workspaces ---
+  async listWorkspaces(): Promise<WorkspaceSummary[]> {
+    return this.request<WorkspaceSummary[]>('/workspaces');
+  }
+
+  async createWorkspace(name: string, slug: string): Promise<WorkspaceSummary> {
+    return this.request<WorkspaceSummary>('/workspaces', {
+      method: 'POST',
+      body: JSON.stringify({ name, slug }),
+    });
+  }
+
+  async listMembers(wsId: string): Promise<WorkspaceMemberDto[]> {
+    return this.request<WorkspaceMemberDto[]>(`/workspaces/${wsId}/members`);
+  }
+
+  async addMember(wsId: string, email: string, role: string): Promise<WorkspaceMemberDto> {
+    return this.request<WorkspaceMemberDto>(`/workspaces/${wsId}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ email, role }),
+    });
+  }
+
+  async removeMember(wsId: string, memberId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/workspaces/${wsId}/members/${memberId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // --- Documents Tree ---
+  async getTree(wsId: string): Promise<DocumentTreeNode[]> {
+    return this.request<DocumentTreeNode[]>(`/workspaces/${wsId}/tree`);
+  }
+
+  async getDocument(docId: string): Promise<DocumentDetailResponse> {
+    return this.request<DocumentDetailResponse>(`/documents/${docId}`);
+  }
+
+  async createDocument(data: {
+    workspaceId: string;
+    parentId?: string | null;
+    title?: string;
+  }): Promise<DocumentDetailResponse> {
+    return this.request<DocumentDetailResponse>('/documents', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateDocumentTitle(docId: string, title: string): Promise<DocumentDetailResponse> {
+    return this.request<DocumentDetailResponse>(`/documents/${docId}/title`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    });
+  }
+
+  async moveDocument(
+    docId: string,
+    data: {
+      targetParentId: string | null;
+      prevDocId?: string | null;
+      nextDocId?: string | null;
+    },
+  ): Promise<DocumentDetailResponse> {
+    return this.request<DocumentDetailResponse>(`/documents/${docId}/move`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // --- Trash ---
+  async softDeleteDocument(docId: string): Promise<{ success: boolean; docId: string }> {
+    return this.request<{ success: boolean; docId: string }>(`/documents/${docId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getTrashList(wsId: string): Promise<TrashItemDto[]> {
+    return this.request<TrashItemDto[]>(`/workspaces/${wsId}/trash`);
+  }
+
+  async restoreDocument(docId: string): Promise<DocumentDetailResponse> {
+    return this.request<DocumentDetailResponse>(`/documents/${docId}/restore`, {
+      method: 'POST',
+    });
+  }
+
+  async purgeDocument(docId: string): Promise<{ success: boolean; docId: string }> {
+    return this.request<{ success: boolean; docId: string }>(`/documents/${docId}/purge`, {
+      method: 'DELETE',
+    });
+  }
+
+  async emptyTrash(wsId: string): Promise<{ success: boolean; count: number }> {
+    return this.request<{ success: boolean; count: number }>(`/workspaces/${wsId}/trash`, {
+      method: 'DELETE',
+    });
+  }
+
+  // --- Tags ---
+  async getTags(wsId: string): Promise<TagDto[]> {
+    return this.request<TagDto[]>(`/workspaces/${wsId}/tags`);
+  }
+
+  async createTag(wsId: string, name: string, color: string): Promise<TagDto> {
+    return this.request<TagDto>(`/workspaces/${wsId}/tags`, {
+      method: 'POST',
+      body: JSON.stringify({ name, color }),
+    });
+  }
+
+  async deleteTag(tagId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/tags/${tagId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async attachTag(docId: string, tagId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/documents/${docId}/tags`, {
+      method: 'POST',
+      body: JSON.stringify({ tagId }),
+    });
+  }
+
+  async detachTag(docId: string, tagId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/documents/${docId}/tags/${tagId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // --- Favorites ---
+  async getFavorites(wsId: string): Promise<FavoriteItemDto[]> {
+    return this.request<FavoriteItemDto[]>(`/workspaces/${wsId}/favorites`);
+  }
+
+  async addFavorite(docId: string): Promise<FavoriteItemDto> {
+    return this.request<FavoriteItemDto>(`/documents/${docId}/favorite`, {
+      method: 'POST',
+    });
+  }
+
+  async removeFavorite(docId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/documents/${docId}/favorite`, {
+      method: 'DELETE',
+    });
+  }
+
+  // --- Locks ---
+  async acquireLock(docId: string): Promise<LockDocumentResponse> {
+    return this.request<LockDocumentResponse>(
+      `/documents/${docId}/lock`,
+      { method: 'POST' },
+    );
+  }
+
+  async releaseLock(docId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/documents/${docId}/unlock`, {
+      method: 'POST',
+    });
+  }
+
+  async renewLock(docId: string): Promise<LockHeartbeatResponse> {
+    return this.request<LockHeartbeatResponse>(
+      `/documents/${docId}/lock/heartbeat`,
+      { method: 'POST' },
+    );
+  }
+
+  async forceUnlock(docId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/documents/${docId}/lock/force-unlock`, {
+      method: 'POST',
+    });
+  }
+
+  // --- Versions ---
+  async getVersions(docId: string): Promise<DocumentVersionSummary[]> {
+    return this.request<DocumentVersionSummary[]>(`/documents/${docId}/versions`);
+  }
+
+  async createVersion(docId: string, changeNote?: string): Promise<DocumentVersionSummary> {
+    return this.request<DocumentVersionSummary>(`/documents/${docId}/versions`, {
+      method: 'POST',
+      body: JSON.stringify({ changeNote: changeNote || '手动里程碑快照' }),
+    });
+  }
+
+  async diffVersions(docId: string, baseV: number, targetV: number): Promise<any> {
+    return this.request<any>(`/documents/${docId}/versions/diff?base=${baseV}&target=${targetV}`);
+  }
+
+  async restoreVersion(docId: string, versionId: string): Promise<DocumentVersionDetail> {
+    return this.request<DocumentVersionDetail>(`/documents/${docId}/versions/${versionId}/restore`, {
+      method: 'POST',
+    });
+  }
+
+  // --- Comments ---
+  async getComments(docId: string): Promise<CommentDto[]> {
+    return this.request<CommentDto[]>(`/documents/${docId}/comments`);
+  }
+
+  async createComment(
+    docId: string,
+    content: string,
+    quoteText?: string,
+  ): Promise<CommentDto> {
+    return this.request<CommentDto>(`/documents/${docId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        content,
+        quoteText,
+      }),
+    });
+  }
+
+  async resolveComment(commentId: string, isResolved: boolean): Promise<CommentDto> {
+    return this.request<CommentDto>(`/comments/${commentId}/resolve`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isResolved }),
+    });
+  }
+
+  async deleteComment(commentId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/comments/${commentId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // --- Shares ---
+  async getShares(docId: string): Promise<ShareItemDto[]> {
+    return this.request<ShareItemDto[]>(`/documents/${docId}/shares`);
+  }
+
+  async createShare(
+    docId: string,
+    data: {
+      permission: string;
+      password?: string;
+      expiresAt?: string | null;
+      allowExport?: boolean;
+    },
+  ): Promise<ShareItemDto> {
+    return this.request<ShareItemDto>(`/documents/${docId}/shares`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteShare(shareId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/shares/${shareId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // --- Search & Export ---
+  async search(wsId: string, query: string): Promise<any[]> {
+    return this.request<any[]>(`/workspaces/${wsId}/search?q=${encodeURIComponent(query)}`);
+  }
+
+  async exportDoc(docId: string, format: string): Promise<Blob> {
+    const url = `${API_BASE_URL}/documents/${docId}/export?format=${format}`;
+    const headers: Record<string, string> = {};
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+    const res = await fetch(url, { headers });
+    if (!res.ok) throw new Error(`Export failed: ${res.status}`);
+    return await res.blob();
+  }
+}
+
+export const apiClient = new ApiClient();

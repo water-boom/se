@@ -64,8 +64,4 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async publish(channel: string, message: string): Promise<number> {
     return this.client.publish(channel, message);
   }
-
-  async eval(script: string, numKeys: number, ...args: (string | number)[]): Promise<any> {
-    return (this.client as any).eval(script, numKeys, ...args);
-  }
 }

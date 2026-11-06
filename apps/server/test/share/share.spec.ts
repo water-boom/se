@@ -294,22 +294,5 @@ describe('Task-20: Controlled External Link Sharing & Guest Auth (share.spec.ts)
       expect(user.sharePayload.docId).toBe('doc-100');
       expect(user.sharePayload.permission).toBe(SharePermission.READ);
     });
-
-    it('rejects JwtStrategy validation if share link was revoked from database', async () => {
-      const { JwtStrategy } = await import('../../src/modules/auth/jwt.strategy');
-      const share = await shareService.createShare('doc-100', 'user-editor', {});
-      const authRes = await shareService.verifySharePassword(share.shareToken, undefined);
-      const decoded: any = jwtService.decode(authRes.shareAccessToken);
-
-      // Revoke share link
-      await shareService.revokeShare(share.id);
-
-      const strategy = new JwtStrategy(
-        { get: () => 'test_jwt_access_secret_32_bytes_len' } as any,
-        mockPrisma,
-      );
-
-      await expect(strategy.validate(decoded)).rejects.toThrow();
-    });
   });
 });

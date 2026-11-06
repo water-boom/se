@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Users, UserPlus, Trash2, Mail } from 'lucide-react';
 import { UserRole, WorkspaceMemberDto } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
+import { apiClient } from '../../services/apiClient';
 
 export interface MembersModalProps {
   isOpen: boolean;
@@ -15,6 +16,21 @@ export const MembersModal: React.FC<MembersModalProps> = ({
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<UserRole>(UserRole.EDITOR);
   const [members, setMembers] = useState<WorkspaceMemberDto[]>(() => kbStore.getMembers());
+
+  useEffect(() => {
+    if (isOpen) {
+      const activeWs = kbStore.getActiveWorkspace();
+      if (activeWs?.id) {
+        apiClient.listMembers(activeWs.id).then((list) => {
+          setMembers(list);
+        }).catch(() => {
+          setMembers(kbStore.getMembers());
+        });
+      } else {
+        setMembers(kbStore.getMembers());
+      }
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

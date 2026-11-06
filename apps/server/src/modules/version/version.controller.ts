@@ -35,9 +35,8 @@ export class VersionController {
   @Get()
   async getVersions(
     @Param('docId') docId: string,
-    @CurrentUser('id') userId?: string,
   ): Promise<DocumentVersionSummary[]> {
-    return this.versionService.getVersions(docId, userId);
+    return this.versionService.getVersions(docId);
   }
 
   @Get('diff')
@@ -45,18 +44,16 @@ export class VersionController {
     @Param('docId') docId: string,
     @Query('base', ParseIntPipe) baseVersion: number,
     @Query('target', ParseIntPipe) targetVersion: number,
-    @CurrentUser('id') userId?: string,
   ): Promise<VersionDiffResult> {
-    return this.versionService.diffVersions(docId, baseVersion, targetVersion, userId);
+    return this.versionService.diffVersions(docId, baseVersion, targetVersion);
   }
 
   @Get(':vId')
   async getVersionDetail(
     @Param('docId') docId: string,
     @Param('vId') vId: string,
-    @CurrentUser('id') userId?: string,
   ): Promise<DocumentVersionDetail> {
-    return this.versionService.getVersionDetail(docId, vId, userId);
+    return this.versionService.getVersionDetail(docId, vId);
   }
 
   @Post(':vId/restore')

@@ -4,7 +4,6 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 export class LexoRankService {
   private readonly BASE36 = '0123456789abcdefghijklmnopqrstuvwxyz';
   public readonly INITIAL_RANK = 'h00000';
-  public readonly MAX_RANK_LENGTH = 64;
 
   /**
    * 计算介于 prevRank 与 nextRank 之间的中间 Rank 字符串 (Base-36 算法)
@@ -15,25 +14,31 @@ export class LexoRankService {
     const prev = this.cleanRank(prevRank);
     const next = this.cleanRank(nextRank);
 
-    let result = '';
-
     // 1. 两端皆空：返回默认中值初始 Rank
     if (!prev && !next) {
-      result = this.INITIAL_RANK;
-    } else if (!prev && next) {
-      // 2. 仅有 nextRank：首部插入 (生成严格小于 next 的 rank)
-      result = this.generateBefore(next);
-    } else if (prev && !next) {
-      // 3. 仅有 prevRank：尾部追加 (生成严格大于 prev 的 rank)
-      result = this.generateAfter(prev);
-    } else {
-      // 4. 居中插入：prev < mid < next
-      if (prev >= next) {
-        throw new BadRequestException(`prevRank (${prev}) 必须严格小于 nextRank (${next})`);
-      }
-      result = this.generateMid(prev, next);
+      return this.INITIAL_RANK;
     }
 
+    // 2. 仅有 nextRank：首部插入 (生成严格小于 next 的 rank)
+    if (!prev && next) {
+      const result = this.generateBefore(next);
+      this.assertMonotonic(prev, next, result);
+      return result;
+    }
+
+    // 3. 仅有 prevRank：尾部追加 (生成严格大于 prev 的 rank)
+    if (prev && !next) {
+      const result = this.generateAfter(prev);
+      this.assertMonotonic(prev, next, result);
+      return result;
+    }
+
+    // 4. 居中插入：prev < mid < next
+    if (prev >= next) {
+      throw new BadRequestException(`prevRank (${prev}) 必须严格小于 nextRank (${next})`);
+    }
+
+    const result = this.generateMid(prev, next);
     this.assertMonotonic(prev, next, result);
     return result;
   }
@@ -77,7 +82,21 @@ export class LexoRankService {
 
   private cleanRank(r?: string | null): string {
     if (!r) return '';
-    return r.replace(/^0\|/, '').replace(/:/g, '').trim().toLowerCase();
+    const trimmed = r.trim().toLowerCase();
+    const cleaned = trimmed.replace(/^[0-9a-z]+\|/, '').replace(/:/g, '');
+    if (cleaned && !/^[0-9a-z]+$/.test(cleaned)) {
+      throw new BadRequestException(`Rank 字符串包含非 Base-36 字符: "${r}"`);
+    }
+    return cleaned;
+  }
+
+  private assertMonotonic(prev: string, next: string, result: string): void {
+    if (prev && result <= prev) {
+      throw new BadRequestException(`生成的 rank (${result}) 必须严格大于 prevRank (${prev})`);
+    }
+    if (next && result >= next) {
+      throw new BadRequestException(`生成的 rank (${result}) 必须严格小于 nextRank (${next})`);
+    }
   }
 
   private charToVal(c: string): number {
@@ -95,12 +114,11 @@ export class LexoRankService {
       i++;
     }
     if (i === next.length) {
-      // next 全为 0:
-      // 在字典序中，缩短前缀即可获得更小字符串（例如 '0000' < '00000'）
+      // next 全为 0
       if (next.length > 1) {
         return next.slice(0, next.length - 1);
       }
-      throw new BadRequestException('已触达 Rank 字典序绝对下界，无法继续前置插入，请触发重平衡');
+      throw new BadRequestException('无法在最小边界前插入，请执行空间排序权重重平衡');
     }
 
     const nVal = this.charToVal(next[i]!);
@@ -127,9 +145,13 @@ export class LexoRankService {
   }
 
   private generateMid(prev: string, next: string): string {
-    // 检测全 0 扩展边界（例如 prev = 'h00000', next = 'h000000'）
+    // 边界特例：next 仅在 prev 后面连续追加 '0'（如 prev='a', next='a0' 或 'a00'）
     if (next.startsWith(prev) && /^0+$/.test(next.slice(prev.length))) {
-      throw new BadRequestException(`区间 [${prev}, ${next}] 字典序空间已耗尽，请触发同级子节点重平衡`);
+      const numZeros = next.length - prev.length;
+      if (numZeros <= 1) {
+        throw new BadRequestException(`无法在边界 (${prev}) 与 (${next}) 之间生成新的 Rank，请触发空间重平衡`);
+      }
+      return prev + '0'.repeat(Math.floor(numZeros / 2));
     }
 
     let i = 0;
@@ -171,20 +193,6 @@ export class LexoRankService {
         prefix += this.valToChar(nextP);
         i++;
       }
-    }
-  }
-
-  private assertMonotonic(prev: string, next: string, result: string): void {
-    if (result.length > this.MAX_RANK_LENGTH) {
-      throw new BadRequestException(
-        `Rank 长度 (${result.length}) 超过数据库最大存储上限 (${this.MAX_RANK_LENGTH} 字符)，请触发重平衡`,
-      );
-    }
-    if (prev && result <= prev) {
-      throw new BadRequestException(`生成异常: 计算出的 Rank (${result}) 未严格大于 prevRank (${prev})`);
-    }
-    if (next && result >= next) {
-      throw new BadRequestException(`生成异常: 计算出的 Rank (${result}) 未严格小于 nextRank (${next})`);
     }
   }
 }

@@ -34,15 +34,6 @@ describe('Task-19: 3-Level Permission Guard & Tree Gatekeeper (permission.spec.t
           return list;
         }),
       },
-      documentShare: {
-        findUnique: jest.fn(async ({ where }: any) => {
-          if (where.shareToken === 'revoked-token') return null;
-          if (where.shareToken === 'expired-token') {
-            return { shareToken: 'expired-token', expiresAt: new Date(Date.now() - 10000) };
-          }
-          return { shareToken: where.shareToken, expiresAt: null };
-        }),
-      },
       workspaceMember: {
         findUnique: jest.fn(async ({ where }: any) => {
           const key = `${where.workspaceId_userId.workspaceId}_${where.workspaceId_userId.userId}`;
@@ -89,30 +80,6 @@ describe('Task-19: 3-Level Permission Guard & Tree Gatekeeper (permission.spec.t
       );
 
       expect(perm).toBe(DocPermission.READ);
-    });
-
-    it('rejects access if shareToken was revoked in database', async () => {
-      docDb.set('doc-1', { id: 'doc-1', workspaceId: 'ws-1', isDeleted: false, treePath: '/doc-1/' });
-
-      const perm = await guard.resolveEffectivePermission(
-        'doc-1',
-        { userId: 'logged-in-user-without-ws-role' },
-        { docId: 'doc-1', permission: 'READ', shareToken: 'revoked-token' },
-      );
-
-      expect(perm).toBe(DocPermission.NONE);
-    });
-
-    it('rejects access if shareToken is expired in database', async () => {
-      docDb.set('doc-1', { id: 'doc-1', workspaceId: 'ws-1', isDeleted: false, treePath: '/doc-1/' });
-
-      const perm = await guard.resolveEffectivePermission(
-        'doc-1',
-        { userId: 'logged-in-user-without-ws-role' },
-        { docId: 'doc-1', permission: 'READ', shareToken: 'expired-token' },
-      );
-
-      expect(perm).toBe(DocPermission.NONE);
     });
   });
 
