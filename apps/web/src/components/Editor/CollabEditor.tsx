@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
-import CollaborationCursor from '@tiptap/extension-collaboration-cursor';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import {
@@ -91,16 +90,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   const editor = useEditor({
     extensions: [
-      StarterKit,
+      StarterKit.configure({
+        undoRedo: false,
+      }),
       Collaboration.configure({
         document: internalYdoc,
-      }),
-      CollaborationCursor.configure({
-        provider,
-        user: {
-          name: currentUser.name,
-          color: currentUser.color,
-        },
       }),
     ],
     editable: !readOnly,
