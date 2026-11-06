@@ -294,6 +294,12 @@ export interface TagDto {
   createdAt: string;
 }
 
+export interface AttachTagDto {
+  tagId: string;
+}
+
+export type BindTagDto = AttachTagDto;
+
 export interface ReorderFavoritesDto {
   favoriteId: string;
   prevRank?: string;
@@ -306,6 +312,21 @@ export interface FavoriteItemDto {
   docTitle: string;
   rank: string;
   createdAt: string;
+}
+
+export interface TrashItemDto {
+  id: string;
+  workspaceId: string;
+  parentId: string | null;
+  treePath: string;
+  rank: string;
+  title: string;
+  isDeleted: boolean;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+  deletedBy?: string;
+  originalParentId?: string | null;
 }
 
 // ------------------------------------------------------------------------------
@@ -400,6 +421,7 @@ export interface PresignUploadDto {
   mimeType: string;
   fileSha256: string;
   docId?: string;
+  workspaceId?: string;
 }
 
 export interface PresignUploadResponse {
@@ -421,6 +443,11 @@ export interface AttachmentDto {
   fileKey: string;
   docId: string | null;
   createdAt: string;
+}
+
+export interface AttachmentDownloadResponse {
+  downloadUrl: string;
+  filename: string;
 }
 
 export interface SearchQueryDto {
@@ -461,18 +488,6 @@ export interface WsVersionRestoredEvent {
 // ------------------------------------------------------------------------------
 // 13. 辅助查询与操作 DTO (Auxiliary DTOs)
 // ------------------------------------------------------------------------------
-
-export interface TrashItemDto {
-  id: string;
-  title: string;
-  deletedAt: string;
-  deletedBy: string;
-  originalParentId: string | null;
-}
-
-export interface BindTagDto {
-  tagId: string;
-}
 
 export interface VersionDiffQueryDto {
   v1: number;

@@ -153,7 +153,7 @@
 
 ---
 
-### [ ] Task-10: 页面树创建、物化路径计算与整树拉取 API
+### [x] Task-10: 页面树创建、物化路径计算与整树拉取 API
 * **目标模块**：`apps/server/src/modules/document/`
 * **设计参考**：`docs/01_需求分析文档.md` FR-03 & `docs/02_系统设计文档.md` (API-15~18)
 * **任务内容**：
@@ -168,7 +168,7 @@
 
 ---
 
-### [ ] Task-11: 目录树跨级拖拽迁移与防环校验 API
+### [x] Task-11: 目录树跨级拖拽迁移与防环校验 API
 * **目标模块**：`apps/server/src/modules/document/`
 * **设计参考**：`docs/02_系统设计文档.md` 第 6.1 节 & (API-19)
 * **任务内容**：
@@ -184,7 +184,7 @@
 
 ---
 
-### [ ] Task-12: 标签库 CRUD、个人收藏夹拖拽与回收站孤儿根自愈
+### [x] Task-12: 标签库 CRUD、个人收藏夹拖拽与回收站孤儿根自愈
 * **目标模块**：`apps/server/src/modules/tag/`, `favorite/`, `trash/`
 * **设计参考**：`docs/02_系统设计文档.md` 第 6.5 节 & (API-20~34)
 * **任务内容**：
@@ -195,7 +195,7 @@
   5. 实现管理员一键清空回收站 `DELETE /trash`（API-24）。
 * **验收命令**：
   ```bash
-  pnpm --filter @syncnote/server test -- test/document/trash.spec.ts
+  pnpm --filter @syncnote/server test -- test/document/tag-favorite-trash.spec.ts
   ```
 * **DoD**：孤儿恢复自动平铺根目录，清空回收站级联清理彻底。
 
@@ -203,7 +203,7 @@
 
 ## 阶段四：富文本编辑器与 Yjs CRDT 实时协同网关 (Phase 4)
 
-### [ ] Task-13: Hocuspocus 协同服务搭建、WebSocket 握手与鉴权
+### [x] Task-13: Hocuspocus 协同服务搭建、WebSocket 握手与鉴权
 * **目标模块**：`apps/collab/`
 * **设计参考**：`docs/02_系统设计文档.md` 第 5.3 节
 * **任务内容**：
@@ -218,7 +218,7 @@
 
 ---
 
-### [ ] Task-14: Yjs 二进制状态增量同步与 Awareness 光标广播
+### [x] Task-14: Yjs 二进制状态增量同步与 Awareness 光标广播
 * **目标模块**：`apps/collab/`
 * **设计参考**：`docs/01_需求分析文档.md` FR-06
 * **任务内容**：
@@ -233,7 +233,7 @@
 
 ---
 
-### [ ] Task-15: 协同编辑器 2s 防抖落盘与 ProseMirror AST/Markdown 序列化
+### [x] Task-15: 协同编辑器 2s 防抖落盘与 ProseMirror AST/Markdown 序列化
 * **目标模块**：`apps/collab/`
 * **设计参考**：`docs/02_系统设计文档.md` 第 7.1 节
 * **任务内容**：
@@ -248,7 +248,7 @@
 
 ---
 
-### [ ] Task-16: 前端目录树组件与 Tiptap 富文本编辑器接入联调
+### [x] Task-16: 前端目录树组件与 Tiptap 富文本编辑器接入联调
 * **目标模块**：`apps/web/`
 * **设计参考**：`docs/01_需求分析文档.md` 第 3.1 节
 * **任务内容**：
@@ -266,7 +266,7 @@
 
 ## 阶段五：排他锁、版本控制、权限门控与受控外链 (Phase 5)
 
-### [ ] Task-17: Redis 分布式租约锁（60s TTL）、20s 心跳与超时自愈
+### [x] Task-17: Redis 分布式租约锁（60s TTL）、20s 心跳与超时自愈
 * **目标模块**：`apps/server/src/modules/lock/`
 * **设计参考**：`docs/02_系统设计文档.md` 第 6.2 节 & (API-35~38)
 * **任务内容**：
@@ -282,7 +282,7 @@
 
 ---
 
-### [ ] Task-18: 历史版本快照生成、Myers Diff 差异比对与前向追加恢复
+### [x] Task-18: 历史版本快照生成、Myers Diff 差异比对与前向追加恢复
 * **目标模块**：`apps/server/src/modules/version/`
 * **设计参考**：`docs/02_系统设计文档.md` 第 6.3 节 & (API-39~43)
 * **任务内容**：
@@ -298,7 +298,7 @@
 
 ---
 
-### [ ] Task-19: 三级权限判定守卫 (`DocumentPermissionGuard`) 与树形门控
+### [x] Task-19: 三级权限判定守卫 (`DocumentPermissionGuard`) 与树形门控
 * **目标模块**：`apps/server/src/guards/document-permission.guard.ts`
 * **设计参考**：`docs/02_系统设计文档.md` 第 6.4 节 & (API-48~49)
 * **任务内容**：
@@ -314,7 +314,7 @@
 
 ---
 
-### [ ] Task-20: 受控外链分享（密码加盐/时效/防导出）与访客免注册查阅
+### [x] Task-20: 受控外链分享（密码加盐/时效/防导出）与访客免注册查阅
 * **目标模块**：`apps/server/src/modules/share/`
 * **设计参考**：`docs/02_系统设计文档.md` 第 7.4 节 & (API-50~54)
 * **任务内容**：
@@ -333,7 +333,7 @@
 
 ## 阶段六：存储、全文检索、导出与端到端验收 (Phase 6)
 
-### [ ] Task-21: MinIO S3 预签名直传、SHA-256 秒传去重与附件管理
+### [x] Task-21: MinIO S3 预签名直传、SHA-256 秒传去重与附件管理
 * **目标模块**：`apps/server/src/modules/attachment/`
 * **设计参考**：`docs/02_系统设计文档.md` 第 5.2 节 (API-55~59)
 * **任务内容**：
@@ -349,7 +349,7 @@
 
 ---
 
-### [ ] Task-22: Meilisearch 中文分词全文检索与 ACL 安全过滤同步
+### [x] Task-22: Meilisearch 中文分词全文检索与 ACL 安全过滤同步
 * **目标模块**：`apps/server/src/modules/search/`
 * **设计参考**：`docs/01_需求分析文档.md` FR-16 & `docs/02_系统设计文档.md` (API-60)
 * **任务内容**：
@@ -365,7 +365,7 @@
 
 ---
 
-### [ ] Task-23: 文档行内划词批注锚定与多格式离线导出 (md/pdf/html)
+### [x] Task-23: 文档行内划词批注锚定与多格式离线导出 (md/pdf/html)
 * **目标模块**：`apps/server/src/modules/comment/`, `export/`
 * **设计参考**：`docs/01_需求分析文档.md` FR-10, FR-18 & (API-44~47, 61)
 * **任务内容**：
@@ -380,7 +380,7 @@
 
 ---
 
-### [ ] Task-24: 端到端自动化集成测试、全链路冒烟与结题验收
+### [x] Task-24: 端到端自动化集成测试、全链路冒烟与结题验收
 * **目标模块**：全工程
 * **设计参考**：`docs/01_需求分析文档.md` 第 8 章 & `CLAUDE.md`
 * **任务内容**：

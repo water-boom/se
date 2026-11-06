@@ -1,0 +1,16 @@
+import { Module } from '@nestjs/common';
+import { PrismaModule } from '../../prisma/prisma.module';
+import { TreeModule } from '../tree/tree.module';
+import { DocumentModule } from '../document/document.module';
+import { TrashController } from './trash.controller';
+import { TrashService } from './trash.service';
+
+import { SearchModule } from '../search/search.module';
+
+@Module({
+  imports: [PrismaModule, TreeModule, DocumentModule, SearchModule],
+  controllers: [TrashController],
+  providers: [TrashService],
+  exports: [TrashService],
+})
+export class TrashModule {}

@@ -1,0 +1,250 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as Y from 'yjs';
+import {
+  yDocToProseMirrorAstAndMd,
+  xmlFragmentToNodes,
+  astToMarkdown,
+} from '../src/serializer.js';
+import { PersistenceManager } from '../src/persistence.js';
+import { setPrismaClient } from '../src/auth.js';
+
+describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serialization (persistence.spec.ts)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('ProseMirror AST and Markdown Serialization', () => {
+    it('should serialize basic paragraph with bold/italic text', () => {
+      const ydoc = new Y.Doc();
+      const fragment = ydoc.getXmlFragment('default');
+
+      const p = new Y.XmlElement('paragraph');
+      const textNode = new Y.XmlText();
+      textNode.insert(0, 'Hello ');
+      textNode.insert(6, 'World', { bold: true });
+      p.insert(0, [textNode]);
+      fragment.insert(0, [p]);
+
+      const { ast, md } = yDocToProseMirrorAstAndMd(ydoc);
+
+      expect(ast.type).toBe('doc');
+      expect(ast.content[0].type).toBe('paragraph');
+      expect(ast.content[0].content).toHaveLength(2);
+      expect(ast.content[0].content[0].text).toBe('Hello ');
+      expect(ast.content[0].content[1].text).toBe('World');
+      expect(ast.content[0].content[1].marks[0].type).toBe('bold');
+
+      expect(md).toBe('Hello **World**');
+    });
+
+    it('should serialize headings and lists properly', () => {
+      const ydoc = new Y.Doc();
+      const fragment = ydoc.getXmlFragment('default');
+
+      // Heading level 2
+      const h2 = new Y.XmlElement('heading');
+      h2.setAttribute('level', 2);
+      const h2Text = new Y.XmlText();
+      h2Text.insert(0, 'Section Title');
+      h2.insert(0, [h2Text]);
+
+      // Bullet List
+      const bulletList = new Y.XmlElement('bulletList');
+      const item1 = new Y.XmlElement('listItem');
+      const item1Text = new Y.XmlText();
+      item1Text.insert(0, 'First item');
+      item1.insert(0, [item1Text]);
+
+      const item2 = new Y.XmlElement('listItem');
+      const item2Text = new Y.XmlText();
+      item2Text.insert(0, 'Second item');
+      item2.insert(0, [item2Text]);
+
+      bulletList.insert(0, [item1, item2]);
+
+      fragment.insert(0, [h2, bulletList]);
+
+      const { ast, md } = yDocToProseMirrorAstAndMd(ydoc);
+
+      expect(ast.content[0].type).toBe('heading');
+      expect(ast.content[0].attrs.level).toBe(2);
+      expect(ast.content[1].type).toBe('bulletList');
+
+      expect(md).toContain('## Section Title');
+      expect(md).toContain('- First item');
+      expect(md).toContain('- Second item');
+    });
+
+    it('should fallback gracefully to plain text content if Y.Text was used', () => {
+      const ydoc = new Y.Doc();
+      const text = ydoc.getText('content');
+      text.insert(0, 'Plain line 1\nPlain line 2');
+
+      const { ast, md } = yDocToProseMirrorAstAndMd(ydoc);
+
+      expect(ast.type).toBe('doc');
+      expect(ast.content).toHaveLength(2);
+      expect(ast.content[0].content[0].text).toBe('Plain line 1');
+      expect(ast.content[1].content[0].text).toBe('Plain line 2');
+      expect(md).toBe('Plain line 1\nPlain line 2');
+    });
+
+    it('should correctly serialize table, task list, strike, links, and horizontal rule', () => {
+      const ast = {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: 'Docs Link',
+                marks: [{ type: 'link', attrs: { href: 'https://syncnote.io' } }],
+              },
+              {
+                type: 'text',
+                text: ' Striked text',
+                marks: [{ type: 'strike' }],
+              },
+            ],
+          },
+          {
+            type: 'taskList',
+            content: [
+              {
+                type: 'taskItem',
+                attrs: { checked: true },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Task 1 done' }] }],
+              },
+              {
+                type: 'taskItem',
+                attrs: { checked: false },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Task 2 pending' }] }],
+              },
+            ],
+          },
+          {
+            type: 'table',
+            content: [
+              {
+                type: 'tableRow',
+                content: [
+                  { type: 'tableHeader', content: [{ type: 'text', text: 'Col 1' }] },
+                  { type: 'tableHeader', content: [{ type: 'text', text: 'Col 2' }] },
+                ],
+              },
+              {
+                type: 'tableRow',
+                content: [
+                  { type: 'tableCell', content: [{ type: 'text', text: 'Data 1' }] },
+                  { type: 'tableCell', content: [{ type: 'text', text: 'Data 2' }] },
+                ],
+              },
+            ],
+          },
+          {
+            type: 'horizontalRule',
+          },
+        ],
+      };
+
+      const md = astToMarkdown(ast);
+      expect(md).toContain('[Docs Link](https://syncnote.io)');
+      expect(md).toContain('~~ Striked text~~');
+      expect(md).toContain('- [x] Task 1 done');
+      expect(md).toContain('- [ ] Task 2 pending');
+      expect(md).toContain('| Col 1 | Col 2 |');
+      expect(md).toContain('| --- | --- |');
+      expect(md).toContain('| Data 1 | Data 2 |');
+      expect(md).toContain('---');
+    });
+  });
+
+  describe('2-Second Debounced Persistence & Redis Signal', () => {
+    it('should debounce rapid consecutive edits and persist only once 2 seconds after the last edit', async () => {
+      const updatedDocs: any[] = [];
+      const mockPrisma = {
+        $transaction: async (cb: any) => {
+          return cb({
+            document: {
+              update: async (args: any) => {
+                updatedDocs.push(args);
+                return args;
+              },
+            },
+          });
+        },
+      };
+
+      setPrismaClient(mockPrisma);
+
+      const publishedMessages: any[] = [];
+      const mockRedis = {
+        status: 'ready',
+        publish: async (channel: string, msg: string) => {
+          publishedMessages.push({ channel, msg: JSON.parse(msg) });
+        },
+      };
+
+      const manager = new PersistenceManager({ debounceMs: 2000 });
+      manager.setRedisClient(mockRedis);
+
+      const docId = 'doc-debounce-test-1';
+      const ydoc = new Y.Doc();
+      const text = ydoc.getText('content');
+
+      // T = 0ms: First keystroke "H"
+      text.insert(0, 'H');
+      manager.handleDocumentChange(docId, ydoc);
+
+      // Advance 500ms (T = 500ms): Second keystroke "e"
+      vi.advanceTimersByTime(500);
+      text.insert(1, 'e');
+      manager.handleDocumentChange(docId, ydoc);
+      expect(updatedDocs).toHaveLength(0);
+
+      // Advance 500ms (T = 1000ms): Third keystroke "l"
+      vi.advanceTimersByTime(500);
+      text.insert(2, 'l');
+      manager.handleDocumentChange(docId, ydoc);
+      expect(updatedDocs).toHaveLength(0);
+
+      // Advance 500ms (T = 1500ms): Fourth keystroke "l"
+      vi.advanceTimersByTime(500);
+      text.insert(3, 'l');
+      manager.handleDocumentChange(docId, ydoc);
+      expect(updatedDocs).toHaveLength(0);
+
+      // Advance 500ms (T = 2000ms): Fifth keystroke "o"
+      vi.advanceTimersByTime(500);
+      text.insert(4, 'o');
+      manager.handleDocumentChange(docId, ydoc);
+      expect(updatedDocs).toHaveLength(0);
+
+      // Advance 1900ms (T = 3900ms): 1.9s since last keystroke (less than 2s debounce)
+      vi.advanceTimersByTime(1900);
+      expect(updatedDocs).toHaveLength(0);
+      expect(publishedMessages).toHaveLength(0);
+
+      // Advance remaining 100ms (T = 4000ms): exactly 2s since last keystroke!
+      await vi.advanceTimersByTimeAsync(100);
+
+      // Database should be persisted exactly once
+      expect(updatedDocs).toHaveLength(1);
+      expect(updatedDocs[0].where.id).toBe(docId);
+      expect(updatedDocs[0].data.contentMd).toBe('Hello');
+      expect(updatedDocs[0].data.contentAst.type).toBe('doc');
+
+      // Redis event should be published
+      expect(publishedMessages).toHaveLength(1);
+      expect(publishedMessages[0].channel).toBe('channel:doc:index');
+      expect(publishedMessages[0].msg.docId).toBe(docId);
+
+      manager.cleanup();
+    });
+  });
+});

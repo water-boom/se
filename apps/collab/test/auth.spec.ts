@@ -1,0 +1,169 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import WebSocket from 'ws';
+import { DocPermission } from '@syncnote/shared';
+import {
+  createCollabServer,
+  createJwtToken,
+  setCustomPermissionChecker,
+} from '../src/index.js';
+
+describe('Task-13: Hocuspocus WebSocket Authentication & Handshake (auth.spec.ts)', () => {
+  const TEST_PORT = 12344;
+  let testServer: any;
+
+  beforeAll(async () => {
+    testServer = createCollabServer(TEST_PORT);
+    await testServer.listen();
+  });
+
+  afterAll(async () => {
+    await testServer.destroy();
+    setCustomPermissionChecker(null);
+  });
+
+  it('should reject connection without token with close code 4403', async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${TEST_PORT}/doc-auth-1?docId=doc-auth-1`);
+
+    const closeCode = await new Promise<number>((resolve) => {
+      ws.on('close', (code) => {
+        resolve(code);
+      });
+      ws.on('error', () => {
+        // error event might precede close
+      });
+    });
+
+    expect(closeCode).toBe(4403);
+  });
+
+  it('should reject connection with forged/invalid token with close code 4403', async () => {
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${TEST_PORT}/doc-auth-2?token=invalid.jwt.token&docId=doc-auth-2`,
+    );
+
+    const closeCode = await new Promise<number>((resolve) => {
+      ws.on('close', (code) => {
+        resolve(code);
+      });
+      ws.on('error', () => {});
+    });
+
+    expect(closeCode).toBe(4403);
+  });
+
+  it('should reject connection with expired token with close code 4403', async () => {
+    const expiredToken = createJwtToken({
+      sub: 'user-expired',
+      exp: Math.floor(Date.now() / 1000) - 3600,
+    });
+
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${TEST_PORT}/doc-auth-3?token=${expiredToken}&docId=doc-auth-3`,
+    );
+
+    const closeCode = await new Promise<number>((resolve) => {
+      ws.on('close', (code) => {
+        resolve(code);
+      });
+      ws.on('error', () => {});
+    });
+
+    expect(closeCode).toBe(4403);
+  });
+
+  it('should reject connection when user has no permission (NONE) to document with close code 4403', async () => {
+    setCustomPermissionChecker(async (docId, userId) => {
+      if (docId === 'doc-restricted' && userId === 'user-unauthorized') {
+        return DocPermission.NONE;
+      }
+      return DocPermission.EDIT;
+    });
+
+    const token = createJwtToken({ sub: 'user-unauthorized' });
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${TEST_PORT}/doc-restricted?token=${token}&docId=doc-restricted`,
+    );
+
+    const closeCode = await new Promise<number>((resolve) => {
+      ws.on('close', (code) => {
+        resolve(code);
+      });
+      ws.on('error', () => {});
+    });
+
+    expect(closeCode).toBe(4403);
+  });
+
+  it('should allow connection with valid token and permission, keeping room open', async () => {
+    setCustomPermissionChecker(async () => DocPermission.EDIT);
+
+    const token = createJwtToken({ sub: 'user-authorized' });
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${TEST_PORT}/doc-allowed?token=${token}&docId=doc-allowed`,
+    );
+
+    const isOpen = await new Promise<boolean>((resolve) => {
+      ws.on('open', () => {
+        resolve(true);
+      });
+      ws.on('close', () => {
+        resolve(false);
+      });
+      ws.on('error', () => {
+        resolve(false);
+      });
+    });
+
+    expect(isOpen).toBe(true);
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+    ws.close();
+  });
+
+  it('should allow guest connection carrying valid share token without sub', async () => {
+    // No custom permission checker override: exercise checkDocAccess default logic
+    setCustomPermissionChecker(null);
+
+    const shareToken = createJwtToken({
+      tokenType: 'share',
+      docId: 'doc-shared-123',
+      shareToken: 'tk_test123',
+      permission: 'READ',
+    });
+
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${TEST_PORT}/doc-shared-123?token=${shareToken}&docId=doc-shared-123`,
+    );
+
+    const isOpen = await new Promise<boolean>((resolve) => {
+      ws.on('open', () => resolve(true));
+      ws.on('close', () => resolve(false));
+      ws.on('error', () => resolve(false));
+    });
+
+    expect(isOpen).toBe(true);
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+    ws.close();
+  });
+
+  it('should reject connection when share token docId does not match requested docId', async () => {
+    setCustomPermissionChecker(null);
+
+    const shareToken = createJwtToken({
+      tokenType: 'share',
+      docId: 'doc-other',
+      shareToken: 'tk_test456',
+      permission: 'READ',
+    });
+
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${TEST_PORT}/doc-different?token=${shareToken}&docId=doc-different`,
+    );
+
+    const closeCode = await new Promise<number>((resolve) => {
+      ws.on('close', (code) => resolve(code));
+      ws.on('error', () => {});
+    });
+
+    expect(closeCode).toBe(4403);
+  });
+});
