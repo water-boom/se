@@ -1,21 +1,41 @@
-# Dependencies
+# ==========================================
+# SyncNote Monorepo Git Ignore Rules
+# ==========================================
+
+# 1. Package Managers & Dependencies
 node_modules/
 .pnpm-store/
+.npm/
+.yarn/
+*.tgz
 
-# Environment and Secrets
-.env
-.env.local
-.env.*.local
-*.pem
-
-# Build outputs
+# 2. Build Outputs & Artifacts
 dist/
 build/
 out/
 .next/
 *.tsbuildinfo
 
-# Logs
+# 3. Cache & Compilation Temporary Files
+.cache/
+.turbo/
+.vite/
+.parcel-cache/
+.rollup.cache/
+tmp/
+temp/
+*.timestamp-*
+
+# 4. Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.crt
+
+# 5. Logs & Runtime Dumps
 logs/
 *.log
 npm-debug.log*
@@ -23,20 +43,36 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Coverage and testing
+# 6. Testing & Coverage
 coverage/
 .nyc_output/
+test-results/
+junit.xml
 
-# IDE and OS files
-.vscode/
-.idea/
+# 7. Claude / Agent Metadata & Worktrees
+.claude/worktrees/
+.claude/jobs/
+.claude/settings.local.json
+.claude/tmp/
+
+# 8. IDE & Operating System Files
 .DS_Store
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+*~
+*.bak
 
-# Temporary and cache
-tmp/
-temp/
-.cache/
-.turbo/
+# 9. Local Databases & Dumps
+*.sqlite
+*.sqlite3
+*.db
+docker/data/
