@@ -7,6 +7,7 @@ import {
   createCollabServer,
   createJwtToken,
   setCustomPermissionChecker,
+  setCustomSessionChecker,
 } from '../src/index.js';
 
 describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)', () => {
@@ -15,14 +16,19 @@ describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)',
   const token = createJwtToken({ sub: 'user-crdt' });
 
   beforeAll(async () => {
+    setCustomSessionChecker(async () => true);
     setCustomPermissionChecker(async () => DocPermission.EDIT);
-    testServer = createCollabServer(TEST_PORT);
+    testServer = createCollabServer(TEST_PORT, {
+      loadDocument: async () => new Y.Doc(),
+      saveDocument: async () => {},
+    });
     await testServer.listen();
   });
 
   afterAll(async () => {
     await testServer.destroy();
     setCustomPermissionChecker(null);
+    setCustomSessionChecker(null);
   });
 
   it('should establish SyncStep1/SyncStep2 sync and merge concurrent edits without losing characters', async () => {

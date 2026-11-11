@@ -3,6 +3,8 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { VersionService } from '../../src/modules/version/version.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { RedisService } from '../../src/redis/redis.service';
+import { DocumentPermissionGuard } from '../../src/guards/document-permission.guard';
+import { UserRole } from '@syncnote/shared';
 
 describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spec.ts)', () => {
   let versionService: VersionService;
@@ -28,6 +30,7 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
       isLocked: false,
       lockedBy: null,
       isDeleted: false,
+      treePath: '/doc-1/',
     });
 
     versionDb.set('doc-1_1', {
@@ -58,6 +61,9 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
         findUnique: jest.fn(async ({ where }: any) => {
           return docDb.get(where.id) || null;
         }),
+        findMany: jest.fn(async ({ where }: any) => [...docDb.values()].filter(
+          (doc) => where.id.in.includes(doc.id) && doc.isRestricted,
+        )),
         update: jest.fn(async ({ where, data }: any) => {
           const current = docDb.get(where.id);
           if (!current) throw new NotFoundException();
@@ -106,11 +112,25 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
           return { id: where.id, username: 'Author1' };
         }),
       },
+      workspaceMember: {
+        findUnique: jest.fn(async ({ where }: any) => {
+          const { workspaceId, userId } = where.workspaceId_userId;
+          const roles: Record<string, UserRole> = {
+            'user-1': UserRole.OWNER,
+            'user-editor': UserRole.EDITOR,
+            'user-viewer': UserRole.VIEWER,
+            'user-2': UserRole.EDITOR,
+          };
+          return workspaceId === 'ws-1' && roles[userId] ? { role: roles[userId] } : null;
+        }),
+      },
+      documentAcl: { findUnique: jest.fn(async () => null) },
     };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VersionService,
+        DocumentPermissionGuard,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: RedisService, useValue: mockRedis },
       ],
@@ -135,7 +155,7 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
       const updatedDoc = docDb.get('doc-1');
       expect(updatedDoc.currentVersion).toBe(2);
 
-      const allVersions = await versionService.getVersions('doc-1');
+      const allVersions = await versionService.getVersions('doc-1', 'user-1');
       expect(allVersions).toHaveLength(2);
     });
   });
@@ -156,7 +176,7 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
         createdAt: new Date(),
       });
 
-      const diff = await versionService.diffVersions('doc-1', 1, 2);
+      const diff = await versionService.diffVersions('doc-1', 1, 2, 'user-1');
 
       expect(diff.baseVersion).toBe(1);
       expect(diff.targetVersion).toBe(2);
@@ -249,8 +269,39 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
       doc.lockedBy = 'user-lock-owner';
 
       await expect(
-        versionService.restoreVersion('doc-1', '1', 'user-intruder'),
+        versionService.restoreVersion('doc-1', '1', 'user-2'),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('Version permissions', () => {
+    it('allows a viewer to read history and differences but not create or restore', async () => {
+      await expect(versionService.getVersions('doc-1', 'user-viewer')).resolves.toHaveLength(1);
+      await expect(versionService.getVersionDetail('doc-1', '1', 'user-viewer')).resolves.toMatchObject({ versionNum: 1 });
+      await expect(versionService.diffVersions('doc-1', 1, 1, 'user-viewer')).resolves.toBeDefined();
+      await expect(versionService.createSnapshot('doc-1', 'user-viewer', {})).rejects.toThrow(ForbiddenException);
+      await expect(versionService.restoreVersion('doc-1', '1', 'user-viewer')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('hides all history and blocks changes for a non-member or share guest', async () => {
+      for (const userId of ['external', 'guest_token']) {
+        await expect(versionService.getVersions('doc-1', userId)).rejects.toThrow(NotFoundException);
+        await expect(versionService.getVersionDetail('doc-1', '1', userId)).rejects.toThrow(NotFoundException);
+        await expect(versionService.diffVersions('doc-1', 1, 1, userId)).rejects.toThrow(NotFoundException);
+        await expect(versionService.createSnapshot('doc-1', userId, {})).rejects.toThrow(NotFoundException);
+        await expect(versionService.restoreVersion('doc-1', '1', userId)).rejects.toThrow(NotFoundException);
+      }
+      expect(versionDb.size).toBe(1);
+      expect(docDb.get('doc-1').currentVersion).toBe(1);
+    });
+
+    it('honors restricted-document ACL before allowing version access', async () => {
+      docDb.get('doc-1').isRestricted = true;
+      await expect(versionService.getVersions('doc-1', 'user-editor')).rejects.toThrow(NotFoundException);
+      await expect(versionService.restoreVersion('doc-1', '1', 'user-editor')).rejects.toThrow(NotFoundException);
+      mockPrisma.documentAcl.findUnique.mockResolvedValue({ permission: 'READ' });
+      await expect(versionService.getVersions('doc-1', 'user-editor')).resolves.toHaveLength(1);
+      await expect(versionService.restoreVersion('doc-1', '1', 'user-editor')).rejects.toThrow(ForbiddenException);
     });
   });
 });

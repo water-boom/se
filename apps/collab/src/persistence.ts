@@ -1,12 +1,15 @@
 import { Redis } from 'ioredis';
 import * as Y from 'yjs';
 import { prisma } from './auth.js';
-import { yDocToProseMirrorAstAndMd } from './serializer.js';
+import { proseMirrorAstToYDoc, yDocToProseMirrorAstAndMd } from './serializer.js';
+
+const YJS_STATE_KEY = '_syncnoteYjsState';
 
 export class PersistenceManager {
   private timers: Map<string, NodeJS.Timeout> = new Map();
   private redisClient: Redis | null = null;
   private debounceMs: number;
+  private saves = new Map<string, Promise<void>>();
 
   constructor(options?: { debounceMs?: number; redisUrl?: string }) {
     this.debounceMs = options?.debounceMs ?? 2000;
@@ -42,34 +45,70 @@ export class PersistenceManager {
 
     const timer = setTimeout(async () => {
       this.timers.delete(docId);
-      await this.saveDocument(docId, ydoc);
+      try {
+        await this.saveDocument(docId, ydoc);
+      } catch (err) {
+        console.error(`Failed to persist document ${docId}:`, err);
+      }
     }, this.debounceMs);
 
     this.timers.set(docId, timer);
   }
 
+  public async loadDocument(docId: string): Promise<Y.Doc> {
+    const record = await prisma.document.findUnique({
+      where: { id: docId },
+      select: { contentAst: true, contentMd: true, isDeleted: true },
+    });
+    if (!record || record.isDeleted) throw new Error('Document not found or deleted');
+    const ast = record.contentAst as any;
+    const state = ast?.[YJS_STATE_KEY];
+    if (state !== undefined) {
+      if (typeof state !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(state) || !state) {
+        throw new Error('Invalid stored Yjs state');
+      }
+      const ydoc = new Y.Doc();
+      Y.applyUpdate(ydoc, Buffer.from(state, 'base64'));
+      return ydoc;
+    }
+    if ((!ast?.content || ast.content.length === 0) && record.contentMd) {
+      throw new Error('Document has Markdown content but no recoverable AST');
+    }
+    return proseMirrorAstToYDoc(ast);
+  }
+
   public async saveDocument(docId: string, ydoc: Y.Doc): Promise<void> {
+    // Capture a consistent snapshot before waiting for earlier writes.
     const { ast, md } = yDocToProseMirrorAstAndMd(ydoc);
-    try {
+    const contentAst = { ...ast, [YJS_STATE_KEY]: Buffer.from(Y.encodeStateAsUpdate(ydoc)).toString('base64') };
+    const previous = this.saves.get(docId) || Promise.resolve();
+    const save = previous.catch(() => {}).then(async () => {
       await (prisma as any).$transaction(async (tx: any) => {
         await tx.document.update({
           where: { id: docId },
           data: {
-            contentAst: ast,
+            contentAst,
             contentMd: md,
             updatedAt: new Date(),
           },
         });
       });
 
-      if (this.redisClient && (this.redisClient.status === 'ready' || this.redisClient.status === 'connect')) {
-        await this.redisClient.publish(
+      try {
+        if (this.redisClient?.status === 'wait') await this.redisClient.connect();
+        if (this.redisClient?.status === 'ready') await this.redisClient.publish(
           'channel:doc:index',
           JSON.stringify({ docId, updatedAt: new Date().toISOString() }),
         );
+      } catch (err) {
+        console.warn(`Failed to notify search index for document ${docId}:`, err);
       }
-    } catch (err) {
-      console.error(`Failed to persist document ${docId}:`, err);
+    });
+    this.saves.set(docId, save);
+    try {
+      await save;
+    } finally {
+      if (this.saves.get(docId) === save) this.saves.delete(docId);
     }
   }
 

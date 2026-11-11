@@ -6,7 +6,9 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
+import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import {
+  DocPermission,
   LockDocumentResponse,
   LockHeartbeatResponse,
   UserRole,
@@ -17,12 +19,22 @@ export class LockService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
+
+  private async authorize(docId: string, userId: string, edit = true): Promise<void> {
+    const permission = await this.permissionGuard.resolveEffectivePermission(docId, userId ? { userId } : undefined);
+    if (permission === DocPermission.NONE) throw new NotFoundException('文档记录不存在或已被删除');
+    if (edit && ![DocPermission.EDIT, DocPermission.ADMIN, DocPermission.OWNER].includes(permission)) {
+      throw new ForbiddenException('需要文档编辑权限才能管理文档锁');
+    }
+  }
 
   /**
    * 申请文档独占排他锁 (SET NX EX 60)
    */
   async acquireLock(docId: string, userId: string): Promise<LockDocumentResponse> {
+    await this.authorize(docId, userId);
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
     });
@@ -78,6 +90,7 @@ export class LockService {
    * 持锁人 20s 心跳续期 (重置为 60s)
    */
   async heartbeat(docId: string, userId: string): Promise<LockHeartbeatResponse> {
+    await this.authorize(docId, userId);
     const lockKey = `lock:doc:${docId}`;
     const currentHolder = await this.redis.get(lockKey);
 
@@ -101,6 +114,7 @@ export class LockService {
    * 持锁人主动释放文档锁
    */
   async unlock(docId: string, userId: string): Promise<boolean> {
+    await this.authorize(docId, userId);
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
     });
@@ -144,6 +158,7 @@ export class LockService {
    * 管理员强制解锁
    */
   async forceUnlock(docId: string, userId: string): Promise<boolean> {
+    await this.authorize(docId, userId, false);
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
     });

@@ -21,43 +21,62 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [commentList, setCommentList] = useState<CommentDto[]>(() => kbStore.getComments(docId));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (isOpen && docId) {
+      let active = true;
+      setCommentList([]);
+      setError('');
       kbStore.loadComments(docId).then((list) => {
-        setCommentList([...list]);
+        if (active) setCommentList([...list]);
+      }).catch((err) => {
+        if (active) setError(`获取评论失败：${err instanceof Error ? err.message : '请稍后重试'}`);
       });
+      return () => { active = false; };
     }
   }, [isOpen, docId]);
 
-  const comments: CommentDto[] = commentList.length > 0 ? commentList : kbStore.getComments(docId);
+  const comments = commentList;
 
   if (!isOpen) return null;
 
-  const handleAddComment = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCommentText.trim()) return;
-    kbStore.addComment(docId, newCommentText);
-    setNewCommentText('');
-    onCommentsUpdated?.();
+  const runMutation = async (action: () => Promise<unknown>): Promise<boolean> => {
+    if (busy) return false;
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      setCommentList([...kbStore.getComments(docId)]);
+      onCommentsUpdated?.();
+      return true;
+    } catch (err) {
+      setError(`操作失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+      return false;
+    } finally { setBusy(false); }
   };
 
-  const handleAddReply = (parentId: string) => {
+  const handleAddComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCommentText.trim()) return;
+    if (await runMutation(() => kbStore.addComment(docId, newCommentText.trim()))) setNewCommentText('');
+  };
+
+  const handleAddReply = async (parentId: string) => {
     if (!replyText.trim()) return;
-    kbStore.addReply(docId, parentId, replyText);
-    setReplyText('');
-    setReplyTargetId(null);
-    onCommentsUpdated?.();
+    if (await runMutation(() => kbStore.addReply(docId, parentId, replyText.trim()))) {
+      setReplyText('');
+      setReplyTargetId(null);
+    }
   };
 
   const handleToggleResolve = (commentId: string) => {
-    kbStore.toggleResolveComment(docId, commentId);
-    onCommentsUpdated?.();
+    void runMutation(() => kbStore.toggleResolveComment(docId, commentId));
   };
 
   const handleDelete = (commentId: string) => {
-    kbStore.deleteComment(docId, commentId);
-    onCommentsUpdated?.();
+    void runMutation(() => kbStore.deleteComment(docId, commentId));
   };
 
   return (
@@ -82,6 +101,7 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
         </div>
 
         {/* Input Box for New Comment */}
+        {error && <p role="alert" className="px-4 py-2 text-xs text-red-700">{error}</p>}
         <div className="p-4 border-b border-gray-200 bg-gray-50/70">
           <form onSubmit={handleAddComment} className="flex flex-col gap-2">
             <textarea
@@ -94,7 +114,7 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={!newCommentText.trim()}
+                disabled={busy || !newCommentText.trim()}
                 className="flex items-center gap-1 px-3 py-1 bg-amber-600 text-white rounded-md text-xs font-medium hover:bg-amber-700 disabled:opacity-40 transition-colors shadow-xs"
               >
                 <Send size={12} />
