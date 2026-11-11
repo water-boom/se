@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import {
-  BookOpen,
   Plus,
   Search,
   Settings,
@@ -13,6 +12,7 @@ import {
   FileText,
   PanelLeftOpen,
   PanelLeftClose,
+  LayoutDashboard,
 } from 'lucide-react';
 import { DirectoryTree } from './components/Tree/DirectoryTree';
 import { CollabEditor, CollabUser } from './components/Editor/CollabEditor';
@@ -20,8 +20,9 @@ import { SearchModal } from './components/Modals/SearchModal';
 import { ShareModal } from './components/Modals/ShareModal';
 import { VersionDrawer } from './components/Modals/VersionDrawer';
 import { CommentsDrawer } from './components/Modals/CommentsDrawer';
-import { MembersModal } from './components/Modals/MembersModal';
 import { TrashModal } from './components/Modals/TrashModal';
+import { SettingsModal, SettingsTab } from './components/Settings/SettingsModal';
+import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
 import {
   kbStore,
   ExtendedDocNode,
@@ -38,8 +39,16 @@ export default function App() {
       avatar: user?.avatarUrl || 'https://api.dicebear.com/7.x/avataaars/svg?seed=alex',
     };
   });
+  const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const initialModal = searchParams?.get('modal');
+  const initialTab = searchParams?.get('tab') as SettingsTab | null;
+  const initialDocParam = searchParams?.get('docId');
+  const initialViewParam = searchParams?.get('view');
+
   const [treeData, setTreeData] = useState<ExtendedDocNode[]>(() => kbStore.getTree());
   const [selectedDocId, setSelectedDocId] = useState<string>(() => {
+    if (initialViewParam === 'dashboard') return '';
+    if (initialDocParam) return initialDocParam;
     const list = kbStore.getTree();
     return list[0]?.id || '';
   });
@@ -52,11 +61,12 @@ export default function App() {
 
   // Modals visibility state
   const [searchOpen, setSearchOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
-  const [versionsOpen, setVersionsOpen] = useState(false);
-  const [commentsOpen, setCommentsOpen] = useState(false);
-  const [membersOpen, setMembersOpen] = useState(false);
-  const [trashOpen, setTrashOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(() => initialModal === 'share');
+  const [versionsOpen, setVersionsOpen] = useState(() => initialModal === 'version');
+  const [commentsOpen, setCommentsOpen] = useState(() => initialModal === 'comments');
+  const [settingsOpen, setSettingsOpen] = useState(() => initialModal === 'settings');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(() => initialTab || 'general');
+  const [trashOpen, setTrashOpen] = useState(() => initialModal === 'trash');
   const [newWsPromptOpen, setNewWsPromptOpen] = useState(false);
   const [newWsName, setNewWsName] = useState('');
   const [newWsSlug, setNewWsSlug] = useState('');
@@ -77,9 +87,35 @@ export default function App() {
       if (currentWs) setActiveWorkspace(currentWs);
       setAllWorkspaces([...kbStore.getWorkspaces()]);
       const currentTree = kbStore.getTree();
-      if (currentTree.length > 0 && (!selectedDocId || !kbStore.findDoc(selectedDocId))) {
+
+      // Deep linking via query parameters (e.g. ?view=dashboard, ?docId=..., ?modal=settings&tab=audit)
+      const params = new URLSearchParams(window.location.search);
+      const viewParam = params.get('view');
+      const docParam = params.get('docId');
+      const modalParam = params.get('modal');
+      const tabParam = params.get('tab') as SettingsTab | null;
+
+      if (viewParam === 'dashboard') {
+        setSelectedDocId('');
+      } else if (docParam) {
+        setSelectedDocId(docParam);
+      } else if (currentTree.length > 0 && (!selectedDocId || !kbStore.findDoc(selectedDocId))) {
         setSelectedDocId(currentTree[0].id);
       }
+
+      if (modalParam === 'settings') {
+        setSettingsOpen(true);
+        if (tabParam) setSettingsTab(tabParam);
+      } else if (modalParam === 'comments') {
+        setCommentsOpen(true);
+      } else if (modalParam === 'version') {
+        setVersionsOpen(true);
+      } else if (modalParam === 'share') {
+        setShareOpen(true);
+      } else if (modalParam === 'trash') {
+        setTrashOpen(true);
+      }
+
       const user = apiClient.getCurrentUser();
       if (user) {
         setCurrentUser({
@@ -137,10 +173,19 @@ export default function App() {
     refreshTree();
   };
 
-  const handleAddDoc = (parentId: string | null = null) => {
-    const doc = kbStore.createDoc(parentId, parentId ? '新建子页面' : '新建根页面');
+  const handleAddDoc = (parentId: string | null = null, isRestricted: boolean = false) => {
+    const doc = kbStore.createDoc(
+      parentId,
+      parentId ? '新建子页面' : isRestricted ? '新建私有草稿' : '新建知识库',
+      isRestricted
+    );
     refreshTree();
     setSelectedDocId(doc.id);
+  };
+
+  const handleToggleRestricted = (docId: string) => {
+    kbStore.toggleRestricted(docId);
+    refreshTree();
   };
 
   const handleRenameDoc = (docId: string, newTitle: string) => {
@@ -233,23 +278,23 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-white text-[#37352f] select-none">
-      {/* Left Sidebar (Notion-style #f7f7f5) */}
+      {/* Left Sidebar (Notion Paper #f7f6f3) */}
       <aside
-        className={`relative transition-[width] duration-200 ease-in-out bg-[#f7f7f5] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
-          isSidebarOpen ? 'w-60 border-r border-[rgba(55,53,47,0.09)]' : 'w-0 border-r-0'
+        className={`relative transition-[width] duration-200 ease-in-out bg-[#f7f6f3] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
+          isSidebarOpen ? 'w-60 border-r border-[#e9e7e4]' : 'w-0 border-r-0'
         }`}
       >
         <div className="w-60 h-full flex flex-col justify-between min-h-0 select-none">
           <div className="flex flex-col min-h-0 flex-1">
             {/* Workspace Switcher Header */}
-            <div className="relative border-b border-[rgba(55,53,47,0.06)]">
+            <div className="relative border-b border-[#e9e7e4]">
               <div className="flex items-center justify-between px-3 py-2.5">
                 <button
                   type="button"
                   onClick={() => setWsDropdownOpen((prev) => !prev)}
-                  className="flex items-center gap-2 px-1.5 py-1 -ml-1 rounded-md hover:bg-[rgba(55,53,47,0.08)] transition-colors flex-1 min-w-0 text-left"
+                  className="flex items-center gap-2 px-1.5 py-1 -ml-1 rounded hover:bg-[#efedea] transition-colors duration-150 flex-1 min-w-0 text-left"
                 >
-                  <div className="w-5 h-5 rounded bg-[#37352f] flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0 shadow-2xs">
+                  <div className="w-5 h-5 rounded bg-[#37352f] flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
                     {activeWorkspace?.icon || 'SN'}
                   </div>
                   <div className="truncate min-w-0">
@@ -264,7 +309,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleAddDoc(null)}
-                    className="p-1 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#787774] hover:text-[#37352f] transition-colors"
+                    className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
                     title="新建根页面"
                   >
                     <Plus size={15} />
@@ -272,7 +317,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsSidebarOpen(false)}
-                    className="p-1 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#787774] hover:text-[#37352f] transition-colors"
+                    className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
                     title="收起侧边栏 (Ctrl+\)"
                   >
                     <PanelLeftClose size={15} />
@@ -282,8 +327,8 @@ export default function App() {
 
             {/* Workspace Dropdown Menu */}
             {wsDropdownOpen && (
-              <div className="absolute left-2 right-2 top-full mt-1 bg-white border border-[rgba(55,53,47,0.12)] rounded-xl shadow-2xl py-1.5 z-40 text-xs text-[#37352f] animate-in fade-in zoom-in-95 duration-100">
-                <div className="px-3 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider">
+              <div className="absolute left-2 right-2 top-full mt-1 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1 z-40 text-xs text-[#37352f]">
+                <div className="px-3 py-1 text-[10px] font-semibold text-[#787774] uppercase tracking-wider">
                   切换工作空间
                 </div>
                 {allWorkspaces.map((ws) => (
@@ -291,7 +336,7 @@ export default function App() {
                     key={ws.id}
                     type="button"
                     onClick={() => handleSelectWorkspace(ws.id)}
-                    className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-[rgba(55,53,47,0.06)] transition-colors"
+                    className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-[#efedea] transition-colors duration-150"
                   >
                     <div className="flex items-center gap-2 truncate">
                       <span>{ws.icon || '📁'}</span>
@@ -301,7 +346,7 @@ export default function App() {
                   </button>
                 ))}
 
-                <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
+                <div className="my-1 border-t border-[#e9e7e4]" />
 
                 <button
                   type="button"
@@ -309,7 +354,7 @@ export default function App() {
                     setWsDropdownOpen(false);
                     setNewWsPromptOpen(true);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-[#2383e2] hover:bg-blue-50/60 flex items-center gap-2 font-medium"
+                  className="w-full px-3 py-1.5 text-left text-[#2383e2] hover:bg-[#efedea] flex items-center gap-2 font-medium transition-colors duration-150"
                 >
                   <FolderPlus size={14} />
                   <span>新建工作空间</span>
@@ -319,29 +364,56 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setWsDropdownOpen(false);
-                    setMembersOpen(true);
+                    setSettingsTab('members');
+                    setSettingsOpen(true);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-[#37352f] hover:bg-[rgba(55,53,47,0.06)] flex items-center gap-2"
+                  className="w-full px-3 py-1.5 text-left text-[#37352f] hover:bg-[#efedea] flex items-center gap-2 transition-colors duration-150"
                 >
                   <Users size={14} className="text-[#787774]" />
                   <span>管理空间成员 (RBAC)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWsDropdownOpen(false);
+                    setSettingsTab('general');
+                    setSettingsOpen(true);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[#37352f] hover:bg-[#efedea] flex items-center gap-2 transition-colors duration-150"
+                >
+                  <Settings size={14} className="text-[#787774]" />
+                  <span>工作空间属性设置</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Quick Search Entry */}
-          <div className="px-3 pt-2 pb-1">
+          {/* Quick Home & Search Entries */}
+          <div className="px-3 pt-2 pb-1 space-y-1">
+            <button
+              type="button"
+              onClick={() => setSelectedDocId('')}
+              className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded transition-colors duration-150 ${
+                !selectedDocId
+                  ? 'bg-[#efedea] text-[#37352f] font-semibold'
+                  : 'text-[#37352f] hover:bg-[#efedea]'
+              }`}
+            >
+              <LayoutDashboard size={14} className={!selectedDocId ? 'text-[#2383e2]' : 'text-[#787774]'} />
+              <span>空间主页</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-[#787774] bg-[rgba(55,53,47,0.05)] hover:bg-[rgba(55,53,47,0.08)] border border-[rgba(55,53,47,0.08)] rounded-md hover:text-[#37352f] transition-colors"
+              className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-[#787774] bg-transparent hover:bg-[#efedea] border border-[#e9e7e4] rounded hover:text-[#37352f] transition-colors duration-150"
             >
               <div className="flex items-center gap-2 truncate">
                 <Search size={13} className="text-[#9b9a97]" />
                 <span>搜索知识库</span>
               </div>
-              <kbd className="px-1.5 py-0.2 text-[10px] bg-white text-[#787774] rounded border border-[rgba(55,53,47,0.12)] font-mono shadow-2xs">
+              <kbd className="px-1.5 py-0.2 text-[10px] bg-white text-[#787774] rounded border border-[#e9e7e4] font-mono shadow-none">
                 Ctrl K
               </kbd>
             </button>
@@ -350,7 +422,7 @@ export default function App() {
           {/* Favorites Partition */}
           {favorites.length > 0 && (
             <div className="px-2 pt-2 pb-1">
-              <div className="text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider px-2 py-1 flex items-center gap-1">
+              <div className="text-[10px] font-semibold text-[#787774] uppercase tracking-wider px-2 py-1 flex items-center gap-1">
                 <Star size={10} className="text-amber-500 fill-amber-500" />
                 <span>收藏夹 ({favorites.length})</span>
               </div>
@@ -360,13 +432,17 @@ export default function App() {
                     key={fav.id}
                     type="button"
                     onClick={() => setSelectedDocId(fav.id)}
-                    className={`w-full text-left px-2 py-1 text-xs rounded-md flex items-center gap-1.5 truncate transition-colors ${
+                    className={`w-full text-left px-2 py-1 text-xs rounded flex items-center gap-1.5 truncate transition-colors duration-150 ${
                       selectedDocId === fav.id
-                        ? 'bg-[rgba(55,53,47,0.08)] text-[#37352f] font-medium'
-                        : 'text-[#787774] hover:bg-[rgba(55,53,47,0.05)] hover:text-[#37352f]'
+                        ? 'bg-[#efedea] text-[#37352f] font-medium'
+                        : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
                     }`}
                   >
-                    <FileText size={13} className="text-amber-500 flex-shrink-0" />
+                    {fav.icon ? (
+                      <span className="text-xs leading-none select-none flex-shrink-0">{fav.icon}</span>
+                    ) : (
+                      <FileText size={13} className="text-amber-500 flex-shrink-0" />
+                    )}
                     <span className="truncate">{fav.title}</span>
                   </button>
                 ))}
@@ -375,21 +451,7 @@ export default function App() {
           )}
 
           {/* Directory Tree Partition */}
-          <div className="flex-1 overflow-y-auto px-2 min-h-0 pt-2">
-            <div className="text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider px-2 py-1 flex items-center justify-between">
-              <div className="flex items-center gap-1">
-                <BookOpen size={11} />
-                <span>页面目录</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleAddDoc(null)}
-                className="hover:text-[#37352f] text-[#9b9a97] p-0.5 rounded hover:bg-[rgba(55,53,47,0.08)]"
-                title="新建根页面"
-              >
-                <Plus size={13} />
-              </button>
-            </div>
+          <div className="flex-1 overflow-y-auto px-2 min-h-0 pt-1">
             <DirectoryTree
               nodes={treeData}
               selectedDocId={selectedDocId}
@@ -402,44 +464,56 @@ export default function App() {
               onDeleteDoc={handleDeleteDoc}
               onToggleFavorite={handleToggleFavorite}
               onToggleLock={handleToggleLock}
+              onToggleRestricted={handleToggleRestricted}
             />
           </div>
         </div>
 
         {/* Footer Area: Trash & Profile */}
-        <div className="p-2 border-t border-[rgba(55,53,47,0.08)] bg-[#f7f7f5] space-y-1">
+        <div className="p-2 border-t border-[#e9e7e4] bg-[#f7f6f3] space-y-1">
           {/* Trash Can Entry with Orphan Rescue */}
           <button
             type="button"
             onClick={() => setTrashOpen(true)}
-            className="w-full px-2.5 py-1.5 text-xs text-[#787774] hover:bg-[rgba(55,53,47,0.08)] hover:text-[#37352f] rounded-md flex items-center justify-between transition-colors"
+            className="w-full px-2.5 py-1.5 text-xs text-[#787774] hover:bg-[#efedea] hover:text-[#37352f] rounded flex items-center justify-between transition-colors duration-150"
           >
             <div className="flex items-center gap-2">
               <Trash2 size={13} className="text-[#9b9a97]" />
               <span>回收站</span>
             </div>
             {trashCount > 0 && (
-              <span className="px-1.5 py-0.2 bg-rose-100 text-rose-700 font-bold rounded-full text-[10px]">
+              <span className="px-1.5 py-0.2 bg-[#efedea] text-[#787774] font-medium rounded font-mono text-[10px]">
                 {trashCount}
               </span>
             )}
           </button>
 
           {/* User Profile Footer */}
-          <div className="p-2 flex items-center justify-between text-xs text-[#787774] border-t border-[rgba(55,53,47,0.06)] pt-2">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="p-2 flex items-center justify-between text-xs text-[#787774] border-t border-[#e9e7e4] pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTab('profile');
+                setSettingsOpen(true);
+              }}
+              className="flex items-center gap-2 min-w-0 hover:bg-[#efedea] rounded px-1.5 py-1 transition-colors duration-150 text-left cursor-pointer"
+              title="个人中心与账号设置"
+            >
               <img
                 src={currentUser.avatar}
                 alt={currentUser.name}
-                className="w-5 h-5 rounded-full object-cover flex-shrink-0 ring-1 ring-[rgba(55,53,47,0.15)]"
+                className="w-5 h-5 rounded-full object-cover flex-shrink-0 border border-[#e9e7e4]"
               />
               <span className="truncate font-medium text-[#37352f]">{currentUser.name}</span>
-            </div>
+            </button>
             <button
               type="button"
-              onClick={() => setMembersOpen(true)}
-              className="p-1 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#9b9a97] hover:text-[#37352f]"
-              title="工作空间成员管理"
+              onClick={() => {
+                setSettingsTab('general');
+                setSettingsOpen(true);
+              }}
+              className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
+              title="系统与空间设置中心"
             >
               <Settings size={13} />
             </button>
@@ -481,35 +555,20 @@ export default function App() {
             onOpenComments={() => setCommentsOpen(true)}
             onExport={handleExport}
             commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
+            onSelectDoc={(id) => setSelectedDocId(id)}
+            onNavigateHome={() => setSelectedDocId('')}
           />
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-[#787774] p-8 space-y-4">
-            <span className="text-6xl mb-2 select-none">📚</span>
-            <div className="text-center space-y-1">
-              <h3 className="text-base font-bold text-[#37352f]">欢迎来到团队知识空间</h3>
-              <p className="text-xs text-[#9b9a97]">请在左侧侧边栏选择页面，或点击下方按钮新建第一篇文档</p>
-            </div>
-            <div className="flex items-center gap-2">
-              {!isSidebarOpen && (
-                <button
-                  type="button"
-                  onClick={() => setIsSidebarOpen(true)}
-                  className="px-3 py-2 bg-[#f7f7f5] hover:bg-[#efefed] text-[#37352f] border border-[rgba(55,53,47,0.12)] rounded-md text-xs font-medium transition-colors flex items-center gap-1.5"
-                >
-                  <PanelLeftOpen size={14} />
-                  <span>展开侧边栏</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => handleAddDoc(null)}
-                className="px-4 py-2 bg-[#2383e2] text-white rounded-md text-xs font-medium hover:bg-[#1a73e8] transition-colors shadow-2xs flex items-center gap-1.5"
-              >
-                <Plus size={14} />
-                <span>新建页面</span>
-              </button>
-            </div>
-          </div>
+          <WorkspaceDashboard
+            onSelectDoc={(id) => setSelectedDocId(id)}
+            onOpenSettings={(tab) => {
+              setSettingsTab(tab || 'general');
+              setSettingsOpen(true);
+            }}
+            onOpenSearch={() => setSearchOpen(true)}
+            onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+            isSidebarOpen={isSidebarOpen}
+          />
         )}
       </main>
 
@@ -542,9 +601,37 @@ export default function App() {
         onClose={() => setCommentsOpen(false)}
       />
 
-      <MembersModal
-        isOpen={membersOpen}
-        onClose={() => setMembersOpen(false)}
+      <SettingsModal
+        isOpen={settingsOpen}
+        initialTab={settingsTab}
+        activeWorkspace={activeWorkspace}
+        onClose={() => setSettingsOpen(false)}
+        onProfileUpdated={(user) => {
+          setCurrentUser({
+            id: user.id,
+            name: user.username,
+            color: '#2563eb',
+            avatar: user.avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.username}`,
+          });
+        }}
+        onWorkspaceUpdated={(ws) => {
+          setActiveWorkspace(ws);
+          setAllWorkspaces([...kbStore.getWorkspaces()]);
+          refreshTree();
+        }}
+        onWorkspaceDeleted={() => {
+          const nextWs = kbStore.getActiveWorkspace();
+          setActiveWorkspace(nextWs);
+          setAllWorkspaces([...kbStore.getWorkspaces()]);
+          const newTree = kbStore.getTree();
+          setTreeData(newTree);
+          if (newTree.length > 0) {
+            setSelectedDocId(newTree[0].id);
+          } else {
+            setSelectedDocId('');
+          }
+          refreshTree();
+        }}
       />
 
       <TrashModal
@@ -555,45 +642,45 @@ export default function App() {
 
       {/* Create Workspace Modal */}
       {newWsPromptOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
           <form
             onSubmit={handleCreateWorkspace}
-            className="w-full max-w-sm bg-white rounded-xl shadow-2xl border border-gray-200 p-6 space-y-4"
+            className="w-full max-w-sm bg-white rounded border border-[#e9e7e4] shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-6 space-y-4"
           >
-            <h3 className="text-base font-semibold text-gray-900">新建团队工作空间</h3>
+            <h3 className="text-sm font-semibold text-[#37352f]">新建团队工作空间</h3>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">空间名称</label>
+              <label className="block text-xs font-medium text-[#787774] mb-1">空间名称</label>
               <input
                 type="text"
                 required
                 value={newWsName}
                 onChange={(e) => setNewWsName(e.target.value)}
                 placeholder="例如：市场运营知识库"
-                className="w-full px-3 py-1.5 text-xs bg-white border border-gray-300 rounded-md outline-none focus:border-blue-500"
+                className="w-full px-3 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">唯一 Slug 标识</label>
+              <label className="block text-xs font-medium text-[#787774] mb-1">唯一 Slug 标识</label>
               <input
                 type="text"
                 required
                 value={newWsSlug}
                 onChange={(e) => setNewWsSlug(e.target.value)}
                 placeholder="例如：marketing"
-                className="w-full px-3 py-1.5 text-xs bg-white border border-gray-300 rounded-md outline-none focus:border-blue-500 font-mono"
+                className="w-full px-3 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] font-mono text-[#37352f]"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setNewWsPromptOpen(false)}
-                className="px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-100 rounded-md"
+                className="px-3 py-1.5 text-xs text-[#787774] hover:bg-[#efedea] hover:text-[#37352f] rounded transition-colors duration-150"
               >
                 取消
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 bg-blue-600 text-white rounded-md text-xs font-medium hover:bg-blue-700 shadow-xs"
+                className="px-4 py-1.5 bg-[#2383e2] text-white rounded text-xs font-medium hover:bg-[#1a73e8] transition-colors duration-150"
               >
                 确认创建
               </button>

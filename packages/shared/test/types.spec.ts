@@ -14,7 +14,10 @@ import {
   CreateShareDto,
   PresignUploadDto,
   WsDocLockedEvent,
+  UpdateProfileDto,
+  UpdatePasswordDto,
 } from '../src/index.js';
+
 
 describe('@syncnote/shared contracts', () => {
   it('exports all expected UserRole enums', () => {
@@ -78,4 +81,21 @@ describe('@syncnote/shared contracts', () => {
     };
     expect(lockEvent.type).toBe('DOC_LOCKED');
   });
+
+  it('verifies DTO schemas for user profile and password update', () => {
+    const profileDto: UpdateProfileDto = {
+      username: 'UpdatedAlice',
+      avatarUrl: 'https://example.com/avatar.png',
+    };
+    expect(profileDto.username).toBe('UpdatedAlice');
+    expect(profileDto.avatarUrl).toBe('https://example.com/avatar.png');
+
+    const passDto: UpdatePasswordDto = {
+      oldPassword: 'OldPassword123!',
+      newPassword: 'NewPassword123!',
+    };
+    expect(passDto.oldPassword).toBe('OldPassword123!');
+    expect(passDto.newPassword).toBe('NewPassword123!');
+  });
 });
+

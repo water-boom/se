@@ -1,0 +1,340 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  HardDrive,
+  RefreshCw,
+  Search,
+  Download,
+  Trash2,
+  File,
+  FileText,
+  Image as ImageIcon,
+  FileCode,
+  FileArchive,
+  Film,
+  Music,
+  AlertTriangle,
+  CheckCircle2,
+  AlertCircle,
+  Database,
+} from 'lucide-react';
+import { AttachmentDto, WorkspaceStorageStatsDto } from '@syncnote/shared';
+import { kbStore } from '../../../services/knowledgeBaseStore';
+import { apiClient } from '../../../services/apiClient';
+
+interface StorageQuotaViewProps {
+  workspaceId?: string;
+}
+
+export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId }) => {
+  const currentWsId = workspaceId || kbStore.getActiveWorkspace()?.id;
+
+  const [stats, setStats] = useState<WorkspaceStorageStatsDto | null>(null);
+  const [attachments, setAttachments] = useState<AttachmentDto[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const fetchData = useCallback(async () => {
+    if (!currentWsId) return;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [statsRes, listRes] = await Promise.all([
+        kbStore.getStorageStats(currentWsId),
+        kbStore.getWorkspaceAttachments(currentWsId, { search: searchQuery }),
+      ]);
+      setStats(statsRes);
+      setAttachments(listRes);
+    } catch (err: any) {
+      console.error('Failed to load storage data:', err);
+      setErrorMsg('拉取存储数据失败，请重试');
+    } finally {
+      setLoading(false);
+    }
+  }, [currentWsId, searchQuery]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  // Format bytes to human readable string
+  const formatBytes = (bytes: number) => {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  };
+
+  const formatDate = (dateStr: string) => {
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr;
+      return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return dateStr;
+    }
+  };
+
+  const getFileIcon = (mimeType: string) => {
+    if (mimeType.startsWith('image/')) return <ImageIcon size={15} className="text-emerald-500" />;
+    if (mimeType.startsWith('video/')) return <Film size={15} className="text-purple-500" />;
+    if (mimeType.startsWith('audio/')) return <Music size={15} className="text-amber-500" />;
+    if (mimeType.includes('pdf')) return <FileText size={15} className="text-red-500" />;
+    if (mimeType.includes('zip') || mimeType.includes('tar') || mimeType.includes('compressed')) {
+      return <FileArchive size={15} className="text-orange-500" />;
+    }
+    if (mimeType.includes('json') || mimeType.includes('javascript') || mimeType.includes('typescript')) {
+      return <FileCode size={15} className="text-sky-500" />;
+    }
+    return <File size={15} className="text-gray-400" />;
+  };
+
+  // Download attachment
+  const handleDownload = async (att: AttachmentDto) => {
+    try {
+      const res = await apiClient.getAttachmentDownloadUrl(att.id);
+      if (res?.downloadUrl) {
+        window.open(res.downloadUrl, '_blank');
+      }
+    } catch (err: any) {
+      setErrorMsg(`下载附件失败: ${err.message || '网络异常'}`);
+    }
+  };
+
+  // Delete attachment
+  const handleDelete = async (att: AttachmentDto) => {
+    const confirmDelete = window.confirm(
+      `确定要删除附件 "${att.filename}" 吗？\n删除后将释放存储空间，若文档中引用了此文件将无法访问。`,
+    );
+    if (!confirmDelete) return;
+
+    setDeletingId(att.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await kbStore.deleteAttachment(att.id);
+      setSuccessMsg(`附件 "${att.filename}" 已成功删除并释放存储`);
+      fetchData();
+    } catch (err: any) {
+      setErrorMsg(`删除失败: ${err.message || '无权删除此附件'}`);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const usedBytes = stats?.totalBytes || 0;
+  const quotaBytes = stats?.quotaBytes || 1024 * 1024 * 1024;
+  const usedPercentage = Math.min(100, stats?.usedPercentage || (quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0));
+
+  // Determine progress bar color based on usage
+  const getProgressColor = () => {
+    if (usedPercentage >= 90) return 'bg-rose-500';
+    if (usedPercentage >= 75) return 'bg-amber-500';
+    return 'bg-blue-600';
+  };
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#e9e7e4]">
+        <div>
+          <h3 className="text-base font-semibold text-[#37352f] flex items-center gap-2">
+            <HardDrive size={17} className="text-[#37352f]" />
+            存储用量与附件资产
+          </h3>
+          <p className="text-xs text-[#37352f]/60 mt-1">
+            监控 MinIO 对象存储用量，管理团队空间内上传的文档图片、附件与二进制资产
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={fetchData}
+          disabled={loading}
+          className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[#37352f] bg-white border border-[#e9e7e4] rounded hover:bg-[#efedea] transition-colors self-start sm:self-auto"
+        >
+          <RefreshCw size={13} className={loading ? 'animate-spin text-[#2383e2]' : ''} />
+          <span>刷新数据</span>
+        </button>
+      </div>
+
+      {/* Alerts */}
+      {errorMsg && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex items-center gap-2">
+          <AlertCircle size={14} className="flex-shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {successMsg && (
+        <div className="p-3 bg-green-50 border border-green-200 rounded text-xs text-green-700 flex items-center gap-2">
+          <CheckCircle2 size={14} className="flex-shrink-0" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* Quota Progress Card */}
+      <div className="p-4 bg-white border border-[#e9e7e4] rounded space-y-4">
+        <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center gap-2 text-[#37352f] font-medium">
+            <Database size={14} className="text-[#37352f]/70" />
+            <span>MinIO 对象存储配额进度</span>
+          </div>
+          <div className="font-mono text-[#37352f]/70 text-xs">
+            <span className="font-semibold text-[#37352f]">{formatBytes(usedBytes)}</span> / {formatBytes(quotaBytes)}
+            <span className="ml-2 font-medium text-[#2383e2]">({usedPercentage.toFixed(1)}%)</span>
+          </div>
+        </div>
+
+        {/* Progress Bar */}
+        <div className="w-full h-2 bg-[#efedea] rounded overflow-hidden">
+          <div
+            className={`h-full rounded transition-all duration-300 ${getProgressColor()}`}
+            style={{ width: `${Math.max(usedPercentage, 1)}%` }}
+          />
+        </div>
+
+        {/* 3 Metric Mini Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          <div className="p-3 bg-[#f7f6f3] border border-[#e9e7e4] rounded">
+            <div className="text-[11px] text-[#37352f]/50 font-medium">已消耗存储</div>
+            <div className="text-base font-bold text-[#37352f] mt-0.5">{formatBytes(usedBytes)}</div>
+          </div>
+          <div className="p-3 bg-[#f7f6f3] border border-[#e9e7e4] rounded">
+            <div className="text-[11px] text-[#37352f]/50 font-medium">累计附件总数</div>
+            <div className="text-base font-bold text-[#37352f] mt-0.5">{stats?.totalFiles ?? attachments.length} 个</div>
+          </div>
+          <div className="p-3 bg-[#f7f6f3] border border-[#e9e7e4] rounded">
+            <div className="text-[11px] text-[#37352f]/50 font-medium">剩余可用容量</div>
+            <div className="text-base font-bold text-[#37352f] mt-0.5">
+              {formatBytes(Math.max(0, quotaBytes - usedBytes))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Attachments Section */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="text-xs font-semibold text-[#37352f]">
+            空间附件清单 ({attachments.length})
+          </div>
+
+          {/* Search Bar */}
+          <div className="relative w-full sm:w-64">
+            <Search size={13} className="absolute left-2.5 top-2 text-[#37352f]/40" />
+            <input
+              type="text"
+              placeholder="按文件名筛选附件..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-8 pr-3 py-1 text-xs bg-white border border-[#e9e7e4] rounded text-[#37352f] placeholder-[#37352f]/40 outline-none focus:border-[#2383e2] transition-colors"
+            />
+          </div>
+        </div>
+
+        {/* Attachments Table */}
+        <div className="bg-white border border-[#e9e7e4] rounded overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#f7f6f3] border-b border-[#e9e7e4] text-[#37352f]/60 font-medium select-none">
+                <tr>
+                  <th className="py-2.5 px-3.5">文件名</th>
+                  <th className="py-2.5 px-3.5">挂载页面</th>
+                  <th className="py-2.5 px-3.5">文件大小</th>
+                  <th className="py-2.5 px-3.5">上传者</th>
+                  <th className="py-2.5 px-3.5">上传时间</th>
+                  <th className="py-2.5 px-3.5 text-right">操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e9e7e4] text-[#37352f]">
+                {loading && attachments.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-[#37352f]/40">
+                      <RefreshCw size={18} className="animate-spin mx-auto mb-2 text-[#2383e2]" />
+                      正在扫描空间附件资产...
+                    </td>
+                  </tr>
+                ) : attachments.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-[#37352f]/40">
+                      <AlertTriangle size={18} className="mx-auto mb-2 text-[#37352f]/30" />
+                      当前工作空间暂无已挂载的附件
+                    </td>
+                  </tr>
+                ) : (
+                  attachments.map((att) => (
+                    <tr key={att.id} className="hover:bg-[#efedea] transition-colors">
+                      {/* Filename & Icon */}
+                      <td className="py-2 px-3.5 font-medium text-[#37352f] max-w-[220px]">
+                        <div className="flex items-center gap-2 truncate">
+                          <span className="flex-shrink-0">{getFileIcon(att.mimeType)}</span>
+                          <span className="truncate" title={att.filename}>
+                            {att.filename}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Associated Document */}
+                      <td className="py-2 px-3.5 max-w-[160px] truncate text-[#37352f]/70">
+                        {att.docId ? (
+                          <div className="flex items-center gap-1.5 truncate" title={`Doc: ${att.docTitle || att.docId}`}>
+                            <FileText size={12} className="text-[#37352f]/40 flex-shrink-0" />
+                            <span className="truncate">{att.docTitle || att.docId.slice(0, 8) + '...'}</span>
+                          </div>
+                        ) : (
+                          <span className="text-[#37352f]/40 italic">空间孤立附件</span>
+                        )}
+                      </td>
+
+                      {/* File Size */}
+                      <td className="py-2 px-3.5 font-mono text-[11px] text-[#37352f]/70 whitespace-nowrap">
+                        {formatBytes(att.fileSize)}
+                      </td>
+
+                      {/* Uploader */}
+                      <td className="py-2 px-3.5 text-[#37352f]/70 whitespace-nowrap">
+                        {att.uploaderName || '团队成员'}
+                      </td>
+
+                      {/* Upload Time */}
+                      <td className="py-2 px-3.5 font-mono text-[11px] text-[#37352f]/40 whitespace-nowrap">
+                        {formatDate(att.createdAt)}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-2 px-3.5 text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDownload(att)}
+                            className="p-1 text-[#37352f]/60 hover:text-[#37352f] hover:bg-white rounded transition-colors"
+                            title="下载附件"
+                          >
+                            <Download size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(att)}
+                            disabled={deletingId === att.id}
+                            className="p-1 text-[#37352f]/60 hover:text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-40"
+                            title="彻底删除以释放空间"
+                          >
+                            <Trash2 size={13} className={deletingId === att.id ? 'animate-spin' : ''} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -18,4 +18,12 @@ export class CreateDocumentRequestDto implements CreateDocumentDto {
   @IsOptional()
   @IsObject({ message: '初始 AST 必须为 JSON 对象' })
   initialAst?: Record<string, any>;
+
+  @IsOptional()
+  @IsString({ message: '文档图标必须为字符串' })
+  icon?: string | null;
+
+  @IsOptional()
+  @IsString({ message: '文档封面必须为字符串' })
+  cover?: string | null;
 }

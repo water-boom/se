@@ -63,29 +63,29 @@ export const TrashModal: React.FC<TrashModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
       <div
-        className="w-full max-w-lg bg-white rounded-xl shadow-2xl border border-gray-200 overflow-hidden flex flex-col"
+        className="w-full max-w-lg bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#e9e7e4] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#e9e7e4]">
           <div className="flex items-center gap-2">
-            <Trash2 size={18} className="text-red-600" />
-            <h2 className="text-base font-semibold text-gray-900">回收站与孤儿自愈恢复</h2>
+            <Trash2 size={16} className="text-[#eb5757]" />
+            <h2 className="text-sm font-semibold text-[#37352f]">回收站与孤儿自愈恢复</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 hover:bg-gray-100 rounded text-gray-400 hover:text-gray-600"
+            className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
 
         {/* Info Banner */}
-        <div className="bg-amber-50 px-6 py-2.5 border-b border-amber-200 text-xs text-amber-800 flex items-center gap-2">
-          <AlertTriangle size={15} className="text-amber-600 flex-shrink-0" />
+        <div className="bg-[#f7f6f3] px-6 py-2.5 border-b border-[#e9e7e4] text-xs text-[#787774] flex items-center gap-2">
+          <AlertTriangle size={14} className="text-amber-600 flex-shrink-0" />
           <span>
             <strong>孤儿自愈铁律 (BR-06)</strong>：恢复文档时，若原父级已彻底粉碎或仍在回收站中，系统将自动安全归位于空间根目录。
           </span>
@@ -94,14 +94,14 @@ export const TrashModal: React.FC<TrashModalProps> = ({
         {/* Content */}
         <div className="p-6 space-y-4 overflow-y-auto max-h-[calc(85vh-150px)]">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-gray-500 font-medium">
+            <span className="text-xs text-[#787774] font-medium">
               已软删除文档 ({trashItems.length})
             </span>
             {trashItems.length > 0 && (
               <button
                 type="button"
                 onClick={handlePurgeAll}
-                className="text-xs text-red-600 hover:text-red-700 font-medium flex items-center gap-1"
+                className="text-xs text-[#eb5757] hover:underline font-medium flex items-center gap-1"
               >
                 <Trash2 size={12} />
                 <span>一键清空回收站</span>
@@ -110,7 +110,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
           </div>
 
           {trashItems.length === 0 ? (
-            <div className="text-center py-12 text-xs text-gray-400 border border-dashed border-gray-200 rounded-lg">
+            <div className="text-center py-12 text-xs text-[#9b9a97] border border-dashed border-[#e9e7e4] rounded">
               回收站空空如也，暂无已删除页面
             </div>
           ) : (
@@ -118,14 +118,14 @@ export const TrashModal: React.FC<TrashModalProps> = ({
               {trashItems.map((item) => (
                 <div
                   key={item.id}
-                  className="p-3 bg-white border border-gray-200 rounded-lg flex items-center justify-between text-xs hover:border-gray-300 transition-colors"
+                  className="p-3 bg-white border border-[#e9e7e4] rounded flex items-center justify-between text-xs hover:bg-[#efedea] transition-colors duration-150"
                 >
                   <div className="space-y-1 min-w-0 pr-3">
-                    <div className="flex items-center gap-2 font-medium text-gray-800 truncate">
-                      <FileText size={15} className="text-gray-400 flex-shrink-0" />
+                    <div className="flex items-center gap-2 font-medium text-[#37352f] truncate">
+                      <FileText size={14} className="text-[#787774] flex-shrink-0" />
                       <span className="truncate">{item.title}</span>
                     </div>
-                    <div className="text-[11px] text-gray-400 flex items-center gap-3">
+                    <div className="text-[11px] text-[#9b9a97] flex items-center gap-3">
                       <span>删除时间: {new Date(item.deletedAt).toLocaleString()}</span>
                       <span className="truncate">原路径: {item.treePath}</span>
                     </div>
@@ -135,7 +135,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRestore(item.id)}
-                      className="px-2.5 py-1 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded font-medium flex items-center gap-1 transition-colors"
+                      className="px-2.5 py-1 bg-white border border-[#e9e7e4] text-[#37352f] hover:bg-[#efedea] rounded font-medium flex items-center gap-1 transition-colors duration-150"
                       title="恢复此文档 (触发孤儿自愈)"
                     >
                       <RotateCcw size={12} />
@@ -145,7 +145,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                     <button
                       type="button"
                       onClick={() => handlePurgeSingle(item.id)}
-                      className="p-1 hover:bg-red-50 text-gray-400 hover:text-red-600 rounded transition-colors"
+                      className="p-1 hover:bg-rose-50 text-[#787774] hover:text-[#eb5757] rounded transition-colors duration-150"
                       title="彻底粉碎"
                     >
                       <Trash2 size={13} />

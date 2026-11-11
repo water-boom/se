@@ -56,7 +56,10 @@ export class AuditService {
       skip: query?.offset ? Number(query.offset) : 0,
       include: {
         user: {
-          select: { username: true },
+          select: { username: true, avatarUrl: true },
+        },
+        document: {
+          select: { title: true },
         },
       },
     });
@@ -65,8 +68,10 @@ export class AuditService {
       id: log.id,
       workspaceId: log.workspaceId,
       docId: log.docId,
+      docTitle: log.document?.title ?? null,
       userId: log.userId,
       username: log.user?.username ?? null,
+      userAvatar: log.user?.avatarUrl ?? null,
       action: log.action,
       details: log.details as Record<string, any> | null,
       ipAddress: log.ipAddress,

@@ -14,6 +14,12 @@ import {
   ShareItemDto,
   LockDocumentResponse,
   LockHeartbeatResponse,
+  UpdateProfileDto,
+  UpdatePasswordDto,
+  UpdateWorkspaceDto,
+  AuditLogDto,
+  WorkspaceStorageStatsDto,
+  AttachmentDto,
 } from '@syncnote/shared';
 
 const API_BASE_URL =
@@ -133,6 +139,22 @@ class ApiClient {
     }
   }
 
+  async updateProfile(dto: UpdateProfileDto): Promise<UserProfile> {
+    const user = await this.request<UserProfile>('/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(dto),
+    });
+    this.currentUser = user;
+    return user;
+  }
+
+  async updatePassword(dto: UpdatePasswordDto): Promise<{ success: boolean; message: string }> {
+    return this.request<{ success: boolean; message: string }>('/auth/password', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+  }
+
   // --- Workspaces ---
   async listWorkspaces(): Promise<WorkspaceSummary[]> {
     return this.request<WorkspaceSummary[]>('/workspaces');
@@ -145,6 +167,19 @@ class ApiClient {
     });
   }
 
+  async updateWorkspace(wsId: string, dto: UpdateWorkspaceDto): Promise<WorkspaceSummary> {
+    return this.request<WorkspaceSummary>(`/workspaces/${wsId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(dto),
+    });
+  }
+
+  async deleteWorkspace(wsId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/workspaces/${wsId}`, {
+      method: 'DELETE',
+    });
+  }
+
   async listMembers(wsId: string): Promise<WorkspaceMemberDto[]> {
     return this.request<WorkspaceMemberDto[]>(`/workspaces/${wsId}/members`);
   }
@@ -153,6 +188,13 @@ class ApiClient {
     return this.request<WorkspaceMemberDto>(`/workspaces/${wsId}/members`, {
       method: 'POST',
       body: JSON.stringify({ email, role }),
+    });
+  }
+
+  async updateMemberRole(wsId: string, memberId: string, role: string): Promise<WorkspaceMemberDto> {
+    return this.request<WorkspaceMemberDto>(`/workspaces/${wsId}/members/${memberId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
     });
   }
 
@@ -175,6 +217,8 @@ class ApiClient {
     workspaceId: string;
     parentId?: string | null;
     title?: string;
+    icon?: string | null;
+    cover?: string | null;
   }): Promise<DocumentDetailResponse> {
     return this.request<DocumentDetailResponse>('/documents', {
       method: 'POST',
@@ -186,6 +230,16 @@ class ApiClient {
     return this.request<DocumentDetailResponse>(`/documents/${docId}/title`, {
       method: 'PATCH',
       body: JSON.stringify({ title }),
+    });
+  }
+
+  async updateDocumentMeta(
+    docId: string,
+    meta: { icon?: string | null; cover?: string | null },
+  ): Promise<DocumentDetailResponse> {
+    return this.request<DocumentDetailResponse>(`/documents/${docId}/meta`, {
+      method: 'PATCH',
+      body: JSON.stringify(meta),
     });
   }
 
@@ -401,6 +455,56 @@ class ApiClient {
     const res = await fetch(url, { headers });
     if (!res.ok) throw new Error(`Export failed: ${res.status}`);
     return await res.blob();
+  }
+
+  // --- Audit Logs ---
+  async getAuditLogs(
+    wsId: string,
+    query?: {
+      docId?: string;
+      action?: string;
+      limit?: number;
+      offset?: number;
+    },
+  ): Promise<AuditLogDto[]> {
+    const params = new URLSearchParams();
+    if (query?.docId) params.append('docId', query.docId);
+    if (query?.action) params.append('action', query.action);
+    if (query?.limit !== undefined) params.append('limit', String(query.limit));
+    if (query?.offset !== undefined) params.append('offset', String(query.offset));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request<AuditLogDto[]>(`/workspaces/${wsId}/audit-logs${qs}`);
+  }
+
+  // --- Storage & Attachments ---
+  async getWorkspaceStorageStats(wsId: string): Promise<WorkspaceStorageStatsDto> {
+    return this.request<WorkspaceStorageStatsDto>(`/workspaces/${wsId}/attachments/stats`);
+  }
+
+  async getWorkspaceAttachments(
+    wsId: string,
+    query?: {
+      search?: string;
+      limit?: number;
+      offset?: number;
+    },
+  ): Promise<AttachmentDto[]> {
+    const params = new URLSearchParams();
+    if (query?.search) params.append('search', query.search);
+    if (query?.limit !== undefined) params.append('limit', String(query.limit));
+    if (query?.offset !== undefined) params.append('offset', String(query.offset));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request<AttachmentDto[]>(`/workspaces/${wsId}/attachments${qs}`);
+  }
+
+  async deleteAttachment(attId: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/attachments/${attId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getAttachmentDownloadUrl(attId: string): Promise<{ downloadUrl: string; filename: string }> {
+    return this.request<{ downloadUrl: string; filename: string }>(`/attachments/${attId}/download`);
   }
 }
 

@@ -6,6 +6,9 @@ import {
   WorkspaceMemberDto,
   CommentDto,
   DocumentVersionDetail,
+  AuditLogDto,
+  WorkspaceStorageStatsDto,
+  AttachmentDto,
 } from '@syncnote/shared';
 import { apiClient } from './apiClient';
 
@@ -14,6 +17,13 @@ export interface ExtendedDocNode extends Omit<DocumentTreeNode, 'children'> {
   tags?: string[];
   isFavorite?: boolean;
   children?: ExtendedDocNode[];
+}
+
+export interface BreadcrumbItem {
+  id: string;
+  title: string;
+  icon?: string | null;
+  isCurrent: boolean;
 }
 
 export interface TrashItem {
@@ -169,6 +179,83 @@ class KnowledgeBaseStore {
       this.notify();
     } catch (err) {
       console.warn('Backend sync failed, running in local fallback mode:', err);
+      if (this.workspaces.length === 0) {
+        this.workspaces = [
+          {
+            id: 'ws-default',
+            name: 'SyncNote 团队工作空间',
+            slug: 'workspace-default',
+            ownerId: 'user-current',
+            icon: '🏢',
+            role: UserRole.OWNER,
+            createdAt: new Date().toISOString(),
+          },
+        ];
+        this.activeWorkspaceId = 'ws-default';
+      }
+      if (this.tree.length === 0) {
+        this.tree = [
+          {
+            id: 'doc-welcome',
+            workspaceId: this.activeWorkspaceId,
+            title: '欢迎使用 SyncNote 团队知识库 (Notion 风格)',
+            icon: '👋',
+            cover: null,
+            parentId: null,
+            rank: '0|hzzzzz:',
+            treePath: 'doc-welcome',
+            isRestricted: false,
+            isLocked: false,
+            lockedBy: null,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            contentMd: '# 欢迎来到 SyncNote\n\n这是一个采用 **Notion 极简纸面美学** 的协同知识库系统。\n\n- ✏️ 实时多人富文本协同与光标感知\n- 📁 无限层级文档目录树与 LexoRank 排序\n- 🔒 细粒度权限管控与独占编辑锁\n- 🗃️ 历史版本快照与一键回滚',
+            tags: ['tag-arch', 'tag-spec'],
+            isFavorite: true,
+            children: [
+              {
+                id: 'doc-guide',
+                workspaceId: this.activeWorkspaceId,
+                title: '快速上手指南与快捷键',
+                icon: '🚀',
+                cover: null,
+                parentId: 'doc-welcome',
+                rank: '0|i00000:',
+                treePath: 'doc-welcome.doc-guide',
+                isRestricted: false,
+                isLocked: false,
+                lockedBy: null,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                contentMd: '## 快捷键指南\n\n- 输入 `/` 唤出斜杠快捷指令菜单\n- 按 `Ctrl+K` 全局搜索文档\n- 支持 Markdown 语法即时渲染',
+                tags: ['tag-core'],
+                isFavorite: false,
+                children: [],
+              },
+              {
+                id: 'doc-arch',
+                workspaceId: this.activeWorkspaceId,
+                title: '系统架构设计规格',
+                icon: '📐',
+                cover: null,
+                parentId: 'doc-welcome',
+                rank: '0|i00001:',
+                treePath: 'doc-welcome.doc-arch',
+                isRestricted: false,
+                isLocked: false,
+                lockedBy: null,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                contentMd: '## 架构核心组件\n\n1. Web 端：React 18 + Tiptap + TailwindCSS\n2. 服务端：NestJS + Prisma + PostgreSQL\n3. 实时协同：Hocuspocus + Yjs + Redis',
+                tags: ['tag-arch', 'tag-crdt'],
+                isFavorite: true,
+                children: [],
+              },
+            ],
+          },
+        ];
+      }
+      this.notify();
     }
   }
 
@@ -307,6 +394,125 @@ class KnowledgeBaseStore {
     return ws;
   }
 
+  public async updateWorkspace(
+    wsId: string,
+    dto: { name?: string; icon?: string },
+  ): Promise<WorkspaceSummary> {
+    const ws = this.workspaces.find((w) => w.id === wsId);
+    if (!ws) {
+      throw new Error('未找到指定的工作空间');
+    }
+    const prevName = ws.name;
+    const prevIcon = ws.icon;
+
+    if (dto.name !== undefined) ws.name = dto.name;
+    if (dto.icon !== undefined) ws.icon = dto.icon;
+    this.notify();
+
+    try {
+      const realWs = await apiClient.updateWorkspace(wsId, dto);
+      ws.name = realWs.name;
+      ws.icon = realWs.icon;
+      this.notify();
+      return realWs;
+    } catch (e: any) {
+      const isNetworkErr =
+        e instanceof TypeError &&
+        (e.message?.includes('fetch') || (e as any).code === 'ECONNREFUSED');
+      if (!isNetworkErr) {
+        ws.name = prevName;
+        ws.icon = prevIcon;
+        this.notify();
+        console.warn('Workspace update rejected by backend:', e);
+        throw e;
+      }
+      console.warn('Workspace update offline fallback:', e);
+      return ws;
+    }
+  }
+
+  public async deleteWorkspace(wsId: string): Promise<boolean> {
+    try {
+      await apiClient.deleteWorkspace(wsId);
+    } catch (e: any) {
+      const isNetworkErr =
+        e instanceof TypeError &&
+        (e.message?.includes('fetch') || (e as any).code === 'ECONNREFUSED');
+      if (!isNetworkErr) {
+        console.warn('Workspace delete rejected by backend:', e);
+        throw e;
+      }
+      console.warn('Workspace delete offline fallback:', e);
+    }
+
+    delete this.members[wsId];
+    this.workspaces = this.workspaces.filter((w) => w.id !== wsId);
+    if (this.activeWorkspaceId === wsId) {
+      const next = this.workspaces[0];
+      if (next) {
+        this.activeWorkspaceId = next.id;
+        await this.refreshWorkspaceData(next.id);
+      } else {
+        const fallback = this.createWorkspace('默认团队空间', `default-${Date.now().toString(36)}`);
+        this.activeWorkspaceId = fallback.id;
+      }
+    }
+    this.notify();
+    return true;
+  }
+
+  // --- Audit Logs & Storage ---
+  public async getAuditLogs(
+    wsId?: string,
+    query?: { docId?: string; action?: string; limit?: number; offset?: number },
+  ): Promise<AuditLogDto[]> {
+    const targetWsId = wsId || this.activeWorkspaceId;
+    if (!targetWsId) return [];
+    try {
+      return await apiClient.getAuditLogs(targetWsId, query);
+    } catch (e) {
+      console.warn('Failed to fetch audit logs:', e);
+      return [];
+    }
+  }
+
+  public async getStorageStats(wsId?: string): Promise<WorkspaceStorageStatsDto> {
+    const targetWsId = wsId || this.activeWorkspaceId;
+    if (!targetWsId) {
+      return { totalBytes: 0, totalFiles: 0, quotaBytes: 1024 * 1024 * 1024, usedPercentage: 0, topFiles: [] };
+    }
+    try {
+      return await apiClient.getWorkspaceStorageStats(targetWsId);
+    } catch (e) {
+      console.warn('Failed to fetch storage stats:', e);
+      return { totalBytes: 0, totalFiles: 0, quotaBytes: 1024 * 1024 * 1024, usedPercentage: 0, topFiles: [] };
+    }
+  }
+
+  public async getWorkspaceAttachments(
+    wsId?: string,
+    query?: { search?: string; limit?: number; offset?: number },
+  ): Promise<AttachmentDto[]> {
+    const targetWsId = wsId || this.activeWorkspaceId;
+    if (!targetWsId) return [];
+    try {
+      return await apiClient.getWorkspaceAttachments(targetWsId, query);
+    } catch (e) {
+      console.warn('Failed to fetch attachments:', e);
+      return [];
+    }
+  }
+
+  public async deleteAttachment(attId: string): Promise<boolean> {
+    try {
+      const res = await apiClient.deleteAttachment(attId);
+      return res.success;
+    } catch (e) {
+      console.warn('Failed to delete attachment:', e);
+      throw e;
+    }
+  }
+
   // --- Document Tree APIs ---
   public getTree(): ExtendedDocNode[] {
     const syncLockToNodes = (nodes: ExtendedDocNode[]) => {
@@ -331,6 +537,20 @@ class KnowledgeBaseStore {
     return this.tree;
   }
 
+  public getAllDocs(): ExtendedDocNode[] {
+    const result: ExtendedDocNode[] = [];
+    const traverse = (nodes: ExtendedDocNode[]) => {
+      for (const node of nodes) {
+        result.push(node);
+        if (node.children && node.children.length > 0) {
+          traverse(node.children);
+        }
+      }
+    };
+    traverse(this.tree);
+    return result;
+  }
+
   public findDoc(id: string): ExtendedDocNode | null {
     const search = (nodes: ExtendedDocNode[]): ExtendedDocNode | null => {
       for (const node of nodes) {
@@ -345,7 +565,37 @@ class KnowledgeBaseStore {
     return search(this.tree);
   }
 
-  public createDoc(arg1?: string | null, arg2?: string): ExtendedDocNode {
+  public getBreadcrumbTrail(docId: string): BreadcrumbItem[] {
+    const current = this.findDoc(docId);
+    if (!current) return [];
+
+    let pathIds: string[] = [];
+    if (current.treePath) {
+      pathIds = current.treePath.split('/').filter(Boolean);
+    }
+    if (!pathIds.includes(docId)) {
+      const trail: string[] = [docId];
+      let currParentId = current.parentId;
+      while (currParentId) {
+        trail.unshift(currParentId);
+        const parentNode = this.findDoc(currParentId);
+        currParentId = parentNode?.parentId || null;
+      }
+      pathIds = trail;
+    }
+
+    return pathIds.map((id) => {
+      const node = this.findDoc(id);
+      return {
+        id,
+        title: node?.title || (id === docId ? current.title : '未知页面'),
+        icon: node?.icon || (id === docId ? current.icon : null),
+        isCurrent: id === docId,
+      };
+    });
+  }
+
+  public createDoc(arg1?: string | null, arg2?: string, isRestricted: boolean = false): ExtendedDocNode {
     // Support overloaded signatures:
     // createDoc(title, parentId?) AND createDoc(parentId, title?)
     let parentId: string | null = null;
@@ -369,7 +619,7 @@ class KnowledgeBaseStore {
     }
 
     const wsId = this.activeWorkspaceId || this.workspaces[0]?.id || 'ws-default';
-    const newId = `doc-${Date.now()}`;
+    const newId = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const newNode: ExtendedDocNode = {
       id: newId,
       parentId: parentId || null,
@@ -377,7 +627,7 @@ class KnowledgeBaseStore {
       title: title || '新建无标题页面',
       treePath: parentId ? `/${parentId}/${newId}/` : `/${newId}/`,
       rank: `0|${Date.now()}:`,
-      isRestricted: false,
+      isRestricted: Boolean(isRestricted),
       isLocked: false,
       lockedBy: null,
       children: [],
@@ -427,6 +677,32 @@ class KnowledgeBaseStore {
     apiClient.updateDocumentTitle(id, title).catch((err) => {
       console.warn('Failed to persist title to backend:', err);
     });
+  }
+
+  public updateDocMeta(id: string, meta: { icon?: string | null; cover?: string | null }): void {
+    const node = this.findDoc(id);
+    if (node) {
+      if (meta.icon !== undefined) {
+        node.icon = meta.icon;
+      }
+      if (meta.cover !== undefined) {
+        node.cover = meta.cover;
+      }
+      node.updatedAt = new Date().toISOString();
+      this.notify();
+    }
+    apiClient.updateDocumentMeta(id, meta).catch((err) => {
+      console.warn('Failed to persist doc meta to backend:', err);
+    });
+  }
+
+  public toggleRestricted(id: string): void {
+    const node = this.findDoc(id);
+    if (node) {
+      node.isRestricted = !node.isRestricted;
+      node.updatedAt = new Date().toISOString();
+      this.notify();
+    }
   }
 
   public updateContentMd(id: string, contentMd: string): void {
@@ -1083,50 +1359,115 @@ class KnowledgeBaseStore {
     return this.members[targetWsId] || [];
   }
 
-  public inviteMember(email: string, role: UserRole): WorkspaceMemberDto {
-    const wsId = this.activeWorkspaceId || 'ws-default';
-    const list = this.members[wsId] || [];
-
-    const m: WorkspaceMemberDto = {
-      id: `mem-${Date.now()}`,
-      userId: `user-${Date.now()}`,
-      email,
-      username: email.split('@')[0],
-      avatarUrl: `https://api.dicebear.com/7.x/avataaars/svg?seed=${email}`,
-      role,
-      joinedAt: new Date().toISOString(),
-    };
-    list.push(m);
-    this.members[wsId] = list;
+  public setMembers(wsId: string, members: WorkspaceMemberDto[]): void {
+    this.members[wsId] = members;
     this.notify();
-
-    apiClient.addMember(wsId, email, role.toString()).then((res) => {
-      m.id = res.id;
-      this.notify();
-    }).catch((e) => console.warn('Invite member failed on backend:', e));
-
-    return m;
   }
 
-  public updateMemberRole(memberId: string, newRole: UserRole): void {
-    const wsId = this.activeWorkspaceId || 'ws-default';
-    const list = this.members[wsId] || [];
-    const m = list.find((item) => item.id === memberId);
-    if (m) {
-      m.role = newRole;
+  public async inviteMember(
+    email: string,
+    role: UserRole,
+    wsId?: string,
+  ): Promise<WorkspaceMemberDto> {
+    const targetWsId = wsId || this.activeWorkspaceId || 'ws-default';
+    if (!this.members[targetWsId]) {
+      this.members[targetWsId] = [];
+    }
+
+    try {
+      const realMember = await apiClient.addMember(targetWsId, email, role.toString());
+      this.members[targetWsId] = this.members[targetWsId].filter(
+        (m) => m.id !== realMember.id && m.userId !== realMember.userId,
+      );
+      this.members[targetWsId].push(realMember);
       this.notify();
+      return realMember;
+    } catch (err: any) {
+      const isNetworkErr =
+        err instanceof TypeError &&
+        (err.message?.includes('fetch') || (err as any).code === 'ECONNREFUSED');
+      if (isNetworkErr) {
+        const fallbackMember: WorkspaceMemberDto = {
+          id: `mem-${Date.now()}`,
+          userId: `user-${Date.now()}`,
+          email,
+          username: email.split('@')[0],
+          avatarUrl: `https://api.dicebear.com/7.x/avataaars/svg?seed=${email}`,
+          role,
+          joinedAt: new Date().toISOString(),
+        };
+        this.members[targetWsId].push(fallbackMember);
+        this.notify();
+        return fallbackMember;
+      }
+      throw err;
     }
   }
 
-  public removeMember(memberId: string): void {
-    const wsId = this.activeWorkspaceId || 'ws-default';
-    if (this.members[wsId]) {
-      this.members[wsId] = this.members[wsId].filter((m) => m.id !== memberId);
+  public async updateMemberRole(
+    memberId: string,
+    newRole: UserRole,
+    wsId?: string,
+  ): Promise<WorkspaceMemberDto> {
+    const targetWsId = wsId || this.activeWorkspaceId || 'ws-default';
+    const list = this.members[targetWsId] || [];
+    const prevMember = list.find((item) => item.id === memberId);
+    const oldRole = prevMember?.role;
+
+    if (prevMember) {
+      prevMember.role = newRole;
       this.notify();
     }
-    apiClient.removeMember(wsId, memberId).catch((e) => {
-      console.warn('Remove member failed on backend:', e);
-    });
+
+    try {
+      const updated = await apiClient.updateMemberRole(targetWsId, memberId, newRole.toString());
+      if (prevMember) {
+        prevMember.role = updated.role;
+      }
+      this.notify();
+      return updated;
+    } catch (e: any) {
+      const isNetworkErr =
+        e instanceof TypeError &&
+        (e.message?.includes('fetch') || (e as any).code === 'ECONNREFUSED');
+      if (!isNetworkErr) {
+        if (prevMember && oldRole !== undefined) {
+          prevMember.role = oldRole;
+          this.notify();
+        }
+        console.warn('Update member role failed on backend:', e);
+        throw e;
+      }
+      console.warn('Update member role offline fallback:', e);
+      return prevMember!;
+    }
+  }
+
+  public async removeMember(memberId: string, wsId?: string): Promise<boolean> {
+    const targetWsId = wsId || this.activeWorkspaceId || 'ws-default';
+    const originalList = this.members[targetWsId] ? [...this.members[targetWsId]] : [];
+
+    if (this.members[targetWsId]) {
+      this.members[targetWsId] = this.members[targetWsId].filter((m) => m.id !== memberId);
+      this.notify();
+    }
+
+    try {
+      await apiClient.removeMember(targetWsId, memberId);
+      return true;
+    } catch (e: any) {
+      const isNetworkErr =
+        e instanceof TypeError &&
+        (e.message?.includes('fetch') || (e as any).code === 'ECONNREFUSED');
+      if (!isNetworkErr) {
+        this.members[targetWsId] = originalList;
+        this.notify();
+        console.warn('Remove member failed on backend:', e);
+        throw e;
+      }
+      console.warn('Remove member offline fallback:', e);
+      return true;
+    }
   }
 }
 

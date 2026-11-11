@@ -55,40 +55,40 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-150">
       <div
-        className="w-full max-w-lg bg-white rounded-xl shadow-2xl border border-gray-200 overflow-hidden flex flex-col"
+        className="w-full max-w-lg bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#e9e7e4] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#e9e7e4]">
           <div className="flex items-center gap-2">
-            <Shield size={18} className="text-blue-600" />
-            <h2 className="text-base font-semibold text-gray-900">受控外链分享与访客凭证</h2>
+            <Shield size={16} className="text-[#787774]" />
+            <h2 className="text-sm font-semibold text-[#37352f]">受控外链分享与访客凭证</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 hover:bg-gray-100 rounded text-gray-400 hover:text-gray-600"
+            className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
 
         {/* Content */}
         <div className="p-6 space-y-5 overflow-y-auto max-h-[calc(85vh-120px)]">
-          <div className="text-xs text-gray-500">
-            正在为文档 <strong className="text-gray-800">&quot;{docTitle}&quot;</strong> 配置安全外链。
+          <div className="text-xs text-[#787774]">
+            正在为文档 <strong className="text-[#37352f]">&quot;{docTitle}&quot;</strong> 配置安全外链。
             受控外链支持 bcrypt 加盐密码保护与防导出铁律。
           </div>
 
           {/* Form */}
-          <form onSubmit={handleCreateShare} className="bg-gray-50/70 p-4 rounded-lg border border-gray-200 space-y-4">
+          <form onSubmit={handleCreateShare} className="bg-[#f7f6f3] p-4 rounded border border-[#e9e7e4] space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">访客权限</label>
+                <label className="block text-xs font-medium text-[#787774] mb-1">访客权限</label>
                 <select
                   value={permission}
                   onChange={(e) => setPermission(e.target.value as SharePermission)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-md outline-none focus:border-blue-500"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f]"
                 >
                   <option value={SharePermission.READ}>只读查阅 (READ)</option>
                   <option value={SharePermission.COMMENT}>允许评论 (COMMENT)</option>
@@ -96,11 +96,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">时效有效期</label>
+                <label className="block text-xs font-medium text-[#787774] mb-1">时效有效期</label>
                 <select
                   value={expiresInDays}
                   onChange={(e) => setExpiresInDays(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-md outline-none focus:border-blue-500"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f]"
                 >
                   <option value={1}>1 天有效</option>
                   <option value={7}>7 天有效 (推荐)</option>
@@ -112,8 +112,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
             <div className="grid grid-cols-2 gap-4 items-center">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1 flex items-center gap-1">
-                  <Key size={12} className="text-gray-400" />
+                <label className="block text-xs font-medium text-[#787774] mb-1 flex items-center gap-1">
+                  <Key size={12} className="text-[#787774]" />
                   <span>访问密码 (可选)</span>
                 </label>
                 <input
@@ -121,7 +121,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="留空即为免密公开"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-md outline-none focus:border-blue-500"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f]"
                 />
               </div>
 
@@ -131,17 +131,17 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     type="checkbox"
                     checked={allowExport}
                     onChange={(e) => setAllowExport(e.target.checked)}
-                    className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+                    className="w-4 h-4 text-[#2383e2] rounded border-[#e9e7e4]"
                   />
-                  <span className="text-xs text-gray-700">允许访客离线导出</span>
+                  <span className="text-xs text-[#37352f]">允许访客离线导出</span>
                 </label>
-                <p className="text-[10px] text-gray-400 mt-0.5">未勾选时触发防导出铁律 (403 阻断)</p>
+                <p className="text-[10px] text-[#9b9a97] mt-0.5">未勾选时触发防导出铁律 (403 阻断)</p>
               </div>
             </div>
 
             <button
               type="submit"
-              className="w-full py-2 bg-blue-600 text-white rounded-md text-xs font-medium hover:bg-blue-700 transition-colors shadow-sm"
+              className="w-full py-2 bg-[#2383e2] text-white rounded text-xs font-medium hover:bg-[#1a73e8] transition-colors duration-150"
             >
               生成受控安全分享链接
             </button>
@@ -149,7 +149,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
           {/* Active Shares List */}
           <div>
-            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">
+            <h3 className="text-xs font-semibold text-[#787774] uppercase tracking-wider mb-2">
               已签发的有效分享链接 ({shares.length})
             </h3>
 

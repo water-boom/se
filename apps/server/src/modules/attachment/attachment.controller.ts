@@ -6,6 +6,7 @@ import {
   Get,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -15,6 +16,7 @@ import {
   ConfirmUploadDto,
   PresignUploadDto,
   PresignUploadResponse,
+  WorkspaceStorageStatsDto,
 } from '@syncnote/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -55,6 +57,39 @@ export class AttachmentController {
     }
     const userId = typeof user === 'string' ? user : (user?.id || user?.userId);
     return this.attachmentService.confirmUpload(userId, dto);
+  }
+
+  /**
+   * GET /api/v1/workspaces/:wsId/attachments/stats
+   * 获取工作空间累计附件存储占用与大文件统计
+   */
+  @Get('workspaces/:wsId/attachments/stats')
+  async getStorageStats(
+    @CurrentUser() user: any,
+    @Param('wsId') wsId: string,
+  ): Promise<WorkspaceStorageStatsDto> {
+    const userId = typeof user === 'string' ? user : (user?.id || user?.userId);
+    return this.attachmentService.getWorkspaceStorageStats(userId, wsId);
+  }
+
+  /**
+   * GET /api/v1/workspaces/:wsId/attachments
+   * 获取工作空间下所有附件列表
+   */
+  @Get('workspaces/:wsId/attachments')
+  async getWorkspaceAttachments(
+    @CurrentUser() user: any,
+    @Param('wsId') wsId: string,
+    @Query('search') search?: string,
+    @Query('limit') limit?: number,
+    @Query('offset') offset?: number,
+  ): Promise<AttachmentDto[]> {
+    const userId = typeof user === 'string' ? user : (user?.id || user?.userId);
+    return this.attachmentService.getWorkspaceAttachments(userId, wsId, {
+      search,
+      limit,
+      offset,
+    });
   }
 
   /**

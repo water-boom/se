@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -12,6 +13,8 @@ import { AuthService } from './auth.service';
 import { RegisterRequestDto } from './dto/register.dto';
 import { LoginRequestDto } from './dto/login.dto';
 import { RefreshTokenRequestDto } from './dto/refresh-token.dto';
+import { UpdateProfileRequestDto } from './dto/update-profile.dto';
+import { UpdatePasswordRequestDto } from './dto/update-password.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { CurrentUser } from './current-user.decorator';
 
@@ -47,4 +50,24 @@ export class AuthController {
   async getMe(@CurrentUser('id') userId: string): Promise<UserProfile> {
     return this.authService.getMe(userId);
   }
+
+  @Patch('profile')
+  @UseGuards(JwtAuthGuard)
+  async updateProfile(
+    @CurrentUser('id') userId: string,
+    @Body() dto: UpdateProfileRequestDto,
+  ): Promise<UserProfile> {
+    return this.authService.updateProfile(userId, dto);
+  }
+
+  @Post('password')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async updatePassword(
+    @CurrentUser('id') userId: string,
+    @Body() dto: UpdatePasswordRequestDto,
+  ): Promise<{ success: boolean; message: string }> {
+    return this.authService.updatePassword(userId, dto);
+  }
 }
+

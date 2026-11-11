@@ -3,6 +3,8 @@ import {
   ConflictException,
   UnauthorizedException,
   NotFoundException,
+  BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -12,6 +14,8 @@ import {
   AuthResponseData,
   AuthTokens,
   UserProfile,
+  UpdateProfileDto,
+  UpdatePasswordDto,
 } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RegisterRequestDto } from './dto/register.dto';
@@ -131,6 +135,88 @@ export class AuthService {
     }
     return this.formatUserProfile(user);
   }
+
+  async updateProfile(userId: string, dto: UpdateProfileDto): Promise<UserProfile> {
+    if (userId.startsWith('guest_')) {
+      throw new ForbiddenException('外链访客无法修改个人资料');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    const data: { username?: string; avatarUrl?: string | null } = {};
+    if (dto.username !== undefined) {
+      const trimmed = dto.username.trim();
+      if (!trimmed) {
+        throw new BadRequestException('用户名不能为空');
+      }
+      data.username = trimmed;
+    }
+    if (dto.avatarUrl !== undefined) {
+      const trimmedAvatar = dto.avatarUrl ? dto.avatarUrl.trim() : null;
+      data.avatarUrl = trimmedAvatar || null;
+    }
+
+    const updatedUser = await this.prisma.user.update({
+      where: { id: userId },
+      data,
+    });
+
+    return this.formatUserProfile(updatedUser);
+  }
+
+  async updatePassword(
+    userId: string,
+    dto: UpdatePasswordDto,
+  ): Promise<{ success: boolean; message: string }> {
+    if (userId.startsWith('guest_')) {
+      throw new ForbiddenException('外链访客无法修改安全凭证');
+    }
+
+    if (!dto.oldPassword) {
+      throw new BadRequestException('旧密码不能为空');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    const isOldMatch = await bcrypt.compare(dto.oldPassword, user.passwordHash);
+    if (!isOldMatch) {
+      throw new BadRequestException('旧密码不正确');
+    }
+
+    if (dto.newPassword === dto.oldPassword) {
+      throw new BadRequestException('新密码不能与旧密码相同');
+    }
+
+    const isSameAsOld = await bcrypt.compare(dto.newPassword, user.passwordHash);
+    if (isSameAsOld) {
+      throw new BadRequestException('新密码不能与旧密码相同');
+    }
+
+    if (!dto.newPassword || dto.newPassword.length < 8) {
+      throw new BadRequestException('新密码长度不能少于 8 位');
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(dto.newPassword, salt);
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash },
+    });
+
+    return { success: true, message: '密码修改成功' };
+  }
+
 
   async generateTokens(user: Pick<User, 'id' | 'email' | 'username'>): Promise<AuthTokens> {
     const basePayload = {

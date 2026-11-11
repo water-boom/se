@@ -17,6 +17,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { DocumentService } from './document.service';
 import { CreateDocumentRequestDto } from './dto/create-document.dto';
 import { UpdateDocumentTitleRequestDto } from './dto/update-document-title.dto';
+import { UpdateDocumentMetaRequestDto } from './dto/update-document-meta.dto';
 import { MoveDocumentRequestDto } from './dto/move-document.dto';
 
 @Controller('api/v1')
@@ -57,6 +58,17 @@ export class DocumentController {
     @Body() dto: UpdateDocumentTitleRequestDto,
   ): Promise<DocumentDetailResponse> {
     return this.documentService.updateTitle(docId, userId, dto);
+  }
+
+  @Patch('documents/:docId/meta')
+  async updateMeta(
+    @Param('docId') docId: string,
+    @CurrentUser('id') userId: string,
+    @Req() req: any,
+    @Body() dto: UpdateDocumentMetaRequestDto,
+  ): Promise<DocumentDetailResponse> {
+    const sharePayload = req?.user?.sharePayload || req?.sharePayload;
+    return this.documentService.updateDocumentMeta(docId, userId, dto, sharePayload);
   }
 
   @Patch('documents/:docId/move')

@@ -18,7 +18,8 @@ describe('AuditModule (API-62: GET /api/v1/workspaces/:wsId/audit-logs)', () => 
       details: { title: 'First Spec' },
       ipAddress: '127.0.0.1',
       createdAt: new Date('2026-11-05T12:00:00Z'),
-      user: { username: 'Alice' },
+      user: { username: 'Alice', avatarUrl: 'https://example.com/alice.png' },
+      document: { title: 'First Spec Doc' },
     },
     {
       id: 'log-2',
@@ -29,7 +30,8 @@ describe('AuditModule (API-62: GET /api/v1/workspaces/:wsId/audit-logs)', () => 
       details: null,
       ipAddress: '192.168.1.1',
       createdAt: new Date('2026-11-05T13:00:00Z'),
-      user: { username: 'Bob' },
+      user: { username: 'Bob', avatarUrl: null },
+      document: { title: 'Second Doc' },
     },
   ];
 
@@ -82,6 +84,8 @@ describe('AuditModule (API-62: GET /api/v1/workspaces/:wsId/audit-logs)', () => 
     expect(logs.length).toBe(2);
     expect(logs[0].workspaceId).toBe('ws-101');
     expect(logs[0].username).toBe('Alice');
+    expect(logs[0].userAvatar).toBe('https://example.com/alice.png');
+    expect(logs[0].docTitle).toBe('First Spec Doc');
     expect(logs[0].createdAt).toBe('2026-11-05T12:00:00.000Z');
   });
 

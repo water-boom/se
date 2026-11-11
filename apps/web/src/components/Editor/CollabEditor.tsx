@@ -30,8 +30,9 @@ import {
   X,
   Type,
 } from 'lucide-react';
-import { kbStore, LockState } from '../../services/knowledgeBaseStore';
+import { kbStore, LockState, BreadcrumbItem } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
+import { SubpageGallery } from './SubpageGallery';
 
 export function markdownToHtml(md: string): string {
   if (!md) return '<p></p>';
@@ -112,6 +113,8 @@ export interface CollabEditorProps {
   onOpenComments?: () => void;
   onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
   commentCount?: number;
+  onSelectDoc?: (docId: string) => void;
+  onNavigateHome?: () => void;
 }
 
 export const CollabEditor: React.FC<CollabEditorProps> = ({
@@ -134,6 +137,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onOpenComments,
   onExport,
   commentCount = 0,
+  onSelectDoc,
+  onNavigateHome,
 }) => {
   const [internalYdoc] = useState(() => externalDoc || new Y.Doc());
   const [activeUsers, setActiveUsers] = useState<CollabUser[]>([]);
@@ -143,6 +148,18 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [coverGradient, setCoverGradient] = useState<string | null>(null);
   const [showCoverPicker, setShowCoverPicker] = useState(false);
+  const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItem[]>(() =>
+    kbStore.getBreadcrumbTrail(docId),
+  );
+
+  useEffect(() => {
+    const updateTrail = () => {
+      setBreadcrumbs(kbStore.getBreadcrumbTrail(docId));
+    };
+    updateTrail();
+    const unsub = kbStore.subscribe(updateTrail);
+    return () => unsub();
+  }, [docId]);
 
   // Exclusive Lease Lock State
   const [lockState, setLockState] = useState<LockState>(() => kbStore.getLockState(docId));
@@ -154,9 +171,116 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [slashMenuPos, setSlashMenuPos] = useState<{ top: number; left: number } | null>(null);
 
+  // Sync document metadata (icon, cover, title) on docId change or store update
   useEffect(() => {
-    setLocalTitle(title);
-  }, [title]);
+    const syncDocState = () => {
+      const docNode = kbStore.findDoc(docId);
+      if (docNode) {
+        if (docNode.icon) {
+          setDocEmoji(docNode.icon);
+        } else {
+          setDocEmoji('📄');
+        }
+        setCoverGradient(docNode.cover || null);
+        if (docNode.title) {
+          setLocalTitle(docNode.title);
+        }
+      } else {
+        setDocEmoji('📄');
+        setCoverGradient(null);
+      }
+    };
+
+    syncDocState();
+    const unsub = kbStore.subscribe(syncDocState);
+    return () => unsub();
+  }, [docId]);
+
+  // Sync with Yjs metadata map for real-time collaboration
+  useEffect(() => {
+    const ymeta = internalYdoc.getMap('metadata');
+
+    const yIcon = ymeta.get('icon') as string | undefined;
+    const yCover = ymeta.get('cover') as string | undefined | null;
+    const yTitle = ymeta.get('title') as string | undefined;
+
+    if (yIcon) {
+      setDocEmoji(yIcon);
+      kbStore.updateDocMeta(docId, { icon: yIcon });
+    } else {
+      const docNode = kbStore.findDoc(docId);
+      if (docNode?.icon) {
+        ymeta.set('icon', docNode.icon);
+      }
+    }
+
+    if (yCover) {
+      setCoverGradient(yCover);
+      kbStore.updateDocMeta(docId, { cover: yCover });
+    } else {
+      const docNode = kbStore.findDoc(docId);
+      if (docNode?.cover) {
+        ymeta.set('cover', docNode.cover);
+      }
+    }
+
+    if (yTitle && yTitle !== title) {
+      setLocalTitle(yTitle);
+      onTitleChange?.(yTitle);
+    }
+
+    const observer = (event: Y.YMapEvent<any>) => {
+      if (event.keysChanged.has('icon')) {
+        const newIcon = (ymeta.get('icon') as string) || '📄';
+        setDocEmoji(newIcon);
+        kbStore.updateDocMeta(docId, { icon: newIcon });
+      }
+      if (event.keysChanged.has('cover')) {
+        const newCover = (ymeta.get('cover') as string | null) || null;
+        setCoverGradient(newCover);
+        kbStore.updateDocMeta(docId, { cover: newCover });
+      }
+      if (event.keysChanged.has('title')) {
+        const newTitle = ymeta.get('title') as string;
+        if (newTitle !== undefined) {
+          setLocalTitle(newTitle);
+          onTitleChange?.(newTitle);
+        }
+      }
+    };
+
+    ymeta.observe(observer);
+    return () => {
+      ymeta.unobserve(observer);
+    };
+  }, [internalYdoc, docId, onTitleChange, title]);
+
+  const handleEmojiSelect = (emoji: string) => {
+    setDocEmoji(emoji);
+    setShowEmojiPicker(false);
+    const ymeta = internalYdoc.getMap('metadata');
+    ymeta.set('icon', emoji);
+    kbStore.updateDocMeta(docId, { icon: emoji });
+  };
+
+  const handleCoverSelect = (gradient: string | null) => {
+    setCoverGradient(gradient);
+    setShowCoverPicker(false);
+    const ymeta = internalYdoc.getMap('metadata');
+    if (gradient) {
+      ymeta.set('cover', gradient);
+    } else {
+      ymeta.delete('cover');
+    }
+    kbStore.updateDocMeta(docId, { cover: gradient });
+  };
+
+  const handleTitleChange = (val: string) => {
+    setLocalTitle(val);
+    onTitleChange?.(val);
+    const ymeta = internalYdoc.getMap('metadata');
+    ymeta.set('title', val);
+  };
 
   // Lock status polling, countdown & store subscription
   useEffect(() => {
@@ -417,12 +541,52 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           )}
 
           <div className="flex items-center gap-1.5 truncate">
-            <span className="text-[#9b9a97]">{workspaceName}</span>
-            <span className="text-[#9b9a97]">/</span>
-            <span className="text-sm">{docEmoji}</span>
-            <span className="truncate max-w-xs sm:max-w-md md:max-w-lg lg:max-w-xl text-[#37352f] font-medium">
-              {localTitle || '无标题文档'}
-            </span>
+            {/* Workspace Root Home */}
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              className="text-[#9b9a97] hover:text-[#37352f] hover:underline transition-colors flex items-center gap-1 flex-shrink-0"
+              title="返回空间主页"
+            >
+              <span>{workspaceName}</span>
+            </button>
+
+            {breadcrumbs.length > 0 ? (
+              breadcrumbs.map((item, idx) => {
+                const isLast = idx === breadcrumbs.length - 1;
+                return (
+                  <React.Fragment key={item.id}>
+                    <span className="text-[#9b9a97]/70">/</span>
+                    {isLast ? (
+                      <div className="flex items-center gap-1 truncate text-[#37352f] font-medium">
+                        <span className="text-sm flex-shrink-0">{docEmoji || item.icon || '📄'}</span>
+                        <span className="truncate max-w-[140px] sm:max-w-[200px] md:max-w-[280px]">
+                          {localTitle || item.title || '无标题文档'}
+                        </span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onSelectDoc?.(item.id)}
+                        className="flex items-center gap-1 text-[#787774] hover:text-[#37352f] hover:underline transition-colors truncate max-w-[100px] sm:max-w-[150px]"
+                        title={`跳转到 ${item.title}`}
+                      >
+                        {item.icon && <span className="text-xs flex-shrink-0">{item.icon}</span>}
+                        <span className="truncate">{item.title}</span>
+                      </button>
+                    )}
+                  </React.Fragment>
+                );
+              })
+            ) : (
+              <>
+                <span className="text-[#9b9a97]">/</span>
+                <span className="text-sm">{docEmoji}</span>
+                <span className="truncate max-w-xs sm:max-w-md md:max-w-lg lg:max-w-xl text-[#37352f] font-medium">
+                  {localTitle || '无标题文档'}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="hidden sm:flex items-center gap-1.5 ml-2 text-[11px]">
@@ -559,8 +723,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             </button>
 
             {exportMenuOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-44 bg-white border border-[rgba(55,53,47,0.09)] rounded-xl shadow-xl py-1.5 z-40 text-xs text-[#37352f] animate-in fade-in zoom-in-95 duration-100">
-                <div className="px-3 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider">
+              <div className="absolute right-0 top-full mt-1.5 w-44 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1.5 z-40 text-xs text-[#37352f]">
+                <div className="px-3 py-1 text-[10px] font-semibold text-[#787774] uppercase tracking-wider">
                   导出副本
                 </div>
                 <button
@@ -569,7 +733,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     onExport?.('markdown');
                     setExportMenuOpen(false);
                   }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center justify-between"
+                  className="w-full px-3 py-1.5 text-left hover:bg-[#efedea] transition-colors duration-150 flex items-center justify-between"
                 >
                   <span>Markdown 文档</span>
                   <span className="text-[10px] text-[#9b9a97]">.md</span>
@@ -580,7 +744,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     onExport?.('html');
                     setExportMenuOpen(false);
                   }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center justify-between"
+                  className="w-full px-3 py-1.5 text-left hover:bg-[#efedea] transition-colors duration-150 flex items-center justify-between"
                 >
                   <span>独立 HTML 网页</span>
                   <span className="text-[10px] text-[#9b9a97]">.html</span>
@@ -591,7 +755,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     onExport?.('pdf');
                     setExportMenuOpen(false);
                   }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center justify-between"
+                  className="w-full px-3 py-1.5 text-left hover:bg-[#efedea] transition-colors duration-150 flex items-center justify-between"
                 >
                   <span>PDF 打印副本</span>
                   <span className="text-[10px] text-[#9b9a97]">.pdf</span>
@@ -813,7 +977,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 <span>·</span>
                 <button
                   type="button"
-                  onClick={() => setCoverGradient(null)}
+                  onClick={() => handleCoverSelect(null)}
                   className="hover:underline flex items-center gap-1 text-red-200"
                 >
                   <X size={12} />
@@ -824,7 +988,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           </div>
         )}
 
-        <div className="px-6 sm:px-10 md:px-12 py-8 max-w-3xl mx-auto w-full">
+        <div className="px-6 sm:px-8 py-8 max-w-[708px] mx-auto w-full">
           {/* Header Hover Actions: Add Icon & Add Cover (Notion Signature) */}
           <div className="group mb-4">
             <div className="flex items-center gap-2 text-xs text-[#9b9a97] opacity-0 group-hover:opacity-100 transition-opacity mb-2">
@@ -835,7 +999,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   e.stopPropagation();
                   setShowEmojiPicker(true);
                 }}
-                className="hover:bg-[rgba(55,53,47,0.08)] px-2 py-1 rounded text-[#787774] hover:text-[#37352f] flex items-center gap-1"
+                className="hover:bg-[#efedea] px-2 py-1 rounded text-[#787774] hover:text-[#37352f] flex items-center gap-1 transition-colors duration-150"
               >
                 <span>{docEmoji}</span>
                 <span>更换图标</span>
@@ -847,7 +1011,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     e.stopPropagation();
                     setShowCoverPicker(true);
                   }}
-                  className="hover:bg-[rgba(55,53,47,0.08)] px-2 py-1 rounded text-[#787774] hover:text-[#37352f] flex items-center gap-1"
+                  className="hover:bg-[#efedea] px-2 py-1 rounded text-[#787774] hover:text-[#37352f] flex items-center gap-1 transition-colors duration-150"
                 >
                   <ImageIcon size={13} />
                   <span>添加封面</span>
@@ -864,8 +1028,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   e.stopPropagation();
                   setShowEmojiPicker((prev) => !prev);
                 }}
-                className={`text-5xl hover:scale-105 active:scale-95 transition-transform duration-150 p-1 -ml-1 rounded-xl hover:bg-[rgba(55,53,47,0.06)] ${
-                  coverGradient ? '-mt-12 ring-4 ring-white rounded-2xl bg-white shadow-xs' : ''
+                className={`text-5xl transition-colors duration-150 p-1 -ml-1 rounded hover:bg-[#efedea] ${
+                  coverGradient ? '-mt-12 ring-2 ring-white rounded bg-white shadow-none' : ''
                 }`}
                 title="更换文档图标"
               >
@@ -874,17 +1038,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               {showEmojiPicker && !isEditorReadOnly && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute left-0 top-full mt-2 bg-white border border-[rgba(55,53,47,0.12)] rounded-xl shadow-2xl p-2.5 z-50 grid grid-cols-4 gap-1 animate-in fade-in zoom-in-95 duration-100 w-56"
+                  className="absolute left-0 top-full mt-2 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-2.5 z-50 grid grid-cols-4 gap-1 w-56"
                 >
                   {emojiOptions.map((e) => (
                     <button
                       key={e}
                       type="button"
-                      onClick={() => {
-                        setDocEmoji(e);
-                        setShowEmojiPicker(false);
-                      }}
-                      className="text-2xl p-2 hover:bg-[rgba(55,53,47,0.08)] rounded-lg transition-colors flex items-center justify-center"
+                      onClick={() => handleEmojiSelect(e)}
+                      className="text-2xl p-2 hover:bg-[#efedea] rounded transition-colors duration-150 flex items-center justify-center"
                     >
                       {e}
                     </button>
@@ -897,22 +1058,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             {showCoverPicker && !isEditorReadOnly && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="bg-white border border-[rgba(55,53,47,0.12)] rounded-xl shadow-2xl p-3 z-50 mb-4 animate-in fade-in zoom-in-95 duration-100 w-80"
+                className="bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-3 z-50 mb-4 w-80"
               >
-                <div className="text-xs font-semibold text-[#9b9a97] uppercase tracking-wider mb-2">
-                  选择精美渐变封面
+                <div className="text-xs font-semibold text-[#787774] uppercase tracking-wider mb-2">
+                  选择封面
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {coverOptions.map((c) => (
                     <button
                       key={c.name}
                       type="button"
-                      onClick={() => {
-                        setCoverGradient(c.gradient);
-                        setShowCoverPicker(false);
-                      }}
+                      onClick={() => handleCoverSelect(c.gradient)}
                       style={{ background: c.gradient }}
-                      className="h-14 rounded-lg border border-black/10 hover:ring-2 hover:ring-[#2383e2] transition-all flex items-end p-1.5"
+                      className="h-12 rounded border border-black/10 hover:border-[#2383e2] transition-colors duration-150 flex items-end p-1.5"
                     >
                       <span className="text-[10px] font-medium bg-black/40 text-white px-1.5 py-0.5 rounded backdrop-blur-xs">
                         {c.name}
@@ -928,10 +1086,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               type="text"
               value={localTitle}
               disabled={isEditorReadOnly}
-              onChange={(e) => {
-                setLocalTitle(e.target.value);
-                onTitleChange?.(e.target.value);
-              }}
+              onChange={(e) => handleTitleChange(e.target.value)}
               placeholder="无标题文档"
               className="text-3xl sm:text-4xl font-bold text-[#37352f] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2"
             />
@@ -947,9 +1102,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           </div>
 
           {/* ProseMirror Content Canvas */}
-          <div className="min-h-[550px] pb-32">
+          <div className="min-h-[380px] pb-12">
             <EditorContent editor={editor} />
           </div>
+
+          {/* Sub-page Container Gallery Grid */}
+          <SubpageGallery
+            docId={docId}
+            onSelectDoc={onSelectDoc}
+            readOnly={isEditorReadOnly}
+          />
         </div>
       </div>
 
@@ -962,7 +1124,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             left: `${slashMenuPos.left}px`,
             zIndex: 60,
           }}
-          className="w-56 bg-white border border-[rgba(55,53,47,0.14)] rounded-xl shadow-2xl py-1.5 overflow-hidden animate-in fade-in zoom-in-95 duration-100 text-xs text-[#37352f]"
+          className="w-56 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1.5 overflow-hidden text-xs text-[#37352f]"
         >
           <div className="px-3 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider">
             基础块指令

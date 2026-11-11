@@ -393,3 +393,119 @@
   pnpm test && pnpm typecheck && pnpm build
   ```
 * **DoD**：全工程编译打包通过，测试全部绿灯，无残留 TODO 与悬空接口。
+
+---
+
+## 阶段七：系统级治理中枢、页面容器化与全景层级演进 (Phase 7)
+
+### [x] Task-25: 个人资料与安全凭证管理 (Profile & Security Settings)
+* **目标模块**：`apps/server/src/modules/auth/`, `apps/web/src/services/apiClient.ts`, `apps/web/src/components/Settings/tabs/`
+* **设计参考**：`docs/01_需求分析文档.md` FR-01 & 系统层级重构设计方案
+* **任务内容**：
+  1. 后端实现 `PATCH /api/v1/auth/profile`，支持当前登录用户更新 `username` 与 `avatarUrl`；
+  2. 后端实现 `POST /api/v1/auth/password`，校验旧密码并加密存储新密码（需满足 8 位以上安全校验）；
+  3. `apiClient.ts` 接入上述两个接口并完成 Token 拦截器测试；
+  4. 编写 `ProfileSettings.tsx` 与 `SecuritySettings.tsx` 表单组件，提供即时保存提示与修改密码安全确认。
+* **验收命令**：
+  ```bash
+  pnpm --filter @syncnote/server test -- test/auth/profile-security.spec.ts && pnpm typecheck
+  ```
+* **DoD**：接口单元测试全覆盖，密码修改能阻断错误旧密与不合规新密，类型检查 0 报错。
+
+---
+
+### [x] Task-26: 工作空间通用属性管理与多 Tab 统一设置中心 (Unified SettingsModal)
+* **目标模块**：`apps/web/src/components/Settings/`, `apps/web/src/App.tsx`
+* **设计参考**：系统层级重构设计方案第 5.2 节
+* **任务内容**：
+  1. `apiClient.ts` 补齐 `updateWorkspace(wsId, dto)` 与 `deleteWorkspace(wsId)` 方法，打通已有后端路由；
+  2. 开发 `SettingsModal.tsx` 主容器组件，支持左侧双域 Tab 切换（个人账户域 + 空间管理域）与平滑响应式弹窗；
+  3. 开发 `WorkspaceGeneral.tsx` 面板：支持重命名空间、修改 Slug、更换空间 Emoji 图标及解散空间二次确认；
+  4. 重构平移现有 `MembersModal` 进入设置中心成为 `MemberMatrix.tsx` 面板；
+  5. 将 `App.tsx` 右上角设置齿轮按钮绑定为打开 `SettingsModal`，彻底消除仅弹成员窗的临时代码。
+* **验收命令**：
+  ```bash
+  pnpm --filter @syncnote/web test && pnpm typecheck && pnpm build
+  ```
+* **DoD**：设置中心所有 Tab 自由切换无闪烁，修改空间信息即时响应更新，全仓构建无报错。
+
+---
+
+### [x] Task-27: 全局操作审计日志控制台与存储用量仪表盘 (Audit Log & Storage View)
+* **目标模块**：`apps/web/src/components/Settings/tabs/`, `apps/server/src/modules/audit/`, `attachment/`
+* **设计参考**：系统层级重构设计方案第 5.2 节
+* **任务内容**：
+  1. `apiClient.ts` 对接已有后端 `GET /api/v1/workspaces/:wsId/audit-logs`（支持分页与按 action 筛选）；
+  2. 开发 `AuditLogConsole.tsx` 面板：以企业级数据表格展示时间、操作者头像、事件类型（LOCK, SHARE, ROLLBACK 等）、目标页面与客户端 IP，支持导出 CSV；
+  3. 后端提供或计算工作空间累计附件存储占用与大文件统计接口；
+  4. 开发 `StorageQuotaView.tsx` 面板：可视化呈现 MinIO 存储使用率进度条及附件列表。
+* **验收命令**：
+  ```bash
+  pnpm test && pnpm typecheck
+  ```
+* **DoD**：审计日志分页与筛选过滤正常运作，存储用量精准计算，全量测试保持绿灯。
+
+---
+
+### [x] Task-28: 页面门面（Emoji/Cover）全链路持久化与目录树视觉联动
+* **目标模块**：`apps/web/src/components/Editor/CollabEditor.tsx`, `apps/web/src/components/Tree/DirectoryTree.tsx`, `apps/server/`
+* **设计参考**：系统层级重构设计方案第 5.1 节
+* **任务内容**：
+  1. 梳理文档元数据规范：将 `icon` 与 `coverGradient` 纳入 Yjs 顶层元数据或 `contentAst.meta` 持久化协议；
+  2. 修复 `CollabEditor` 中切换文档或刷新页面导致 Emoji / Cover 重置的严重缺陷；
+  3. 改造 `DirectoryTree.tsx` 节点渲染器：优先呈现文档自定义 Emoji，告别硬编码的统一灰色文件图标；
+  4. 保证标题修改与图标修改实时同步广播至协同各端与左侧侧边栏。
+* **验收命令**：
+  ```bash
+  pnpm --filter @syncnote/web test && pnpm typecheck
+  ```
+* **DoD**：刷新页面后自定义图标与封面 100% 保持，左侧树图标动态联动展示。
+
+---
+
+### [x] Task-29: 全路径动态面包屑导航与子页面聚合卡片网格 (Sub-page Gallery)
+* **目标模块**：`apps/web/src/components/Editor/CollabEditor.tsx`, `SubpageGallery.tsx`
+* **设计参考**：系统层级重构设计方案第 5.3 节
+* **任务内容**：
+  1. 重写 `CollabEditor` 面包屑逻辑：解析文档物化路径 `treePath`，从 `kbStore` 极速还原多级祖先标题链路；
+  2. 面包屑每一级支持点击直达祖先文档；
+  3. 开发 `<SubpageGallery />` 组件并嵌入编辑器正文下方：自动检索当前页面的直接子节点；
+  4. 卡片网格展示子页面的 Emoji、标题、最后更新者与更新时间，并提供“快速新建子页面”卡片。
+* **验收命令**：
+  ```bash
+  pnpm --filter @syncnote/web test && pnpm typecheck && pnpm build
+  ```
+* **DoD**：深层嵌套文档面包屑全路径正确显示，父页面能一览并跳转所有子页面卡片。
+
+---
+
+### [x] Task-30: 空间中枢工作台 (Workspace Home Dashboard) 重塑
+* **目标模块**：`apps/web/src/components/Dashboard/`, `apps/web/src/App.tsx`
+* **设计参考**：系统层级重构设计方案第 5.3 节
+* **任务内容**：
+  1. 废除未选中文档时 `App.tsx` 的静态简陋占位符，构建全新的 `WorkspaceDashboard.tsx` 页面；
+  2. 展示顶部欢迎横幅与快捷统计卡片（文档总数、团队成员、活跃协同者、存储用量）；
+  3. 聚合常驻置顶区：直接渲染当前用户的收藏夹卡片（`favorites`）；
+  4. 聚合“最近编辑活跃流”（基于 `updatedAt` 倒序的前 6 篇文档卡片，带更新者头像）；
+  5. 提供“一键新建根知识库”快捷动作。
+* **验收命令**：
+  ```bash
+  pnpm --filter @syncnote/web test && pnpm typecheck && pnpm build
+  ```
+* **DoD**：空间主页内容丰富饱满，卡片点击即秒开对应文档，彻底消除“空荡荡的一层编辑页”体验。
+
+---
+
+### [x] Task-31: 逻辑知识库分组隔离与 Phase 7 全链路验收核对
+* **目标模块**：全工程
+* **设计参考**：`docs/01_需求分析文档.md` & `AGENTS.md`
+* **任务内容**：
+  1. 侧边栏支持将根页面识别为“知识库（Wiki）”，提供分组折叠与私有草稿箱视觉隔离；
+  2. 运行 `pnpm typecheck` 验证全仓库 0 类型报错；
+  3. 运行全量单元测试与端到端回归测试，确保新功能无破坏性退化；
+  4. 按照验收标准逐项核对 Task-25 ~ Task-31 的 DoD 与功能闭环。
+* **验收命令**：
+  ```bash
+  pnpm test && pnpm typecheck && pnpm build
+  ```
+* **DoD**：全工程编译打包通过，测试全部绿灯通过，Task-25 ~ Task-31 全部闭环核对通过。

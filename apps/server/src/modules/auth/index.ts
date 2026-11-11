@@ -8,3 +8,6 @@ export * from './public.decorator';
 export * from './dto/register.dto';
 export * from './dto/login.dto';
 export * from './dto/refresh-token.dto';
+export * from './dto/update-profile.dto';
+export * from './dto/update-password.dto';
+

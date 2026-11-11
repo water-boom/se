@@ -4,22 +4,37 @@
 
 @layer base {
   :root {
+    /* Notion Design Tokens */
+    --color-ink: #37352f;
+    --color-paper: #f7f6f3;
+    --color-hover-grey: #efedea;
+    --color-active-grey: #e3e1db;
+    --color-hairline: #e9e7e4;
+    --color-link-blue: #2eaadc;
+    --color-marker-red: #eb5757;
+
     --notion-bg: #ffffff;
-    --notion-sidebar: #f7f7f5;
+    --notion-sidebar: #f7f6f3;
     --notion-text: #37352f;
     --notion-text-muted: #787774;
     --notion-text-subtle: #9b9a97;
-    --notion-hover: rgba(55, 53, 47, 0.06);
-    --notion-active: rgba(55, 53, 47, 0.1);
-    --notion-border: rgba(55, 53, 47, 0.09);
+    --notion-hover: #efedea;
+    --notion-active: #e3e1db;
+    --notion-border: #e9e7e4;
     --notion-blue: #2383e2;
+
+    --radius-cards: 4px;
+    --radius-buttons: 4px;
+    --radius-inputs: 4px;
+    --radius-pills: 999px;
+    --page-max-width: 708px;
   }
 
   body {
     @apply antialiased;
     background-color: var(--notion-bg);
-    color: var(--notion-text);
-    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, "Apple Color Emoji", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol";
+    color: var(--color-ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Helvetica Neue", sans-serif;
     letter-spacing: -0.01em;
   }
 
@@ -136,16 +151,16 @@
   background-color: #f7f6f3;
   color: #37352f;
   padding: 1rem 1.25rem;
-  border-radius: 0.5rem;
+  border-radius: 4px;
   overflow-x: auto;
   margin: 1rem 0;
   font-size: 0.9em;
-  border: 1px solid rgba(55, 53, 47, 0.08);
+  border: 1px solid #e9e7e4;
 }
 
 .ProseMirror hr {
   border: none;
-  border-top: 1px solid rgba(55, 53, 47, 0.12);
+  border-top: 1px solid #e9e7e4;
   margin: 1.5rem 0;
 }
 

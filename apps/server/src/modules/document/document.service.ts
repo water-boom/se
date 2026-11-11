@@ -93,7 +93,17 @@ export class DocumentService {
     }
 
     const docTitle = title && title.trim() ? title.trim() : '无标题';
-    const contentAst = initialAst || { type: 'doc', content: [] };
+    const initialMeta: Record<string, any> = {};
+    if (dto.icon) initialMeta.icon = dto.icon;
+    if (dto.cover) initialMeta.cover = dto.cover;
+    const contentAst = initialAst || {
+      type: 'doc',
+      ...(Object.keys(initialMeta).length > 0 ? { meta: initialMeta } : {}),
+      content: [],
+    };
+    if (initialAst && (dto.icon || dto.cover)) {
+      (contentAst as any).meta = { ...((contentAst as any).meta || {}), ...initialMeta };
+    }
     const contentMd = '';
     const currentVersion = 1;
 
@@ -201,6 +211,7 @@ export class DocumentService {
         isRestricted: true,
         isLocked: true,
         lockedBy: true,
+        contentAst: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -245,6 +256,7 @@ export class DocumentService {
     const rootNodes: DocumentTreeNode[] = [];
 
     for (const doc of visibleDocs) {
+      const meta = (doc.contentAst as any)?.meta;
       nodeMap.set(doc.id, {
         id: doc.id,
         parentId: doc.parentId,
@@ -255,6 +267,8 @@ export class DocumentService {
         isRestricted: doc.isRestricted,
         isLocked: doc.isLocked,
         lockedBy: doc.lockedBy,
+        icon: meta?.icon || null,
+        cover: meta?.cover || null,
         children: [],
         createdAt: typeof doc.createdAt?.toISOString === 'function' ? doc.createdAt.toISOString() : String(doc.createdAt),
         updatedAt: typeof doc.updatedAt?.toISOString === 'function' ? doc.updatedAt.toISOString() : String(doc.updatedAt),
@@ -588,6 +602,7 @@ export class DocumentService {
   }
 
   private mapToDetailResponse(doc: any, permission: DocPermission): DocumentDetailResponse {
+    const meta = (doc.contentAst as any)?.meta;
     return {
       id: doc.id,
       workspaceId: doc.workspaceId,
@@ -604,9 +619,73 @@ export class DocumentService {
       isDeleted: doc.isDeleted,
       createdBy: doc.createdBy,
       effectivePermission: permission,
+      icon: meta?.icon || null,
+      cover: meta?.cover || null,
       createdAt: typeof doc.createdAt?.toISOString === 'function' ? doc.createdAt.toISOString() : String(doc.createdAt),
       updatedAt: typeof doc.updatedAt?.toISOString === 'function' ? doc.updatedAt.toISOString() : String(doc.updatedAt),
     };
+  }
+
+  /**
+   * 4.1 更新文档门面元数据 (PATCH /api/v1/documents/:docId/meta)
+   */
+  async updateDocumentMeta(
+    docId: string,
+    userId: string,
+    meta: { icon?: string | null; cover?: string | null },
+    sharePayload?: any,
+  ): Promise<DocumentDetailResponse> {
+    const doc = await this.prisma.document.findUnique({
+      where: { id: docId },
+    });
+    if (!doc || doc.isDeleted) {
+      throw new NotFoundException('文档记录不存在或已被删除');
+    }
+
+    const permission = await this.permissionGuard.resolveEffectivePermission(
+      doc,
+      { userId },
+      sharePayload,
+    );
+
+    if (
+      permission !== DocPermission.EDIT &&
+      permission !== DocPermission.ADMIN &&
+      permission !== DocPermission.OWNER
+    ) {
+      throw new ForbiddenException('没有该文档的编辑权限');
+    }
+
+    const currentAst = (doc.contentAst as Record<string, any>) || { type: 'doc', content: [] };
+    const currentMeta = currentAst.meta || {};
+    const nextMeta = { ...currentMeta };
+
+    if (meta.icon !== undefined) {
+      if (meta.icon === null || meta.icon === '') {
+        delete nextMeta.icon;
+      } else {
+        nextMeta.icon = meta.icon;
+      }
+    }
+
+    if (meta.cover !== undefined) {
+      if (meta.cover === null || meta.cover === '') {
+        delete nextMeta.cover;
+      } else {
+        nextMeta.cover = meta.cover;
+      }
+    }
+
+    currentAst.meta = nextMeta;
+
+    const updatedDoc = await this.prisma.document.update({
+      where: { id: docId },
+      data: {
+        contentAst: currentAst,
+      },
+    });
+
+    return this.mapToDetailResponse(updatedDoc, permission);
   }
 
   async getAcls(

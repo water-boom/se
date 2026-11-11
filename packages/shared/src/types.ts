@@ -47,6 +47,7 @@ export enum AuditAction {
   SHARE_CREATE = 'SHARE_CREATE',
   SHARE_REVOKE = 'SHARE_REVOKE',
   ATTACHMENT_UPLOAD = 'ATTACHMENT_UPLOAD',
+  ATTACHMENT_DELETE = 'ATTACHMENT_DELETE',
 }
 
 // ------------------------------------------------------------------------------
@@ -110,6 +111,17 @@ export interface AuthResponseData {
   tokens: AuthTokens;
 }
 
+export interface UpdateProfileDto {
+  username?: string;
+  avatarUrl?: string | null;
+}
+
+export interface UpdatePasswordDto {
+  oldPassword: string;
+  newPassword: string;
+}
+
+
 // ------------------------------------------------------------------------------
 // 4. 工作空间模块 DTO (Workspace)
 // ------------------------------------------------------------------------------
@@ -163,10 +175,17 @@ export interface CreateDocumentDto {
   parentId?: string | null;
   title?: string;
   initialAst?: Record<string, any>;
+  icon?: string | null;
+  cover?: string | null;
 }
 
 export interface UpdateDocumentTitleDto {
   title: string;
+}
+
+export interface UpdateDocumentMetaDto {
+  icon?: string | null;
+  cover?: string | null;
 }
 
 export interface MoveDocumentDto {
@@ -185,6 +204,8 @@ export interface DocumentTreeNode {
   isRestricted: boolean;
   isLocked: boolean;
   lockedBy: string | null;
+  icon?: string | null;
+  cover?: string | null;
   children?: DocumentTreeNode[];
   createdAt: string;
   updatedAt: string;
@@ -206,6 +227,8 @@ export interface DocumentDetailResponse {
   isDeleted: boolean;
   createdBy: string;
   effectivePermission: DocPermission;
+  icon?: string | null;
+  cover?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -264,8 +287,10 @@ export interface AuditLogDto {
   id: string;
   workspaceId: string;
   docId: string | null;
+  docTitle?: string | null;
   userId: string | null;
   username: string | null;
+  userAvatar?: string | null;
   action: string;
   details: Record<string, any> | null;
   ipAddress: string | null;
@@ -437,7 +462,18 @@ export interface AttachmentDto {
   mimeType: string;
   fileKey: string;
   docId: string | null;
+  docTitle?: string | null;
+  createdBy?: string;
+  uploaderName?: string | null;
   createdAt: string;
+}
+
+export interface WorkspaceStorageStatsDto {
+  totalBytes: number;
+  totalFiles: number;
+  quotaBytes: number;
+  usedPercentage: number;
+  topFiles: AttachmentDto[];
 }
 
 export interface AttachmentDownloadResponse {

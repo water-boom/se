@@ -16,6 +16,7 @@ import {
   PresignUploadDto,
   PresignUploadResponse,
   UserRole,
+  WorkspaceStorageStatsDto,
 } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
@@ -298,6 +299,131 @@ export class AttachmentService {
     const attachments = await this.prisma.attachment.findMany({
       where: { docId },
       orderBy: { createdAt: 'desc' },
+      include: {
+        document: { select: { title: true } },
+        creator: { select: { username: true } },
+      },
+    });
+
+    const confirmedList: AttachmentDto[] = [];
+    for (const att of attachments) {
+      const isConfirmed = await this.isAttachmentConfirmed(
+        att.id,
+        att.fileKey,
+      );
+      if (isConfirmed) {
+        confirmedList.push(this.toDto(att));
+      }
+    }
+
+    return confirmedList;
+  }
+
+  /**
+   * 3.1 工作空间累计附件存储占用与大文件统计
+   */
+  async getWorkspaceStorageStats(
+    userId: string,
+    workspaceId: string,
+  ): Promise<WorkspaceStorageStatsDto> {
+    const wsMember = await this.prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId,
+          userId,
+        },
+      },
+    });
+
+    if (!wsMember) {
+      throw new ForbiddenException('无权访问该工作空间');
+    }
+
+    const attachments = await this.prisma.attachment.findMany({
+      where: { workspaceId },
+      include: {
+        document: { select: { title: true } },
+        creator: { select: { username: true } },
+      },
+      orderBy: { fileSize: 'desc' },
+    });
+
+    const confirmed: any[] = [];
+    for (const att of attachments) {
+      const isConfirmed = await this.isAttachmentConfirmed(
+        att.id,
+        att.fileKey,
+      );
+      if (isConfirmed) {
+        confirmed.push(att);
+      }
+    }
+
+    const totalBytes = confirmed.reduce(
+      (acc, att) => acc + Number(att.fileSize),
+      0,
+    );
+    const totalFiles = confirmed.length;
+    // 默认配额 1GB (1073741824 bytes)
+    const quotaBytes = 1024 * 1024 * 1024;
+    const usedPercentage =
+      quotaBytes > 0
+        ? Math.min(100, Math.round((totalBytes / quotaBytes) * 10000) / 100)
+        : 0;
+
+    const topFiles = confirmed.slice(0, 10).map((att) => this.toDto(att));
+
+    return {
+      totalBytes,
+      totalFiles,
+      quotaBytes,
+      usedPercentage,
+      topFiles,
+    };
+  }
+
+  /**
+   * 3.2 获取工作空间所有附件列表（支持名称模糊搜索与分页）
+   */
+  async getWorkspaceAttachments(
+    userId: string,
+    workspaceId: string,
+    query?: {
+      search?: string;
+      limit?: number;
+      offset?: number;
+    },
+  ): Promise<AttachmentDto[]> {
+    const wsMember = await this.prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId,
+          userId,
+        },
+      },
+    });
+
+    if (!wsMember) {
+      throw new ForbiddenException('无权访问该工作空间');
+    }
+
+    const where: any = { workspaceId };
+    if (query?.search && query.search.trim()) {
+      where.filename = {
+        contains: query.search.trim(),
+        mode: 'insensitive',
+      };
+    }
+
+    const attachments = await this.prisma.attachment.findMany({
+      where,
+      take: query?.limit ? Number(query.limit) : 50,
+      skip: query?.offset ? Number(query.offset) : 0,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        document: { select: { title: true } },
+        creator: { select: { username: true } },
+      },
     });
 
     const confirmedList: AttachmentDto[] = [];
@@ -392,7 +518,19 @@ export class AttachmentService {
       throw new NotFoundException('附件记录不存在');
     }
 
-    if (att.docId) {
+    const wsMember = await this.prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId: att.workspaceId,
+          userId,
+        },
+      },
+    });
+    const isWsAdmin =
+      wsMember &&
+      (wsMember.role === UserRole.OWNER || wsMember.role === UserRole.ADMIN);
+
+    if (att.docId && !isWsAdmin && att.createdBy !== userId) {
       const doc = await this.prisma.document.findUnique({
         where: { id: att.docId },
       });
@@ -412,21 +550,8 @@ export class AttachmentService {
       ) {
         throw new ForbiddenException('没有该文档的编辑权限');
       }
-    } else {
-      const wsMember = await this.prisma.workspaceMember.findUnique({
-        where: {
-          workspaceId_userId: {
-            workspaceId: att.workspaceId,
-            userId,
-          },
-        },
-      });
-      const isWsAdmin =
-        wsMember &&
-        (wsMember.role === UserRole.OWNER || wsMember.role === UserRole.ADMIN);
-      if (att.createdBy !== userId && !isWsAdmin) {
-        throw new ForbiddenException('无权删除此附件');
-      }
+    } else if (!isWsAdmin && att.createdBy !== userId) {
+      throw new ForbiddenException('无权删除此附件');
     }
 
     // 删除数据库元数据记录并清除 Redis 状态
@@ -434,6 +559,20 @@ export class AttachmentService {
       where: { id: attId },
     });
     await this.redis.del(`attachment:status:${attId}`);
+
+    // 记录删除附件审计日志
+    await this.recordAuditLog(
+      att.workspaceId,
+      att.docId,
+      userId,
+      AuditAction.ATTACHMENT_DELETE,
+      {
+        attachmentId: att.id,
+        filename: att.filename,
+        fileSize: Number(att.fileSize),
+        fileKey: att.fileKey,
+      },
+    );
 
     // 秒传去重引用安全检查：如果工作空间中没有任何其他附件引用相同 fileKey，才物理删除 S3 对象
     const remainingRefCount = await this.prisma.attachment.count({
@@ -482,6 +621,9 @@ export class AttachmentService {
       mimeType: att.mimeType,
       fileKey: att.fileKey,
       docId: att.docId,
+      docTitle: att.document?.title ?? null,
+      createdBy: att.createdBy,
+      uploaderName: att.creator?.username ?? null,
       createdAt:
         att.createdAt instanceof Date
           ? att.createdAt.toISOString()
