@@ -22,23 +22,39 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [expiresInDays, setExpiresInDays] = useState<number>(7);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [shareList, setShareList] = useState<DocShareItem[]>(() => kbStore.getShares(docId));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (isOpen && docId) {
+      let active = true;
+      setShareList([]);
+      setError('');
       kbStore.loadShares(docId).then((list) => {
-        setShareList([...list]);
+        if (active) setShareList([...list]);
+      }).catch((err) => {
+        if (active) setError(`获取分享列表失败：${err instanceof Error ? err.message : '请稍后重试'}`);
       });
+      return () => { active = false; };
     }
   }, [isOpen, docId]);
 
-  const shares: DocShareItem[] = shareList.length > 0 ? shareList : kbStore.getShares(docId);
+  const shares = shareList;
 
   if (!isOpen) return null;
 
-  const handleCreateShare = (e: React.FormEvent) => {
+  const handleCreateShare = async (e: React.FormEvent) => {
     e.preventDefault();
-    kbStore.createShare(docId, permission, allowExport, password, expiresInDays);
-    setPassword('');
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await kbStore.createShare(docId, permission, allowExport, password, expiresInDays);
+      setShareList([...kbStore.getShares(docId)]);
+      setPassword('');
+    } catch (err) {
+      setError(`创建分享失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+    } finally { setBusy(false); }
   };
 
   const handleCopyLink = (token: string) => {
@@ -48,8 +64,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     setTimeout(() => setCopiedToken(null), 2000);
   };
 
-  const handleRevoke = (shareId: string) => {
-    kbStore.revokeShare(docId, shareId);
+  const handleRevoke = async (shareId: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await kbStore.revokeShare(docId, shareId);
+      setShareList([...kbStore.getShares(docId)]);
+    } catch (err) {
+      setError(`撤销分享失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+    } finally { setBusy(false); }
   };
 
   return (
@@ -75,6 +99,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
         {/* Content */}
         <div className="p-6 space-y-5 overflow-y-auto max-h-[calc(85vh-120px)]">
+          {error && <p role="alert" className="text-xs text-red-600 bg-red-50 p-2 rounded border border-[#e9e7e4]">{error}</p>}
           <div className="text-xs text-[#787774]">
             正在为文档 <strong className="text-[#37352f]">&quot;{docTitle}&quot;</strong> 配置安全外链。
             受控外链支持 bcrypt 加盐密码保护与防导出铁律。
@@ -141,7 +166,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
             <button
               type="submit"
-              className="w-full py-2 bg-[#2383e2] text-white rounded text-xs font-medium hover:bg-[#1a73e8] transition-colors duration-150"
+              disabled={busy}
+              className="w-full py-2 bg-[#2383e2] text-white rounded text-xs font-medium hover:bg-[#1a73e8] disabled:opacity-40 transition-colors duration-150"
             >
               生成受控安全分享链接
             </button>
@@ -211,6 +237,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRevoke(share.id)}
+                        disabled={busy}
                         className="p-1 hover:bg-red-50 rounded text-gray-400 hover:text-red-600 transition-colors"
                         title="立即吊销此链接"
                       >

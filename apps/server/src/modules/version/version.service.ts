@@ -5,20 +5,37 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
+import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import {
   CreateVersionSnapshotDto,
+  DocPermission,
   DocumentVersionDetail,
   DocumentVersionSummary,
   VersionDiffResult,
 } from '@syncnote/shared';
 import { myersDiff } from './myers-diff';
+import { publicDocumentAst } from '../../common/public-document-ast';
 
 @Injectable()
 export class VersionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
+
+  private async authorize(docId: string, userId: string, edit = false): Promise<void> {
+    const permission = await this.permissionGuard.resolveEffectivePermission(
+      docId,
+      userId ? { userId } : undefined,
+    );
+    if (permission === DocPermission.NONE) {
+      throw new NotFoundException('文档记录不存在或已被删除');
+    }
+    if (edit && ![DocPermission.EDIT, DocPermission.ADMIN, DocPermission.OWNER].includes(permission)) {
+      throw new ForbiddenException('需要文档编辑权限才能管理版本');
+    }
+  }
 
   /**
    * 手动里程碑快照打点 (API-39)
@@ -28,6 +45,7 @@ export class VersionService {
     userId: string,
     dto: CreateVersionSnapshotDto,
   ): Promise<DocumentVersionSummary> {
+    await this.authorize(docId, userId, true);
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
     });
@@ -77,7 +95,8 @@ export class VersionService {
   /**
    * 获取版本历史列表 (API-40)
    */
-  async getVersions(docId: string): Promise<DocumentVersionSummary[]> {
+  async getVersions(docId: string, userId: string): Promise<DocumentVersionSummary[]> {
+    await this.authorize(docId, userId);
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
     });
@@ -113,7 +132,9 @@ export class VersionService {
   async getVersionDetail(
     docId: string,
     vId: string,
+    userId: string,
   ): Promise<DocumentVersionDetail> {
+    await this.authorize(docId, userId);
     const isNum = !isNaN(Number(vId));
     const version = await this.prisma.documentVersion.findFirst({
       where: {
@@ -139,7 +160,7 @@ export class VersionService {
       changeNote: version.changeNote,
       authorId: version.authorId,
       authorName: version.author?.username || '未知作者',
-      contentAst: version.contentAst as Record<string, any>,
+      contentAst: publicDocumentAst(version.contentAst),
       contentMd: version.contentMd,
       createdAt: version.createdAt.toISOString(),
     };
@@ -152,7 +173,9 @@ export class VersionService {
     docId: string,
     baseVersionNum: number,
     targetVersionNum: number,
+    userId: string,
   ): Promise<VersionDiffResult> {
+    await this.authorize(docId, userId);
     const base = await this.prisma.documentVersion.findUnique({
       where: {
         docId_versionNum: {
@@ -193,6 +216,7 @@ export class VersionService {
     vId: string,
     userId: string,
   ): Promise<{ newVersion: number }> {
+    await this.authorize(docId, userId, true);
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
     });

@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { LexoRankService } from '../tree/lexorank.service';
 import { DocumentPermissionGuard } from '../document/document-permission.guard';
+import { publicDocumentAst } from '../../common/public-document-ast';
 import { SearchService } from '../search/search.service';
 
 @Injectable()
@@ -418,7 +419,7 @@ export class TrashService {
       treePath: doc.treePath,
       rank: doc.rank,
       title: doc.title,
-      contentAst: doc.contentAst as Record<string, any>,
+      contentAst: publicDocumentAst(doc.contentAst),
       contentMd: doc.contentMd,
       currentVersion: doc.currentVersion,
       isRestricted: doc.isRestricted,

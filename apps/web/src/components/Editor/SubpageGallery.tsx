@@ -38,7 +38,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
     if (readOnly || isCreating) return;
     setIsCreating(true);
     try {
-      const newDoc = kbStore.createDoc(docId, '新建子页面');
+      const newDoc = await kbStore.createDoc(docId, '新建子页面');
       if (onSelectDoc && newDoc?.id) {
         onSelectDoc(newDoc.id);
       }

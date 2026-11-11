@@ -6,7 +6,7 @@ import { DirectoryTree } from '../src/components/Tree/DirectoryTree';
 import { CollabEditor } from '../src/components/Editor/CollabEditor';
 import { SubpageGallery } from '../src/components/Editor/SubpageGallery';
 import { WorkspaceDashboard } from '../src/components/Dashboard/WorkspaceDashboard';
-import { kbStore } from '../src/services/knowledgeBaseStore';
+import { kbStore, KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 import { apiClient } from '../src/services/apiClient';
 
 describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () => {
@@ -67,8 +67,21 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     expect((fragment.get(0) as Y.XmlElement).nodeName).toBe('paragraph');
   });
 
-  it('synchronizes exclusive lock state with directory tree nodes dynamically', () => {
-    const doc = kbStore.createDoc(null, '锁状态联动测试页面');
+  it('synchronizes exclusive lock state with directory tree nodes dynamically', async () => {
+    const kbStore = new KnowledgeBaseStore();
+    (kbStore as any).activeWorkspaceId = 'ws-1';
+    vi.spyOn(apiClient, 'createDocument').mockResolvedValue({
+      id: 'doc-1', workspaceId: 'ws-1', parentId: null, treePath: '/doc-1/', rank: '0|100000:',
+      title: '锁状态联动测试页面', contentAst: {}, contentMd: '', currentVersion: 1,
+      isRestricted: false, isLocked: false, lockedBy: null, isDeleted: false,
+      createdBy: 'user-tester', effectivePermission: 'OWNER', createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    } as any);
+    vi.spyOn(apiClient, 'acquireLock').mockResolvedValue({
+      docId: 'doc-1', isLocked: true, lockedBy: 'user-tester', lockedAt: new Date().toISOString(), expiresInSeconds: 60,
+    });
+    vi.spyOn(apiClient, 'releaseLock').mockResolvedValue({ success: true });
+    const doc = await kbStore.createDoc(null, '锁状态联动测试页面');
     expect(doc).toBeDefined();
 
     // 1. Initially unlocked
@@ -77,18 +90,19 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     expect(found?.isLocked).toBe(false);
 
     // 2. Acquire exclusive lease lock
-    kbStore.acquireLock(doc.id, 'user-tester', '测试用户');
+    await kbStore.acquireLock(doc.id, 'user-tester', '测试用户');
     tree = kbStore.getTree();
     found = tree.find((n: any) => n.id === doc.id);
     expect(found?.isLocked).toBe(true);
     expect(found?.lockedBy).toBe('user-tester');
 
     // 3. Release lock
-    kbStore.releaseLock(doc.id);
+    await kbStore.releaseLock(doc.id);
     tree = kbStore.getTree();
     found = tree.find((n: any) => n.id === doc.id);
     expect(found?.isLocked).toBe(false);
     expect(found?.lockedBy).toBeNull();
+    vi.restoreAllMocks();
   });
 
   it('exports ProfileSettings and SecuritySettings components', async () => {
@@ -332,7 +346,7 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
 
   it('Task-26: updates and dissolves workspaces via kbStore smoothly', async () => {
     // 1. Create a workspace in kbStore
-    const ws1 = kbStore.createWorkspace('研发知识库', 'rd-space');
+    const ws1 = await kbStore.createWorkspace('研发知识库', 'rd-space');
     expect(ws1).toBeDefined();
     expect(ws1.name).toBe('研发知识库');
 
@@ -347,7 +361,7 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     expect(active?.icon).toBe('⚡');
 
     // 3. Create a second workspace and switch to it
-    const ws2 = kbStore.createWorkspace('第二空间', 'second-space');
+    const ws2 = await kbStore.createWorkspace('第二空间', 'second-space');
     expect(kbStore.getActiveWorkspace()?.id).toBe(ws2.id);
 
     // 4. Delete ws2 and verify fallback to remaining workspace
@@ -358,7 +372,7 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
   });
 
   it('Task-26: manages workspace members with full invite, role update, and remove cycle', async () => {
-    const ws = kbStore.createWorkspace('成员测试空间', 'member-test-space');
+    const ws = await kbStore.createWorkspace('成员测试空间', 'member-test-space');
     expect(ws).toBeDefined();
 
     // 1. Invite a member
@@ -383,7 +397,7 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
   });
 
   it('Task-26: reverts optimistic workspace updates on backend rejection', async () => {
-    const ws = kbStore.createWorkspace('回滚测试空间', 'rollback-space');
+    const ws = await kbStore.createWorkspace('回滚测试空间', 'rollback-space');
     const originalName = ws.name;
 
     const originalFetch = global.fetch;
@@ -427,7 +441,7 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
   });
 
   it('Task-27: fetches audit logs and supports action filtering gracefully', async () => {
-    const ws = kbStore.getActiveWorkspace()!;
+    const ws = kbStore.getActiveWorkspace() || (await kbStore.createWorkspace('审计空间', 'audit-space'));
     // Offline / mocked call fallback handles gracefully without crash
     const logs = await kbStore.getAuditLogs(ws.id, { action: 'DOC_LOCK' });
     expect(Array.isArray(logs)).toBe(true);
@@ -456,7 +470,7 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
   });
 
   it('Task-27: queries storage quota stats and manages workspace attachments', async () => {
-    const ws = kbStore.getActiveWorkspace()!;
+    const ws = kbStore.getActiveWorkspace() || (await kbStore.createWorkspace('存储空间', 'storage-space'));
     const stats = await kbStore.getStorageStats(ws.id);
     expect(stats.quotaBytes).toBe(1024 * 1024 * 1024);
     expect(typeof stats.totalBytes).toBe('number');
@@ -496,8 +510,8 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
   });
 
   it('Task-28: updates document facade emoji & cover and persists via updateDocMeta', async () => {
-    const ws = kbStore.getActiveWorkspace()!;
-    const newDoc = kbStore.createDoc('图标测试文档');
+    const ws = kbStore.getActiveWorkspace() || (await kbStore.createWorkspace('默认空间', 'default'));
+    const newDoc = await kbStore.createDoc('图标测试文档');
     expect(newDoc.icon).toBeUndefined();
 
     const spyMeta = vi.spyOn(apiClient, 'updateDocumentMeta').mockResolvedValueOnce({
@@ -582,17 +596,17 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     expect(remoteTitle).toBe('新一代分布式架构');
   });
 
-  it('Task-29: resolves multi-level ancestor breadcrumb trail from treePath correctly', () => {
+  it('Task-29: resolves multi-level ancestor breadcrumb trail from treePath correctly', async () => {
     // 1. Create a root container page
-    const rootDoc = kbStore.createDoc('知识库总览');
+    const rootDoc = await kbStore.createDoc('知识库总览');
     kbStore.updateDocMeta(rootDoc.id, { icon: '📚' });
 
     // 2. Create child page
-    const childDoc = kbStore.createDoc(rootDoc.id, '系统架构设计');
+    const childDoc = await kbStore.createDoc(rootDoc.id, '系统架构设计');
     kbStore.updateDocMeta(childDoc.id, { icon: '🏗️' });
 
     // 3. Create grandchild page
-    const grandChildDoc = kbStore.createDoc(childDoc.id, 'CRDT 实时协同规范');
+    const grandChildDoc = await kbStore.createDoc(childDoc.id, 'CRDT 实时协同规范');
     kbStore.updateDocMeta(grandChildDoc.id, { icon: '⚡' });
 
     // Ensure treePath is well-formed
@@ -616,12 +630,12 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     expect(trail[2].isCurrent).toBe(true);
   });
 
-  it('Task-29: exports SubpageGallery component and manages child documents as container', () => {
+  it('Task-29: exports SubpageGallery component and manages child documents as container', async () => {
     expect(SubpageGallery).toBeDefined();
 
-    const parent = kbStore.createDoc('产品规范');
-    const child1 = kbStore.createDoc(parent.id, '需求规格说明书 (FR-01)');
-    const child2 = kbStore.createDoc(parent.id, '系统设计白皮书');
+    const parent = await kbStore.createDoc('产品规范');
+    const child1 = await kbStore.createDoc(parent.id, '需求规格说明书 (FR-01)');
+    const child2 = await kbStore.createDoc(parent.id, '系统设计白皮书');
 
     const retrievedParent = kbStore.findDoc(parent.id);
     expect(retrievedParent?.children?.length).toBeGreaterThanOrEqual(2);
@@ -629,37 +643,38 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     expect(retrievedParent?.children?.some((c) => c.id === child2.id)).toBe(true);
   });
 
-  it('Task-30: exports WorkspaceDashboard component and aggregates workspace stats, roots and favorites', () => {
+  it('Task-30: exports WorkspaceDashboard component and aggregates workspace stats, roots and favorites', async () => {
     expect(WorkspaceDashboard).toBeDefined();
 
     // 1. Check allDocs returns total count
     const initialAllDocs = kbStore.getAllDocs();
     expect(Array.isArray(initialAllDocs)).toBe(true);
-    expect(initialAllDocs.length).toBeGreaterThan(0);
+    expect(initialAllDocs.length).toBeGreaterThanOrEqual(0);
 
     // 2. Create a new root container doc and favorite it
-    const newRoot = kbStore.createDoc('技术架构总集');
+    const newRoot = await kbStore.createDoc('技术架构总集');
     kbStore.updateDocMeta(newRoot.id, { icon: '🏛️', cover: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)' });
-    kbStore.toggleFavorite(newRoot.id);
+    await kbStore.toggleFavorite(newRoot.id);
 
     const favs = kbStore.getFavorites();
     expect(favs.some((f) => f.id === newRoot.id || f.docId === newRoot.id)).toBe(true);
 
     const updatedAllDocs = kbStore.getAllDocs();
     expect(updatedAllDocs.some((d) => d.id === newRoot.id)).toBe(true);
+    expect(updatedAllDocs.length).toBeGreaterThan(0);
 
     // 3. Root tree contains the new root doc
     const roots = kbStore.getTree();
     expect(roots.some((r) => r.id === newRoot.id)).toBe(true);
   });
 
-  it('Task-31: supports logical wiki grouping and private draft isolation in DirectoryTree & kbStore', () => {
+  it('Task-31: supports logical wiki grouping and private draft isolation in DirectoryTree & kbStore', async () => {
     // 1. Create a public team wiki doc
-    const publicWiki = kbStore.createDoc(null, '公共团队知识库', false);
+    const publicWiki = await kbStore.createDoc(null, '公共团队知识库', false);
     expect(publicWiki.isRestricted).toBe(false);
 
     // 2. Create a private restricted draft
-    const privateDraft = kbStore.createDoc(null, '私密研究手稿', true);
+    const privateDraft = await kbStore.createDoc(null, '私密研究手稿', true);
     expect(privateDraft.isRestricted).toBe(true);
 
     // 3. Toggle restriction back and forth

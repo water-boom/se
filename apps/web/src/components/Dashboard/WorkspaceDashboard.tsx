@@ -79,11 +79,11 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     return () => unsub();
   }, [activeWorkspace?.id]);
 
-  const handleCreateRootDoc = () => {
+  const handleCreateRootDoc = async () => {
     if (isCreatingRoot) return;
     setIsCreatingRoot(true);
     try {
-      const newDoc = kbStore.createDoc('新建知识库');
+      const newDoc = await kbStore.createDoc('新建知识库');
       if (newDoc?.id) {
         onSelectDoc(newDoc.id);
       }

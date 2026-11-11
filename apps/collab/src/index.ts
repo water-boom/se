@@ -1,4 +1,4 @@
-import { Server } from '@hocuspocus/server';
+import { Server, Hocuspocus } from '@hocuspocus/server';
 import { DocPermission } from '@syncnote/shared';
 import dotenv from 'dotenv';
 import {
@@ -7,6 +7,8 @@ import {
   prisma,
   setCustomPermissionChecker,
   setPrismaClient,
+  setCustomSessionChecker,
+  isSessionActive,
   verifyJwtToken,
 } from './auth.js';
 import { persistenceManager, PersistenceManager } from './persistence.js';
@@ -28,12 +30,49 @@ function extractAuthContext(payload: any) {
   return { isShare, sharePayload, userId, user };
 }
 
-export function createCollabServer(customPort?: number) {
+export async function validateActiveShareConnections(instance: Pick<Hocuspocus, 'documents'>): Promise<void> {
+  const checks = new Map<string, Promise<DocPermission>>();
+  const tasks: Promise<void>[] = [];
+  for (const [docId, document] of instance.documents) {
+    for (const connection of document.getConnections()) {
+      const sharePayload = connection.context?.sharePayload;
+      const sessionPayload = connection.context?.sessionPayload;
+      if (!sharePayload && sessionPayload) {
+        tasks.push(isSessionActive(sessionPayload).then((active) => {
+          if (!active) connection.close({ code: 4403, reason: 'Session revoked or expired' });
+        }).catch(() => connection.close({ code: 4403, reason: 'Session authorization unavailable' })));
+        continue;
+      }
+      if (!sharePayload) continue;
+      const key = JSON.stringify([docId, sharePayload.shareToken, sharePayload.exp, sharePayload.permission, sharePayload.allowExport]);
+      if (!checks.has(key)) checks.set(key, checkDocAccess(docId, undefined, sharePayload));
+      tasks.push(checks.get(key)!.then((permission) => {
+        if (permission === DocPermission.NONE) connection.close({ code: 4403, reason: 'Share link revoked or expired' });
+      }).catch(() => connection.close({ code: 4403, reason: 'Share authorization unavailable' })));
+    }
+  }
+  await Promise.all(tasks);
+}
+
+export function createCollabServer(
+  customPort?: number,
+  store: Pick<PersistenceManager, 'loadDocument' | 'saveDocument'> = persistenceManager,
+) {
+  let shareValidationTimer: ReturnType<typeof setInterval> | undefined;
+  let checkingShares = false;
   return Server.configure({
     port: customPort ?? port,
     timeout: 30000,
     debounce: 2000,
     async onListen(data) {
+      shareValidationTimer = setInterval(() => {
+        if (checkingShares) return;
+        checkingShares = true;
+        void validateActiveShareConnections(data.instance)
+          .catch((error) => console.error('Failed to check active share connections:', error))
+          .finally(() => { checkingShares = false; });
+      }, 5000);
+      shareValidationTimer.unref();
       const wsServer = (data.instance as any).server?.webSocketServer;
       if (wsServer) {
         wsServer.on('connection', async (ws: any, request: any) => {
@@ -52,7 +91,7 @@ export function createCollabServer(customPort?: number) {
               }
 
               const payload = verifyJwtToken(token);
-              if (!payload) {
+              if (!payload || !await isSessionActive(payload)) {
                 ws.close(4403, 'Forbidden: Invalid or expired access token');
                 return;
               }
@@ -72,13 +111,16 @@ export function createCollabServer(customPort?: number) {
         });
       }
     },
+    async onDestroy() {
+      if (shareValidationTimer) clearInterval(shareValidationTimer);
+    },
     async onConnect(data) {
       const token = data.requestParameters.get('token');
       const docId = data.documentName || data.requestParameters.get('docId');
 
       if (token) {
         const payload = verifyJwtToken(token);
-        if (!payload) {
+        if (!payload || !await isSessionActive(payload)) {
           throw { code: 4403, reason: 'Forbidden: Invalid or expired access token' };
         }
 
@@ -105,15 +147,13 @@ export function createCollabServer(customPort?: number) {
       }
 
       const payload = verifyJwtToken(token);
-      if (!payload) {
+      if (!payload || !await isSessionActive(payload)) {
         throw { code: 4403, reason: 'Forbidden: Invalid or expired access token' };
       }
 
       const { sharePayload, userId, user } = extractAuthContext(payload);
-      let permission = data.context.permission;
-      if (!permission && docId) {
-        permission = await checkDocAccess(docId, userId, sharePayload);
-      }
+      if (!docId) throw { code: 4403, reason: 'Forbidden: Missing document' };
+      const permission = await checkDocAccess(docId, userId, sharePayload);
 
       if (permission === DocPermission.NONE) {
         throw { code: 4403, reason: 'Forbidden: No permission to access document' };
@@ -121,6 +161,8 @@ export function createCollabServer(customPort?: number) {
 
       data.context.user = user;
       data.context.permission = permission || DocPermission.READ;
+      data.context.sharePayload = sharePayload;
+      data.context.sessionPayload = sharePayload ? undefined : payload;
 
       if (data.context.permission === DocPermission.READ) {
         data.connection.readOnly = true;
@@ -131,11 +173,27 @@ export function createCollabServer(customPort?: number) {
         permission: data.context.permission,
       };
     },
-    async onChange(data) {
-      const docId = data.documentName;
-      if (docId) {
-        persistenceManager.handleDocumentChange(docId, data.document);
+    async beforeHandleMessage(data) {
+      const sharePayload = data.context.sharePayload;
+      const sessionPayload = data.context.sessionPayload;
+      if (sessionPayload && !await isSessionActive(sessionPayload)) {
+        throw { code: 4403, reason: 'Forbidden: Session revoked or expired' };
       }
+      if (sharePayload && await checkDocAccess(data.documentName, undefined, sharePayload) === DocPermission.NONE) {
+        throw { code: 4403, reason: 'Forbidden: Share link revoked or expired' };
+      }
+    },
+    async onLoadDocument(data) {
+      return store.loadDocument(data.documentName);
+    },
+    async onStoreDocument(data) {
+      try {
+        await store.saveDocument(data.documentName, data.document);
+      } catch (error) {
+        data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_FAILED' }));
+        throw error;
+      }
+      data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_RECOVERED' }));
     },
   });
 }
@@ -150,6 +208,7 @@ export {
   prisma,
   setCustomPermissionChecker,
   setPrismaClient,
+  setCustomSessionChecker,
   verifyJwtToken,
   yDocToProseMirrorAstAndMd,
 };

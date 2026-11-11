@@ -5,7 +5,6 @@
 [![NestJS](https://img.shields.io/badge/NestJS-10.x-red.svg)](https://nestjs.com/)
 [![React](https://img.shields.io/badge/React-18.x-61dafb.svg)](https://react.dev/)
 [![Yjs](https://img.shields.io/badge/CRDT-Yjs-orange.svg)](https://yjs.dev/)
-[![Tests](https://img.shields.io/badge/Tests-296%20Passed-brightgreen.svg)]()
 
 SyncNote 是一款面向研发团队与专业知识管理的高性能、高可靠协同知识库系统。系统深度整合现代前端技术栈与微服务架构，支持无限层级目录树、Yjs CRDT 实时毫秒级协同编辑、Redis 分布式租约排他锁、Myers Diff 差异比对与前向版本回滚、受控外链分享及多格式离线导出。
 
@@ -55,68 +54,53 @@ SyncNote 是一款面向研发团队与专业知识管理的高性能、高可�
 
 ## 🚀 快速启动指南
 
-### 1. 环境准备
-确保本机安装了以下环境：
-- **Node.js**: >= 20.x
-- **pnpm**: >= 9.x
-- **Docker & Docker Compose**: 运行基础设施服务
+### 环境准备
 
-### 2. 启动依赖容器集群
-`ash
-docker-compose up -d
-`
-启动的服务包括：
-* **PostgreSQL**: localhost:5432 (数据库: syncnote_db)
-* **Redis**: localhost:6379
-* **MinIO**: localhost:9000 (控制台: 9001)
-* **Meilisearch**: localhost:7700
+安装 Node.js 20 或更高版本、pnpm 9 和 Docker Desktop。启动 Docker Desktop 并确认 Docker 引擎已运行。
 
-### 3. 安装依赖与构建共享包
-`ash
-# 安装 monorepo 依赖
+### 首次初始化
+
+在项目根目录执行：
+
+```bash
+# 仅在文件不存在时创建配置，避免覆盖已有配置
+[ -f .env ] || cp .env.example .env
+[ -f apps/server/.env ] || cp .env.example apps/server/.env
+
+# 启动数据库及其他依赖
+docker compose up -d
+
+# 安装依赖、生成 Prisma 客户端并应用已有数据库迁移
 pnpm install
+pnpm --filter @syncnote/server exec prisma generate
+pnpm --filter @syncnote/server exec prisma migrate deploy
 
-# 初始化环境变量
-cp .env.example .env
-cp .env.example apps/server/.env
+# 构建工作区共享包及应用
+pnpm build
+```
 
-# 执行 Prisma 数据库迁移与客户端生成
-pnpm --filter @syncnote/server prisma:generate
-pnpm --filter @syncnote/server prisma:migrate
-`
+确认两个环境文件中的数据库、Redis 和 JWT 配置与容器一致。配置文件包含敏感信息，请勿提交到版本库。
 
-### 4. 运行全套构建
-`ash
-pnpm -r run build
-`
+### 启动应用
 
-### 5. 启动开发服务
-`ash
-# 启动所有服务 (后端 API + 协同 WebSocket + Web 前端)
+```bash
 pnpm run dev
-`
-访问地址：
-* **Web 前端客户端**：[http://localhost:5173](http://localhost:5173)
-* **RESTful API 服务**：[http://localhost:3000/api/v1](http://localhost:3000/api/v1)
-* **Hocuspocus 协同服务**：ws://localhost:1234
+```
 
----
+打开 [http://localhost:5173](http://localhost:5173)，使用自己的账号登录或注册。后端 API 位于 `http://localhost:3000/api/v1`，协同服务位于 `ws://localhost:1234`。
 
-## 🧪 测试与质量保证
+按 `Ctrl+C` 停止应用服务。如需停止依赖容器，运行 `docker compose stop`；数据卷会保留。
 
-项目遵循高标准测试驱动与防御性编程规范，涵盖单元测试、集成测试与端到端链路测试：
+### 验证
 
-`ash
-# 运行全库测试套件
+```bash
+pnpm typecheck
 pnpm test
-`
+```
 
-### 测试通过概览：
-- **packages/shared**：6 项全部 PASS（类型契约、枚举与排序算法）
-- **pps/collab**：14 项全部 PASS（WebSocket 鉴权握手、CRDT 增量编码、Awareness 广播）
-- **pps/web**：4 项全部 PASS（前端组件结构、Yjs 二进制合并、排他锁交互）
-- **pps/server**：18 个测试套件，**272 项测试全部 PASS**（涵盖鉴权、空间、成员 RBAC、移动防环、软删除自愈、排他锁心跳、Myers Diff、受控分享、预签名直传、全文检索等）
-- **总计：296 / 296 PASS (100% 通过率)**
+部分测试需要允许本地端口监听；受限环境可能无法运行 WebSocket 或 HTTP 集成测试。现有的部分全链路测试使用模拟数据库和 Redis，不能替代真实基础设施上的端到端测试。
+
+历史版本恢复涉及在线协同数据一致性，尚需完整联调；PDF 导出目前可能截断长内容或无法正确显示中文。
 
 ---
 

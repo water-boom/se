@@ -5,10 +5,12 @@ import * as bcrypt from 'bcryptjs';
 import { AppModule } from '../../src/app.module';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { TransformInterceptor, GlobalExceptionFilter } from '../../src/common';
+import { RedisService } from '../../src/redis/redis.service';
 
 describe('Auth Module E2E (Registration, Login, Refresh, Me, Guard)', () => {
   let app: INestApplication;
   const mockUsers = new Map<string, any>();
+  const revoked = new Map<string, string>();
 
   const mockPrismaService = {
     $connect: jest.fn(),
@@ -51,6 +53,9 @@ describe('Auth Module E2E (Registration, Login, Refresh, Me, Guard)', () => {
     })
       .overrideProvider(PrismaService)
       .useValue(mockPrismaService)
+      .overrideProvider(RedisService)
+      .useValue({ get: async (key: string) => revoked.get(key) || null,
+        set: async (key: string, value: string) => { revoked.set(key, value); return 'OK'; } })
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -238,10 +243,15 @@ describe('Auth Module E2E (Registration, Login, Refresh, Me, Guard)', () => {
     it('should return success response on logout', async () => {
       const res = await request(app.getHttpServer())
         .post('/api/v1/auth/logout')
+        .set('Authorization', `Bearer ${registeredAccessToken}`)
         .expect(HttpStatus.OK);
 
       expect(res.body.code).toBe(0);
       expect(res.body.data).toEqual({ success: true });
+      await request(app.getHttpServer()).get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${registeredAccessToken}`).expect(HttpStatus.UNAUTHORIZED);
+      await request(app.getHttpServer()).post('/api/v1/auth/refresh')
+        .send({ refreshToken: registeredRefreshToken }).expect(HttpStatus.UNAUTHORIZED);
     });
   });
 });

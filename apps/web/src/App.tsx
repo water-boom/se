@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Plus,
   Search,
@@ -28,8 +28,52 @@ import {
   ExtendedDocNode,
 } from './services/knowledgeBaseStore';
 import { apiClient } from './services/apiClient';
+import { downloadDocument, ExportFormat } from './services/downloadDocument';
+import { AuthScreen } from './components/AuthScreen';
+import { ApiRequestError } from './services/apiClient';
+import { UserProfile } from '@syncnote/shared';
+import { PublicSharePage } from './components/PublicSharePage';
 
 export default function App() {
+  const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
+  if (shareMatch) return <PublicSharePage token={decodeURIComponent(shareMatch[1])} />;
+  return <AuthenticatedApp />;
+}
+
+function AuthenticatedApp() {
+  const [authState, setAuthState] = useState<'checking' | 'login' | 'ready' | 'unavailable'>('checking');
+  const [retry, setRetry] = useState(0);
+
+  const authenticate = (user: UserProfile) => {
+    kbStore.prepareUser(user.id);
+    setAuthState('ready');
+  };
+
+  useEffect(() => {
+    let active = true;
+    apiClient.ensureAuth().then(({ user }) => {
+      if (active) authenticate(user);
+    }).catch((error) => {
+      if (active) setAuthState(error instanceof ApiRequestError && error.status === 401 ? 'login' : 'unavailable');
+    });
+    return () => { active = false; };
+  }, [retry]);
+
+  if (authState === 'checking') return <main className="p-8 text-sm text-gray-500">正在检查登录状态…</main>;
+  if (authState === 'unavailable') return <main className="p-8 text-sm">无法连接服务，请检查后端是否运行。 <button className="text-blue-600" onClick={() => { setAuthState('checking'); setRetry((n) => n + 1); }}>重试</button></main>;
+  if (authState === 'login') return <AuthScreen onAuthenticated={authenticate} />;
+  return <WorkspaceApp onLogout={async () => {
+    try {
+      await apiClient.logout();
+      kbStore.suspendUser();
+      setAuthState('login');
+    } catch (error) {
+      alert(`退出失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    }
+  }} />;
+}
+
+function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [currentUser, setCurrentUser] = useState<CollabUser>(() => {
     const user = apiClient.getCurrentUser();
     return {
@@ -56,6 +100,9 @@ export default function App() {
   const [activeWorkspace, setActiveWorkspace] = useState(() => kbStore.getActiveWorkspace());
   const [allWorkspaces, setAllWorkspaces] = useState(() => kbStore.getWorkspaces());
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
+  const [isCreatingDoc, setIsCreatingDoc] = useState(false);
+  const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
+  const creatingDocRef = useRef(false);
   const [favorites, setFavorites] = useState<ExtendedDocNode[]>(() => kbStore.getFavorites());
   const [trashCount, setTrashCount] = useState<number>(() => kbStore.getTrash().length);
 
@@ -149,8 +196,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleSelectWorkspace = (wsId: string) => {
-    kbStore.setActiveWorkspace(wsId);
+  const handleSelectWorkspace = async (wsId: string) => {
+    await kbStore.setActiveWorkspace(wsId);
     setActiveWorkspace(kbStore.getActiveWorkspace());
     const newTree = kbStore.getTree();
     setTreeData(newTree);
@@ -161,26 +208,48 @@ export default function App() {
     refreshTree();
   };
 
-  const handleCreateWorkspace = (e: React.FormEvent) => {
+  const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newWsName.trim() || !newWsSlug.trim()) return;
-    const ws = kbStore.createWorkspace(newWsName, newWsSlug);
-    setAllWorkspaces([...kbStore.getWorkspaces()]);
-    setActiveWorkspace(ws);
-    setNewWsName('');
-    setNewWsSlug('');
-    setNewWsPromptOpen(false);
-    refreshTree();
+    if (!newWsName.trim() || !newWsSlug.trim() || isCreatingWorkspace) return;
+    setIsCreatingWorkspace(true);
+    try {
+      const ws = await kbStore.createWorkspace(newWsName.trim(), newWsSlug.trim());
+      setAllWorkspaces([...kbStore.getWorkspaces()]);
+      setActiveWorkspace(ws);
+      setSelectedDocId(kbStore.getTree()[0]?.id || '');
+      setNewWsName('');
+      setNewWsSlug('');
+      setNewWsPromptOpen(false);
+      refreshTree();
+    } catch (error) {
+      alert(`创建工作空间失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    } finally { setIsCreatingWorkspace(false); }
   };
 
-  const handleAddDoc = (parentId: string | null = null, isRestricted: boolean = false) => {
-    const doc = kbStore.createDoc(
-      parentId,
-      parentId ? '新建子页面' : isRestricted ? '新建私有草稿' : '新建知识库',
-      isRestricted
-    );
-    refreshTree();
-    setSelectedDocId(doc.id);
+  const handleAddDoc = async (parentId: string | null = null, isRestricted: boolean = false) => {
+    if (creatingDocRef.current) return;
+    creatingDocRef.current = true;
+    setIsCreatingDoc(true);
+    try {
+      const doc = await kbStore.createDoc(
+        parentId,
+        parentId ? '新建子页面' : isRestricted ? '新建私有草稿' : '新建知识库',
+        isRestricted,
+      );
+      if (kbStore.getActiveWorkspace()?.id === doc.workspaceId) {
+        refreshTree();
+        if (kbStore.findDoc(doc.id)) {
+          setSelectedDocId(doc.id);
+        } else {
+          alert('页面已创建，但目录尚未更新，请刷新页面查看。');
+        }
+      }
+    } catch (error) {
+      alert(`创建页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    } finally {
+      creatingDocRef.current = false;
+      setIsCreatingDoc(false);
+    }
   };
 
   const handleToggleRestricted = (docId: string) => {
@@ -188,31 +257,46 @@ export default function App() {
     refreshTree();
   };
 
-  const handleRenameDoc = (docId: string, newTitle: string) => {
-    kbStore.updateTitle(docId, newTitle);
-    refreshTree();
-  };
-
-  const handleMoveDoc = (docId: string, targetParentId: string | null) => {
-    kbStore.moveDoc(docId, targetParentId);
-    refreshTree();
-  };
-
-  const handleDeleteDoc = (docId: string) => {
-    kbStore.deleteDoc(docId);
-    refreshTree();
-    const remaining = kbStore.getTree();
-    if (remaining.length > 0) {
-      setSelectedDocId(remaining[0].id);
+  const handleRenameDoc = async (docId: string, newTitle: string): Promise<boolean> => {
+    try {
+      await kbStore.updateTitle(docId, newTitle);
+      refreshTree();
+      return true;
+    } catch (error) {
+      alert(`保存标题失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      return false;
     }
   };
 
-  const handleToggleFavorite = (docId: string) => {
-    kbStore.toggleFavorite(docId);
-    refreshTree();
+  const handleMoveDoc = async (docId: string, targetParentId: string | null) => {
+    try {
+      await kbStore.moveDoc(docId, targetParentId);
+      refreshTree();
+    } catch (error) {
+      alert(`移动页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    }
   };
 
-  const handleToggleLock = (docId: string) => {
+  const handleDeleteDoc = async (docId: string) => {
+    try {
+      await kbStore.deleteDoc(docId);
+      refreshTree();
+      if (!kbStore.findDoc(selectedDocId)) setSelectedDocId(kbStore.getTree()[0]?.id || '');
+    } catch (error) {
+      alert(`删除页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    }
+  };
+
+  const handleToggleFavorite = async (docId: string) => {
+    try {
+      await kbStore.toggleFavorite(docId);
+      refreshTree();
+    } catch (error) {
+      alert(`收藏操作失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    }
+  };
+
+  const handleToggleLock = async (docId: string) => {
     const lockState = kbStore.getLockState(docId);
     const myUserId = currentUser.id || 'user-current';
     const isLockedByMe =
@@ -220,41 +304,24 @@ export default function App() {
       (lockState.lockedBy === myUserId ||
         lockState.lockedBy === 'user-current' ||
         (apiClient.getCurrentUser()?.id && lockState.lockedBy === apiClient.getCurrentUser()?.id));
-    if (isLockedByMe) {
-      kbStore.unlock(docId, myUserId);
-    } else if (!lockState.isLocked) {
-      kbStore.acquireLock(docId, myUserId, currentUser.name);
+    try {
+      if (isLockedByMe) {
+        await kbStore.unlock(docId, myUserId);
+      } else if (!lockState.isLocked) {
+        await kbStore.acquireLock(docId, myUserId, currentUser.name);
+      }
+      refreshTree();
+    } catch (error) {
+      alert(`锁操作失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
-    refreshTree();
   };
 
-  const handleExport = async (format: 'markdown' | 'html' | 'pdf' | 'docx') => {
+  const handleExport = async (format: ExportFormat) => {
     if (!selectedNode) return;
-    const filename = `${selectedNode.title || 'SyncNote文档'}.${format === 'markdown' ? 'md' : format}`;
     try {
-      const blob = await apiClient.exportDoc(selectedNode.id, format);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch {
-      let content = selectedNode.contentMd || `# ${selectedNode.title}\n\n`;
-      if (format === 'html') {
-        content = `<!doctype html><html><head><meta charset="utf-8"><title>${selectedNode.title}</title><style>body{font-family:sans-serif;max-width:800px;margin:40px auto;padding:0 20px;line-height:1.6;color:#1f2937}h1{border-bottom:1px solid #e5e7eb;padding-bottom:10px}</style></head><body><h1>${selectedNode.title}</h1><div>${content.replace(/\n/g, '<br/>')}</div></body></html>`;
-      }
-      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadDocument(selectedNode.id, selectedNode.title, format);
+    } catch (error) {
+      alert(`导出失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
   };
 
@@ -309,7 +376,8 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleAddDoc(null)}
-                    className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
+                    disabled={isCreatingDoc}
+                    className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] disabled:opacity-40 transition-colors duration-150"
                     title="新建根页面"
                   >
                     <Plus size={15} />
@@ -459,6 +527,7 @@ export default function App() {
               tags={kbStore.getTags()}
               onSelectDoc={setSelectedDocId}
               onAddDoc={handleAddDoc}
+              isCreatingDoc={isCreatingDoc}
               onMoveDoc={handleMoveDoc}
               onRenameDoc={handleRenameDoc}
               onDeleteDoc={handleDeleteDoc}
@@ -517,6 +586,7 @@ export default function App() {
             >
               <Settings size={13} />
             </button>
+            <button type="button" onClick={onLogout} className="text-xs text-[#787774] hover:text-[#37352f]" title="退出当前账号">退出</button>
           </div>
         </div>
         </div>
@@ -680,9 +750,10 @@ export default function App() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 bg-[#2383e2] text-white rounded text-xs font-medium hover:bg-[#1a73e8] transition-colors duration-150"
+                disabled={isCreatingWorkspace}
+                className="px-4 py-1.5 bg-[#2383e2] text-white rounded text-xs font-medium hover:bg-[#1a73e8] disabled:opacity-40 transition-colors duration-150"
               >
-                确认创建
+                {isCreatingWorkspace ? '创建中…' : '确认创建'}
               </button>
             </div>
           </form>

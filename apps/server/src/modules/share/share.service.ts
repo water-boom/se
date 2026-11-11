@@ -4,6 +4,7 @@ import {
   UnauthorizedException,
   HttpException,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -11,8 +12,10 @@ import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
+import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import {
   CreateShareDto,
+  DocPermission,
   PublicShareMetadata,
   ShareAuthResponse,
   ShareItemDto,
@@ -28,10 +31,24 @@ export class ShareService {
     private readonly redis: RedisService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly permissionGuard: DocumentPermissionGuard,
   ) {
     this.jwtSecret =
       this.configService.get<string>('JWT_ACCESS_SECRET') ||
       'syncnote_access_super_secret_key_2026_at_least_32_bytes';
+  }
+
+  private async assertCanManageShares(docId: string, userId: string): Promise<void> {
+    const permission = await this.permissionGuard.resolveEffectivePermission(
+      docId,
+      userId ? { userId } : undefined,
+    );
+    if (permission === DocPermission.NONE) {
+      throw new NotFoundException('文档记录不存在或已被删除');
+    }
+    if (![DocPermission.EDIT, DocPermission.ADMIN, DocPermission.OWNER].includes(permission)) {
+      throw new ForbiddenException('需要文档编辑权限才能管理分享链接');
+    }
   }
 
   /**
@@ -42,12 +59,7 @@ export class ShareService {
     userId: string,
     dto: CreateShareDto,
   ): Promise<ShareItemDto> {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
+    await this.assertCanManageShares(docId, userId);
 
     const shareToken = `tk_${crypto.randomBytes(16).toString('hex')}`;
 
@@ -89,13 +101,8 @@ export class ShareService {
   /**
    * API-51: 查询当前文档已签发的所有外链列表
    */
-  async getSharesByDoc(docId: string): Promise<ShareItemDto[]> {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
+  async getSharesByDoc(docId: string, userId: string): Promise<ShareItemDto[]> {
+    await this.assertCanManageShares(docId, userId);
 
     const shares = await this.prisma.documentShare.findMany({
       where: { docId },
@@ -117,13 +124,15 @@ export class ShareService {
   /**
    * API-52: 手动注销吊销外链
    */
-  async revokeShare(shareId: string): Promise<{ success: boolean }> {
+  async revokeShare(shareId: string, userId: string): Promise<{ success: boolean }> {
     const share = await this.prisma.documentShare.findUnique({
       where: { id: shareId },
     });
     if (!share) {
       throw new NotFoundException('外链分享记录不存在');
     }
+
+    await this.assertCanManageShares(share.docId, userId);
 
     await this.prisma.documentShare.delete({
       where: { id: shareId },

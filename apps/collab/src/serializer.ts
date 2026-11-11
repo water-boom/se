@@ -1,5 +1,45 @@
 import * as Y from 'yjs';
 
+/** Reconstruct legacy documents that predate persisted Yjs state. */
+export function proseMirrorAstToYDoc(ast: any): Y.Doc {
+  if (!ast || ast.type !== 'doc' || !Array.isArray(ast.content)) {
+    throw new Error('Invalid stored document AST');
+  }
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.getXmlFragment('default');
+
+  const appendChildren = (parent: Y.XmlFragment | Y.XmlElement, children: any[]) => {
+    let text: Y.XmlText | null = null;
+    for (const child of children) {
+      if (!child || typeof child.type !== 'string') throw new Error('Invalid AST node');
+      if (child.type === 'text') {
+        if (typeof child.text !== 'string') throw new Error('Invalid AST text');
+        if (!text) {
+          text = new Y.XmlText();
+          parent.insert(parent.length, [text]);
+        }
+        const marks: Record<string, any> = {};
+        for (const mark of child.marks || []) {
+          if (!mark || typeof mark.type !== 'string') throw new Error('Invalid AST mark');
+          marks[mark.type] = mark.attrs || {};
+        }
+        text.insert(text.length, child.text, marks);
+        continue;
+      }
+      text = null;
+      const element = new Y.XmlElement(child.type);
+      for (const [key, value] of Object.entries(child.attrs || {})) {
+        element.setAttribute(key, value as any);
+      }
+      parent.insert(parent.length, [element]);
+      if (child.content !== undefined && !Array.isArray(child.content)) throw new Error('Invalid AST content');
+      appendChildren(element, child.content || []);
+    }
+  };
+  appendChildren(fragment, ast.content);
+  return ydoc;
+}
+
 export function xmlFragmentToNodes(fragment: Y.XmlFragment | Y.XmlElement): any[] {
   const nodes: any[] = [];
   const length = fragment.length;
@@ -28,7 +68,7 @@ export function xmlFragmentToNodes(fragment: Y.XmlFragment | Y.XmlElement): any[
           if (delta.attributes && Object.keys(delta.attributes).length > 0) {
             textNode.marks = Object.entries(delta.attributes).map(([markType, markAttrs]) => ({
               type: markType,
-              ...(typeof markAttrs === 'object' && markAttrs !== null ? { attrs: markAttrs } : {}),
+              ...(typeof markAttrs === 'object' && markAttrs !== null && Object.keys(markAttrs).length > 0 ? { attrs: markAttrs } : {}),
             }));
           }
           nodes.push(textNode);
@@ -89,7 +129,9 @@ export function astToMarkdown(node: any): string {
 }
 
 export function yDocToProseMirrorAstAndMd(ydoc: Y.Doc): { ast: any; md: string } {
-  const defaultShare = ydoc.share.get('default');
+  // Updates received over the wire initially create an untyped shared value.
+  // Resolve its concrete type before inspecting it.
+  const defaultShare = ydoc.share.has('default') ? ydoc.getXmlFragment('default') : undefined;
   if (defaultShare instanceof Y.XmlFragment && defaultShare.length > 0) {
     const content = xmlFragmentToNodes(defaultShare);
     const ast = {

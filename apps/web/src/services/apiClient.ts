@@ -12,6 +12,7 @@ import {
   DocumentVersionDetail,
   CommentDto,
   ShareItemDto,
+  CreateShareDto,
   LockDocumentResponse,
   LockHeartbeatResponse,
   UpdateProfileDto,
@@ -22,11 +23,15 @@ import {
   AttachmentDto,
 } from '@syncnote/shared';
 
-const API_BASE_URL =
+export const API_BASE_URL =
   (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL) ||
   'http://localhost:3000/api/v1';
 
-class ApiClient {
+export class ApiRequestError extends Error {
+  constructor(message: string, public readonly status: number) { super(message); }
+}
+
+export class ApiClient {
   private token: string | null = null;
   private currentUser: UserProfile | null = null;
 
@@ -41,6 +46,7 @@ class ApiClient {
   }
 
   setToken(token: string | null) {
+    if (token !== this.token) this.currentUser = null;
     this.token = token;
     if (typeof window !== 'undefined' && window.localStorage) {
       if (token) {
@@ -82,7 +88,7 @@ class ApiClient {
       } catch {
         // use default message
       }
-      throw new Error(errMessage);
+      throw new ApiRequestError(errMessage, response.status);
     }
 
     const contentType = response.headers.get('content-type');
@@ -100,42 +106,15 @@ class ApiClient {
 
   // --- Auth ---
   async ensureAuth(): Promise<{ user: UserProfile; token: string }> {
-    if (this.token) {
-      try {
-        const user = await this.request<UserProfile>('/auth/me');
-        this.currentUser = user;
-        return { user, token: this.token };
-      } catch {
-        this.setToken(null);
-      }
-    }
-
-    // Try default login
-    const defaultCredentials = {
-      email: 'alex@syncnote.test',
-      password: 'password123',
-    };
-
+    if (!this.token) throw new ApiRequestError('请先登录', 401);
+    if (this.currentUser) return { user: this.currentUser, token: this.token };
     try {
-      const res = await this.request<AuthResponseData>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify(defaultCredentials),
-      });
-      this.setToken(res.tokens.accessToken);
-      this.currentUser = res.user;
-      return { user: res.user, token: res.tokens.accessToken };
-    } catch {
-      // If login failed, try registering
-      const regRes = await this.request<AuthResponseData>('/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...defaultCredentials,
-          username: 'Alex',
-        }),
-      });
-      this.setToken(regRes.tokens.accessToken);
-      this.currentUser = regRes.user;
-      return { user: regRes.user, token: regRes.tokens.accessToken };
+      const user = await this.request<UserProfile>('/auth/me');
+      this.currentUser = user;
+      return { user, token: this.token };
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) this.setToken(null);
+      throw error;
     }
   }
 
@@ -153,6 +132,34 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify(dto),
     });
+  }
+
+  async login(email: string, password: string): Promise<UserProfile> {
+    const res = await this.request<AuthResponseData>('/auth/login', {
+      method: 'POST', body: JSON.stringify({ email, password }),
+    });
+    this.setToken(res.tokens.accessToken);
+    this.currentUser = res.user;
+    return res.user;
+  }
+
+  async register(email: string, username: string, password: string): Promise<UserProfile> {
+    const res = await this.request<AuthResponseData>('/auth/register', {
+      method: 'POST', body: JSON.stringify({ email, username, password }),
+    });
+    this.setToken(res.tokens.accessToken);
+    this.currentUser = res.user;
+    return res.user;
+  }
+
+  clearSession(): void {
+    this.setToken(null);
+    this.currentUser = null;
+  }
+
+  async logout(): Promise<void> {
+    await this.request<{ success: boolean }>('/auth/logout', { method: 'POST' });
+    this.clearSession();
   }
 
   // --- Workspaces ---
@@ -366,6 +373,10 @@ class ApiClient {
     return this.request<DocumentVersionSummary[]>(`/documents/${docId}/versions`);
   }
 
+  async getVersionDetail(docId: string, versionId: string): Promise<DocumentVersionDetail> {
+    return this.request<DocumentVersionDetail>(`/documents/${docId}/versions/${versionId}`);
+  }
+
   async createVersion(docId: string, changeNote?: string): Promise<DocumentVersionSummary> {
     return this.request<DocumentVersionSummary>(`/documents/${docId}/versions`, {
       method: 'POST',
@@ -377,8 +388,8 @@ class ApiClient {
     return this.request<any>(`/documents/${docId}/versions/diff?base=${baseV}&target=${targetV}`);
   }
 
-  async restoreVersion(docId: string, versionId: string): Promise<DocumentVersionDetail> {
-    return this.request<DocumentVersionDetail>(`/documents/${docId}/versions/${versionId}/restore`, {
+  async restoreVersion(docId: string, versionId: string): Promise<{ newVersion: number }> {
+    return this.request<{ newVersion: number }>(`/documents/${docId}/versions/${versionId}/restore`, {
       method: 'POST',
     });
   }
@@ -391,13 +402,13 @@ class ApiClient {
   async createComment(
     docId: string,
     content: string,
-    quoteText?: string,
+    parentId?: string,
   ): Promise<CommentDto> {
     return this.request<CommentDto>(`/documents/${docId}/comments`, {
       method: 'POST',
       body: JSON.stringify({
         content,
-        quoteText,
+        parentId,
       }),
     });
   }
@@ -422,12 +433,7 @@ class ApiClient {
 
   async createShare(
     docId: string,
-    data: {
-      permission: string;
-      password?: string;
-      expiresAt?: string | null;
-      allowExport?: boolean;
-    },
+    data: CreateShareDto,
   ): Promise<ShareItemDto> {
     return this.request<ShareItemDto>(`/documents/${docId}/shares`, {
       method: 'POST',
@@ -453,7 +459,11 @@ class ApiClient {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
     const res = await fetch(url, { headers });
-    if (!res.ok) throw new Error(`Export failed: ${res.status}`);
+    if (!res.ok) {
+      if (res.status === 401) throw new Error('登录已失效，请重新登录');
+      if (res.status === 403) throw new Error('没有导出该文档的权限');
+      throw new Error(`服务器返回错误（${res.status}）`);
+    }
     return await res.blob();
   }
 

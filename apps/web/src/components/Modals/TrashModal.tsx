@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Trash2, RotateCcw, AlertTriangle, FileText } from 'lucide-react';
 import { kbStore, TrashItem } from '../../services/knowledgeBaseStore';
-import { apiClient } from '../../services/apiClient';
 
 export interface TrashModalProps {
   isOpen: boolean;
@@ -15,22 +14,17 @@ export const TrashModal: React.FC<TrashModalProps> = ({
   onRestored,
 }) => {
   const [trashItems, setTrashItems] = useState<TrashItem[]>(() => kbStore.getTrash());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       const activeWs = kbStore.getActiveWorkspace();
       if (activeWs?.id) {
-        apiClient.getTrashList(activeWs.id).then((list) => {
-          setTrashItems(list.map((t) => ({
-            id: t.id,
-            workspaceId: t.workspaceId,
-            title: t.title,
-            parentId: t.parentId,
-            treePath: t.treePath,
-            deletedAt: t.updatedAt,
-          })));
-        }).catch(() => {
-          setTrashItems(kbStore.getTrash());
+        kbStore.loadTrash(activeWs.id).then((list) => {
+          setTrashItems([...list]);
+        }).catch((err) => {
+          setError(`获取回收站失败：${err instanceof Error ? err.message : '请稍后重试'}`);
         });
       } else {
         setTrashItems(kbStore.getTrash());
@@ -42,23 +36,28 @@ export const TrashModal: React.FC<TrashModalProps> = ({
 
   const refresh = () => setTrashItems(kbStore.getTrash());
 
+  const runMutation = async (action: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try { await action(); refresh(); onRestored?.(); }
+    catch (err) { setError(`操作失败：${err instanceof Error ? err.message : '请稍后重试'}`); }
+    finally { setBusy(false); }
+  };
+
   const handleRestore = (id: string) => {
-    kbStore.restoreTrash(id);
-    refresh();
-    onRestored?.();
+    void runMutation(() => kbStore.restoreTrash(id));
   };
 
   const handlePurgeSingle = (id: string) => {
     if (confirm('确定要彻底粉碎此文档吗？物理删除后将无法恢复。')) {
-      kbStore.purgeTrash(id);
-      refresh();
+      void runMutation(() => kbStore.purgeTrash(id));
     }
   };
 
   const handlePurgeAll = () => {
     if (confirm('警告：确定要一键清空回收站吗？所有文档快照将被物理彻底粉碎。')) {
-      kbStore.purgeTrash();
-      refresh();
+      void runMutation(() => kbStore.purgeTrash());
     }
   };
 
@@ -93,6 +92,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
 
         {/* Content */}
         <div className="p-6 space-y-4 overflow-y-auto max-h-[calc(85vh-150px)]">
+          {error && <p role="alert" className="text-xs text-red-600 bg-red-50 p-2 rounded border border-[#e9e7e4]">{error}</p>}
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#787774] font-medium">
               已软删除文档 ({trashItems.length})
@@ -101,7 +101,8 @@ export const TrashModal: React.FC<TrashModalProps> = ({
               <button
                 type="button"
                 onClick={handlePurgeAll}
-                className="text-xs text-[#eb5757] hover:underline font-medium flex items-center gap-1"
+                disabled={busy}
+                className="text-xs text-[#eb5757] hover:underline disabled:opacity-40 font-medium flex items-center gap-1"
               >
                 <Trash2 size={12} />
                 <span>一键清空回收站</span>
@@ -135,7 +136,8 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRestore(item.id)}
-                      className="px-2.5 py-1 bg-white border border-[#e9e7e4] text-[#37352f] hover:bg-[#efedea] rounded font-medium flex items-center gap-1 transition-colors duration-150"
+                      disabled={busy}
+                      className="px-2.5 py-1 bg-white border border-[#e9e7e4] text-[#37352f] hover:bg-[#efedea] disabled:opacity-40 rounded font-medium flex items-center gap-1 transition-colors duration-150"
                       title="恢复此文档 (触发孤儿自愈)"
                     >
                       <RotateCcw size={12} />
@@ -145,7 +147,8 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                     <button
                       type="button"
                       onClick={() => handlePurgeSingle(item.id)}
-                      className="p-1 hover:bg-rose-50 text-[#787774] hover:text-[#eb5757] rounded transition-colors duration-150"
+                      disabled={busy}
+                      className="p-1 hover:bg-rose-50 text-[#787774] hover:text-[#eb5757] disabled:opacity-40 rounded transition-colors duration-150"
                       title="彻底粉碎"
                     >
                       <Trash2 size={13} />

@@ -18,6 +18,8 @@ import {
   UpdatePasswordDto,
 } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RedisService } from '../../redis/redis.service';
+import { randomUUID } from 'crypto';
 import { RegisterRequestDto } from './dto/register.dto';
 import { LoginRequestDto } from './dto/login.dto';
 import { RefreshTokenRequestDto } from './dto/refresh-token.dto';
@@ -34,6 +36,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly redis: RedisService,
   ) {
     this.accessSecret =
       this.configService.get<string>('JWT_ACCESS_SECRET') ||
@@ -108,9 +111,10 @@ export class AuthService {
       throw new UnauthorizedException('无效或已过期的刷新令牌');
     }
 
-    if (payload.tokenType !== 'refresh') {
+    if (payload.tokenType !== 'refresh' || !payload.sid || !payload.exp) {
       throw new UnauthorizedException('凭据类型错误');
     }
+    if (await this.redis.get(`auth:revoked:${payload.sid}`)) throw new UnauthorizedException('会话已退出');
 
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
@@ -119,10 +123,13 @@ export class AuthService {
       throw new UnauthorizedException('用户不存在或已失效');
     }
 
-    return this.generateTokens(user);
+    return this.generateTokens(user, payload.sid, payload.exp);
   }
 
-  logout(): { success: boolean } {
+  async logout(session: { sessionKey?: string; sessionExp?: number }): Promise<{ success: boolean }> {
+    if (!session.sessionKey || !session.sessionExp) throw new UnauthorizedException('无效的会话');
+    const ttl = Math.max(1, session.sessionExp - Math.floor(Date.now() / 1000));
+    await this.redis.set(`auth:revoked:${session.sessionKey}`, '1', 'EX', ttl);
     return { success: true };
   }
 
@@ -217,27 +224,27 @@ export class AuthService {
     return { success: true, message: '密码修改成功' };
   }
 
-
-  async generateTokens(user: Pick<User, 'id' | 'email' | 'username'>): Promise<AuthTokens> {
+  async generateTokens(user: Pick<User, 'id' | 'email' | 'username'>, sessionId: string = randomUUID(), sessionExp?: number): Promise<AuthTokens> {
     const basePayload = {
       sub: user.id,
       email: user.email,
       username: user.username,
     };
 
+    const refreshToken = await this.jwtService.signAsync(
+      { ...basePayload, tokenType: 'refresh', sid: sessionId },
+      {
+        secret: this.refreshSecret,
+        expiresIn: sessionExp ? Math.max(1, sessionExp - Math.floor(Date.now() / 1000)) : this.refreshExpiresIn,
+      },
+    );
+    const decoded = this.jwtService.decode(refreshToken) as { exp?: number } | null;
+    if (!decoded?.exp) throw new Error('刷新令牌缺少过期时间');
     const accessToken = await this.jwtService.signAsync(
-      { ...basePayload, tokenType: 'access' },
+      { ...basePayload, tokenType: 'access', sid: sessionId, sessionExp: decoded.exp },
       {
         secret: this.accessSecret,
         expiresIn: this.accessExpiresIn,
-      },
-    );
-
-    const refreshToken = await this.jwtService.signAsync(
-      { ...basePayload, tokenType: 'refresh' },
-      {
-        secret: this.refreshSecret,
-        expiresIn: this.refreshExpiresIn,
       },
     );
 

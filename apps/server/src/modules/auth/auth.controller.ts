@@ -41,8 +41,9 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  logout(): { success: boolean } {
-    return this.authService.logout();
+  @UseGuards(JwtAuthGuard)
+  logout(@CurrentUser() user: any): Promise<{ success: boolean }> {
+    return this.authService.logout(user);
   }
 
   @Get('me')

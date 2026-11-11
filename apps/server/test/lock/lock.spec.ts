@@ -3,6 +3,7 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import { LockService } from '../../src/modules/lock/lock.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { RedisService } from '../../src/redis/redis.service';
+import { DocumentPermissionGuard } from '../../src/guards/document-permission.guard';
 import { UserRole } from '@syncnote/shared';
 
 describe('Task-17: Redis Distributed Lease Lock (lock.spec.ts)', () => {
@@ -68,6 +69,7 @@ describe('Task-17: Redis Distributed Lease Lock (lock.spec.ts)', () => {
       isLocked: false,
       lockedBy: null,
       isDeleted: false,
+      treePath: '/doc-1/',
     });
 
     const userDb = new Map<string, any>();
@@ -79,12 +81,16 @@ describe('Task-17: Redis Distributed Lease Lock (lock.spec.ts)', () => {
     memberDb.set('ws-1_user-alice', { workspaceId: 'ws-1', userId: 'user-alice', role: UserRole.EDITOR });
     memberDb.set('ws-1_user-bob', { workspaceId: 'ws-1', userId: 'user-bob', role: UserRole.EDITOR });
     memberDb.set('ws-1_user-admin', { workspaceId: 'ws-1', userId: 'user-admin', role: UserRole.ADMIN });
+    memberDb.set('ws-1_user-viewer', { workspaceId: 'ws-1', userId: 'user-viewer', role: UserRole.VIEWER });
 
     mockPrisma = {
       document: {
         findUnique: jest.fn(async ({ where }: any) => {
           return docDb.get(where.id) || null;
         }),
+        findMany: jest.fn(async ({ where }: any) => [...docDb.values()].filter(
+          (doc) => where.id.in.includes(doc.id) && doc.isRestricted,
+        )),
         update: jest.fn(async ({ where, data }: any) => {
           const current = docDb.get(where.id);
           if (!current) throw new NotFoundException();
@@ -104,11 +110,13 @@ describe('Task-17: Redis Distributed Lease Lock (lock.spec.ts)', () => {
           return memberDb.get(key) || null;
         }),
       },
+      documentAcl: { findUnique: jest.fn(async () => null) },
     };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         LockService,
+        DocumentPermissionGuard,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: RedisService, useValue: mockRedis },
       ],
@@ -190,7 +198,7 @@ describe('Task-17: Redis Distributed Lease Lock (lock.spec.ts)', () => {
       const docId = 'doc-1';
       await lockService.acquireLock(docId, 'user-alice');
 
-      await expect(lockService.unlock(docId, 'user-intruder')).rejects.toThrow(
+      await expect(lockService.unlock(docId, 'user-bob')).rejects.toThrow(
         ForbiddenException,
       );
     });
@@ -214,6 +222,14 @@ describe('Task-17: Redis Distributed Lease Lock (lock.spec.ts)', () => {
         ForbiddenException,
       );
     });
+  });
+
+  it('rejects lock requests from non-members and read-only members', async () => {
+    await expect(lockService.acquireLock('doc-1', 'outsider')).rejects.toThrow(NotFoundException);
+    await expect(lockService.acquireLock('doc-1', 'user-viewer')).rejects.toThrow(ForbiddenException);
+    await expect(lockService.heartbeat('doc-1', 'outsider')).rejects.toThrow(NotFoundException);
+    await expect(lockService.forceUnlock('doc-1', 'outsider')).rejects.toThrow(NotFoundException);
+    expect(redisStore.size).toBe(0);
   });
 
   describe('Timeout Self-Healing', () => {
