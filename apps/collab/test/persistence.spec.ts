@@ -177,4 +177,90 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
       manager.cleanup();
     });
   });
+
+  describe('Persisted document restoration', () => {
+    it('restores the Yjs identity and merges an offline update without duplicating text', async () => {
+      let stored: any;
+      setPrismaClient({
+        document: { findUnique: async () => ({ ...stored, isDeleted: false }) },
+        $transaction: async (cb: any) => cb({
+          document: { update: async ({ data }: any) => { stored = data; } },
+        }),
+      });
+      const manager = new PersistenceManager();
+      manager.setRedisClient(null);
+      const original = new Y.Doc();
+      const paragraph = new Y.XmlElement('paragraph');
+      const text = new Y.XmlText();
+      original.getXmlFragment('default').insert(0, [paragraph]);
+      paragraph.insert(0, [text]);
+      text.insert(0, '原始内容');
+
+      const offline = new Y.Doc();
+      Y.applyUpdate(offline, Y.encodeStateAsUpdate(original));
+      await manager.saveDocument('doc-1', original);
+      const restored = await manager.loadDocument('doc-1');
+      expect(yDocToProseMirrorAstAndMd(restored).md).toBe('原始内容');
+
+      const offlineText = (offline.getXmlFragment('default').get(0) as Y.XmlElement).get(0) as Y.XmlText;
+      offlineText.insert(offlineText.length, '（离线修改）');
+      Y.applyUpdate(restored, Y.encodeStateAsUpdate(offline));
+      expect(yDocToProseMirrorAstAndMd(restored).md).toBe('原始内容（离线修改）');
+      manager.cleanup();
+    });
+
+    it('reconstructs legacy AST with formatting and attributes', async () => {
+      const ast = { type: 'doc', content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '标题' }] },
+        { type: 'paragraph', content: [
+          { type: 'text', text: '普通' },
+          { type: 'text', text: '加粗', marks: [{ type: 'bold' }] },
+        ] },
+      ] };
+      setPrismaClient({ document: { findUnique: async () => ({ contentAst: ast, contentMd: '旧内容', isDeleted: false }) } });
+      const manager = new PersistenceManager();
+      const restored = await manager.loadDocument('legacy-doc');
+      expect(yDocToProseMirrorAstAndMd(restored).ast).toEqual(ast);
+      manager.cleanup();
+    });
+
+    it('fails closed when stored data cannot be restored', async () => {
+      setPrismaClient({ document: { findUnique: async () => ({ contentAst: { type: 'doc', content: [] }, contentMd: '不能丢失', isDeleted: false }) } });
+      const manager = new PersistenceManager();
+      await expect(manager.loadDocument('broken-doc')).rejects.toThrow('no recoverable AST');
+      manager.cleanup();
+    });
+
+    it('reports database write failures to its caller', async () => {
+      setPrismaClient({ $transaction: async () => { throw new Error('database unavailable'); } });
+      const manager = new PersistenceManager();
+      await expect(manager.saveDocument('doc-1', new Y.Doc())).rejects.toThrow('database unavailable');
+      manager.cleanup();
+    });
+
+    it('writes snapshots in order when an earlier database write is slow', async () => {
+      const written: string[] = [];
+      let finishFirst!: () => void;
+      const firstWrite = new Promise<void>((resolve) => { finishFirst = resolve; });
+      setPrismaClient({ $transaction: async (cb: any) => cb({ document: {
+        update: async ({ data }: any) => {
+          if (data.contentMd === 'first') await firstWrite;
+          written.push(data.contentMd);
+        },
+      } }) });
+      const manager = new PersistenceManager();
+      manager.setRedisClient(null);
+      const ydoc = new Y.Doc();
+      const text = ydoc.getText('content');
+      text.insert(0, 'first');
+      const first = manager.saveDocument('doc-1', ydoc);
+      text.delete(0, text.length);
+      text.insert(0, 'second');
+      const second = manager.saveDocument('doc-1', ydoc);
+      finishFirst();
+      await Promise.all([first, second]);
+      expect(written).toEqual(['first', 'second']);
+      manager.cleanup();
+    });
+  });
 });

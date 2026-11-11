@@ -119,9 +119,11 @@ describe('SyncNote Full-Pipeline End-to-End Smoke & Acceptance (Task-24)', () =>
           if (where.workspaceId && d.workspaceId !== where.workspaceId) return false;
           if (where.parentId !== undefined && d.parentId !== where.parentId) return false;
           if (where.isDeleted !== undefined && d.isDeleted !== where.isDeleted) return false;
+          if (where.isRestricted !== undefined && d.isRestricted !== where.isRestricted) return false;
           if (where.id) {
             if (typeof where.id === 'string' && d.id !== where.id) return false;
             if (where.id.not && d.id === where.id.not) return false;
+            if (where.id.in && !where.id.in.includes(d.id)) return false;
           }
           if (where.treePath) {
             if (where.treePath.startsWith && !d.treePath.startsWith(where.treePath.startsWith)) return false;
@@ -174,6 +176,7 @@ describe('SyncNote Full-Pipeline End-to-End Smoke & Acceptance (Task-24)', () =>
     },
     documentAcl: {
       findMany: jest.fn(async ({ where }: any) => []),
+      findUnique: jest.fn(async () => null),
     },
     documentVersion: {
       create: jest.fn(async ({ data }: any) => {

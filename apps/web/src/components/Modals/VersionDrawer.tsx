@@ -21,38 +21,68 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   const [changeNote, setChangeNote] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [versionList, setVersionList] = useState<DocumentVersionDetail[]>(() => kbStore.getVersions(docId));
+  const [detail, setDetail] = useState<DocumentVersionDetail | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (isOpen && docId) {
+      let active = true;
+      setSelectedVerId(null);
+      setDetail(null);
+      setError('');
       kbStore.loadVersions(docId).then((v) => {
-        setVersionList([...v]);
-        if (v.length > 0 && !selectedVerId) {
-          setSelectedVerId(v[0].id);
-        }
+        if (active) { setVersionList([...v]); setSelectedVerId(v[0]?.id || null); }
+      }).catch((err) => {
+        if (active) setError(`获取版本失败：${err instanceof Error ? err.message : '请稍后重试'}`);
       });
+      return () => { active = false; };
     }
   }, [isOpen, docId]);
 
-  const versions: DocumentVersionDetail[] = versionList.length > 0 ? versionList : kbStore.getVersions(docId);
+  useEffect(() => {
+    if (!isOpen || !selectedVerId) return;
+    let active = true;
+    setDetail(null);
+    kbStore.loadVersionDetail(docId, selectedVerId).then((result) => {
+      if (active) setDetail(result);
+    }).catch((err) => {
+      if (active) setError(`读取版本内容失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+    });
+    return () => { active = false; };
+  }, [isOpen, docId, selectedVerId]);
+
+  const versions = versionList;
   const selectedVersion = versions.find((v) => v.id === selectedVerId) || versions[0];
 
   if (!isOpen) return null;
 
-  const handleCreateSnapshot = (e: React.FormEvent) => {
+  const handleCreateSnapshot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!changeNote.trim()) return;
-    const v = kbStore.createVersion(docId, changeNote.trim());
-    setChangeNote('');
-    setIsCreating(false);
-    setSelectedVerId(v.id);
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const v = await kbStore.createVersion(docId, changeNote.trim());
+      setVersionList([...kbStore.getVersions(docId)]);
+      setChangeNote('');
+      setIsCreating(false);
+      setSelectedVerId(v.id);
+    } catch (err) { setError(`创建快照失败：${err instanceof Error ? err.message : '请稍后重试'}`); }
+    finally { setBusy(false); }
   };
 
-  const handleRestore = (ver: DocumentVersionDetail) => {
-    if (confirm(`确定要将文档前向恢复至 V${ver.versionNum} 吗？系统将单调递增生成最新快照版本。`)) {
-      kbStore.restoreVersion(docId, ver.id);
+  const handleRestore = async (ver: DocumentVersionDetail) => {
+    if (busy || !confirm(`恢复 V${ver.versionNum} 将生成新版本。当前在线编辑器可能覆盖恢复内容，请先停止协同编辑并备份内容。是否继续？`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await kbStore.restoreVersion(docId, ver.id);
       onVersionRestored?.();
       onClose();
-    }
+    } catch (err) { setError(`恢复版本失败：${err instanceof Error ? err.message : '请稍后重试'}`); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -78,6 +108,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
 
         {/* Drawer Body: Two Column layout (Versions list & Preview) */}
         <div className="flex-1 flex overflow-hidden">
+          {error && <p role="alert" className="absolute bottom-4 left-4 text-xs text-red-700">{error}</p>}
           {/* Left: Versions Timeline */}
           <div className="w-64 border-r border-gray-200 flex flex-col bg-gray-50/50">
             {/* Create Snapshot Button */}
@@ -95,6 +126,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                   <div className="flex items-center gap-1">
                     <button
                       type="submit"
+                      disabled={busy}
                       className="flex-1 py-1 bg-purple-600 text-white rounded text-[11px] font-medium hover:bg-purple-700"
                     >
                       确认创建
@@ -181,6 +213,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => handleRestore(selectedVersion)}
+                    disabled={busy}
                     className="flex items-center gap-1 px-3 py-1.5 bg-purple-600 text-white rounded-md text-xs font-medium hover:bg-purple-700 transition-colors shadow-xs"
                     title="恢复此版本内容并单调递增生成新版本"
                   >
@@ -190,7 +223,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-6 font-mono text-xs text-gray-700 whitespace-pre-wrap bg-gray-50/20">
-                  {selectedVersion.contentMd || '该快照为空'}
+                  {detail?.id === selectedVersion.id ? (detail.contentMd || '该快照为空') : '正在加载版本内容…'}
                 </div>
               </>
             ) : (

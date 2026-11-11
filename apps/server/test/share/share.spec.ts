@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import {
   HttpException,
   HttpStatus,
+  ForbiddenException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -12,7 +13,7 @@ import { ShareService } from '../../src/modules/share/share.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { RedisService } from '../../src/redis/redis.service';
 import { DocumentPermissionGuard } from '../../src/guards/document-permission.guard';
-import { DocPermission, SharePermission } from '@syncnote/shared';
+import { DocPermission, SharePermission, UserRole } from '@syncnote/shared';
 
 describe('Task-20: Controlled External Link Sharing & Guest Auth (share.spec.ts)', () => {
   let shareService: ShareService;
@@ -64,6 +65,9 @@ describe('Task-20: Controlled External Link Sharing & Guest Auth (share.spec.ts)
         findUnique: jest.fn(async ({ where }: any) => {
           return docDb.get(where.id) || null;
         }),
+        findMany: jest.fn(async ({ where }: any) =>
+          [...docDb.values()].filter((doc) => where.id.in.includes(doc.id) && doc.isRestricted),
+        ),
       },
       documentShare: {
         create: jest.fn(async ({ data }: any) => {
@@ -110,7 +114,16 @@ describe('Task-20: Controlled External Link Sharing & Guest Auth (share.spec.ts)
         }),
       },
       workspaceMember: {
-        findUnique: jest.fn(async () => null),
+        findUnique: jest.fn(async ({ where }: any) => {
+          const { workspaceId, userId } = where.workspaceId_userId;
+          const roles: Record<string, UserRole> = {
+            'user-owner': UserRole.OWNER,
+            'user-admin': UserRole.ADMIN,
+            'user-editor': UserRole.EDITOR,
+            'user-viewer': UserRole.VIEWER,
+          };
+          return workspaceId === 'ws-100' && roles[userId] ? { role: roles[userId] } : null;
+        }),
       },
       documentAcl: {
         findUnique: jest.fn(async () => null),
@@ -166,15 +179,51 @@ describe('Task-20: Controlled External Link Sharing & Guest Auth (share.spec.ts)
         permission: SharePermission.READ,
       });
 
-      const list = await shareService.getSharesByDoc('doc-100');
+      const list = await shareService.getSharesByDoc('doc-100', 'user-editor');
       expect(list).toHaveLength(1);
       expect(list[0].id).toBe(created.id);
 
-      const revoked = await shareService.revokeShare(created.id);
+      const revoked = await shareService.revokeShare(created.id, 'user-editor');
       expect(revoked.success).toBe(true);
 
-      const listAfter = await shareService.getSharesByDoc('doc-100');
+      const listAfter = await shareService.getSharesByDoc('doc-100', 'user-editor');
       expect(listAfter).toHaveLength(0);
+    });
+  });
+
+  describe('Share management authorization', () => {
+    it.each(['user-owner', 'user-admin', 'user-editor'])(
+      'allows authorized member %s to create, list, and revoke shares',
+      async (userId) => {
+        const created = await shareService.createShare('doc-100', userId, {});
+        expect(await shareService.getSharesByDoc('doc-100', userId)).toHaveLength(1);
+        await expect(shareService.revokeShare(created.id, userId)).resolves.toEqual({ success: true });
+      },
+    );
+
+    it.each([
+      ['user-viewer', ForbiddenException],
+      ['external-user', NotFoundException],
+      ['guest_share-token', NotFoundException],
+    ])('rejects share management by %s without modifying the share', async (userId, error) => {
+      const created = await shareService.createShare('doc-100', 'user-editor', {});
+      await expect(shareService.createShare('doc-100', userId, {})).rejects.toThrow(error);
+      await expect(shareService.getSharesByDoc('doc-100', userId)).rejects.toThrow(error);
+      await expect(shareService.revokeShare(created.id, userId)).rejects.toThrow(error);
+      expect(shareDb.has(created.shareToken)).toBe(true);
+    });
+
+    it('enforces restricted-document ACLs even for workspace editors', async () => {
+      const created = await shareService.createShare('doc-100', 'user-owner', {});
+      docDb.get('doc-100').isRestricted = true;
+
+      await expect(shareService.createShare('doc-100', 'user-editor', {})).rejects.toThrow(NotFoundException);
+      await expect(shareService.getSharesByDoc('doc-100', 'user-editor')).rejects.toThrow(NotFoundException);
+      await expect(shareService.revokeShare(created.id, 'user-editor')).rejects.toThrow(NotFoundException);
+
+      mockPrisma.documentAcl.findUnique.mockResolvedValue({ permission: 'EDIT' });
+      await expect(shareService.getSharesByDoc('doc-100', 'user-editor')).resolves.toHaveLength(1);
+      await expect(shareService.revokeShare(created.id, 'user-editor')).resolves.toEqual({ success: true });
     });
   });
 
@@ -287,12 +336,27 @@ describe('Task-20: Controlled External Link Sharing & Guest Auth (share.spec.ts)
       const strategy = new JwtStrategy(
         { get: () => 'test_jwt_access_secret_32_bytes_len' } as any,
         mockPrisma,
+        mockRedis,
       );
 
       const user: any = await strategy.validate(decoded);
       expect(user.isShareGuest).toBe(true);
       expect(user.sharePayload.docId).toBe('doc-100');
       expect(user.sharePayload.permission).toBe(SharePermission.READ);
+    });
+
+    it('rejects a previously issued share token after revocation or expiration', async () => {
+      const { JwtStrategy } = await import('../../src/modules/auth/jwt.strategy');
+      const share = await shareService.createShare('doc-100', 'user-editor', {});
+      const token = await shareService.verifySharePassword(share.shareToken);
+      const decoded: any = jwtService.decode(token.shareAccessToken);
+      const strategy = new JwtStrategy({ get: () => 'test_jwt_access_secret_32_bytes_len' } as any, mockPrisma, mockRedis);
+      await expect(strategy.validate(decoded)).resolves.toMatchObject({ isShareGuest: true });
+      shareDb.get(share.shareToken).expiresAt = new Date(Date.now() - 1000);
+      await expect(strategy.validate(decoded)).rejects.toThrow(UnauthorizedException);
+      shareDb.get(share.shareToken).expiresAt = null;
+      await shareService.revokeShare(share.id, 'user-editor');
+      await expect(strategy.validate(decoded)).rejects.toThrow(UnauthorizedException);
     });
   });
 });

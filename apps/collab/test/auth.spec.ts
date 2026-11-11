@@ -1,10 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import WebSocket from 'ws';
+import * as Y from 'yjs';
 import { DocPermission } from '@syncnote/shared';
 import {
   createCollabServer,
   createJwtToken,
   setCustomPermissionChecker,
+  setPrismaClient,
+  setCustomSessionChecker,
 } from '../src/index.js';
 
 describe('Task-13: Hocuspocus WebSocket Authentication & Handshake (auth.spec.ts)', () => {
@@ -12,13 +15,24 @@ describe('Task-13: Hocuspocus WebSocket Authentication & Handshake (auth.spec.ts
   let testServer: any;
 
   beforeAll(async () => {
-    testServer = createCollabServer(TEST_PORT);
+    setCustomSessionChecker(async () => true);
+    setPrismaClient({ documentShare: { findUnique: async ({ where }: any) =>
+      where.shareToken === 'tk_test123' ? {
+        docId: 'doc-shared-123', permission: 'READ', allowExport: true,
+        expiresAt: null, document: { isDeleted: false },
+      } : null,
+    } });
+    testServer = createCollabServer(TEST_PORT, {
+      loadDocument: async () => new Y.Doc(),
+      saveDocument: async () => {},
+    });
     await testServer.listen();
   });
 
   afterAll(async () => {
     await testServer.destroy();
     setCustomPermissionChecker(null);
+    setCustomSessionChecker(null);
   });
 
   it('should reject connection without token with close code 4403', async () => {
@@ -128,6 +142,7 @@ describe('Task-13: Hocuspocus WebSocket Authentication & Handshake (auth.spec.ts
       docId: 'doc-shared-123',
       shareToken: 'tk_test123',
       permission: 'READ',
+      allowExport: true,
     });
 
     const ws = new WebSocket(

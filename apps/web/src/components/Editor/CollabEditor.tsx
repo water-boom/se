@@ -106,7 +106,7 @@ export interface CollabEditorProps {
   isSidebarOpen?: boolean;
   onToggleSidebar?: () => void;
   onToggleFavorite?: () => void;
-  onTitleChange?: (newTitle: string) => void;
+  onTitleChange?: (newTitle: string) => boolean | void | Promise<boolean | void>;
   onOpenShare?: () => void;
   onOpenVersions?: () => void;
   onOpenComments?: () => void;
@@ -119,7 +119,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   title,
   currentUser,
   serverUrl = 'ws://localhost:1234',
-  token = 'demo-jwt-token',
+  token = '',
   ydoc: externalDoc,
   provider: externalProvider,
   readOnly: forceReadOnly = false,
@@ -138,7 +138,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [internalYdoc] = useState(() => externalDoc || new Y.Doc());
   const [activeUsers, setActiveUsers] = useState<CollabUser[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
+  const [isSynced, setIsSynced] = useState<boolean>(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [localTitle, setLocalTitle] = useState(title);
+  const titleFocused = useRef(false);
   const [docEmoji, setDocEmoji] = useState('📄');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [coverGradient, setCoverGradient] = useState<string | null>(null);
@@ -155,7 +158,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [slashMenuPos, setSlashMenuPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
-    setLocalTitle(title);
+    if (!titleFocused.current) setLocalTitle(title);
   }, [title]);
 
   // Lock status polling, countdown & store subscription
@@ -192,19 +195,56 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     return () => window.removeEventListener('click', handleClickOutside);
   }, []);
 
-  const [provider] = useState(() => {
-    if (externalProvider) return externalProvider;
+  const [provider, setProvider] = useState<HocuspocusProvider | null>(externalProvider || null);
+
+  useEffect(() => {
+    if (externalProvider) {
+      setProvider(externalProvider);
+      return;
+    }
+    if (!token) {
+      setProvider(null);
+      setIsConnected(false);
+      setIsSynced(false);
+      return;
+    }
+
     const p = new HocuspocusProvider({
-      url: `${serverUrl}?token=${encodeURIComponent(token)}&docId=${encodeURIComponent(docId)}`,
+      url: serverUrl,
       name: docId,
       token,
       document: internalYdoc,
       onConnect: () => setIsConnected(true),
-      onDisconnect: () => setIsConnected(false),
-      onClose: () => setIsConnected(false),
+      onDisconnect: () => { setIsConnected(false); setIsSynced(false); },
+      onClose: () => { setIsConnected(false); setIsSynced(false); },
     });
-    return p;
-  });
+    setProvider(p);
+    return () => {
+      p.destroy();
+    };
+  }, [docId, token, serverUrl, internalYdoc, externalProvider]);
+
+  useEffect(() => {
+    if (!provider) return;
+    const handleSynced = ({ state }: { state: boolean }) => setIsSynced(state);
+    const handleDisconnect = () => setIsSynced(false);
+    const handleStateless = ({ payload }: { payload: string }) => {
+      try {
+        const message = JSON.parse(payload);
+        if (message.type === 'DOCUMENT_SAVE_FAILED') setSaveFailed(true);
+        if (message.type === 'DOCUMENT_SAVE_RECOVERED') setSaveFailed(false);
+      } catch { /* Ignore unrelated stateless messages. */ }
+    };
+    setIsSynced(provider.isSynced);
+    provider.on('synced', handleSynced);
+    provider.on('disconnect', handleDisconnect);
+    provider.on('stateless', handleStateless);
+    return () => {
+      provider.off('synced', handleSynced);
+      provider.off('disconnect', handleDisconnect);
+      provider.off('stateless', handleStateless);
+    };
+  }, [provider]);
 
   useEffect(() => {
     if (!provider || !provider.awareness) return;
@@ -230,14 +270,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     };
   }, [provider, currentUser]);
 
-  useEffect(() => {
-    return () => {
-      if (!externalProvider && provider) {
-        provider.destroy();
-      }
-    };
-  }, [provider, currentUser, externalProvider]);
-
   // Lock identification logic
   const myUserId = currentUser.id || apiClient.getCurrentUser()?.id || 'user-current';
   const isLockedByMe =
@@ -246,8 +278,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       lockState.lockedBy === 'user-current' ||
       (apiClient.getCurrentUser()?.id && lockState.lockedBy === apiClient.getCurrentUser()?.id));
   const isLockedByOther = lockState.isLocked && !isLockedByMe;
-  const isEditorReadOnly = forceReadOnly || isLockedByOther;
-  const isInitialSet = useRef(true);
+  const isEditorReadOnly = forceReadOnly || isLockedByOther || !isSynced;
 
   // Floating Bubble selection toolbar coordinates
   const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null);
@@ -257,7 +288,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   useEffect(() => {
     if (!isLockedByMe) return;
     const heartbeatTimer = setInterval(() => {
-      kbStore.renewLock(docId);
+      void kbStore.renewLock(docId).catch((error) => console.warn('文档锁续期失败：', error));
     }, 20000);
     return () => clearInterval(heartbeatTimer);
   }, [isLockedByMe, docId]);
@@ -285,18 +316,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       }),
     ],
     editable: !isEditorReadOnly,
-    onCreate: ({ editor: ed }) => {
-      const kbDoc = kbStore.findDoc(docId);
-      if (kbDoc?.contentMd && ed.isEmpty) {
-        isInitialSet.current = true;
-        ed.commands.setContent(markdownToHtml(kbDoc.contentMd));
-        setTimeout(() => {
-          isInitialSet.current = false;
-        }, 100);
-      } else {
-        isInitialSet.current = false;
-      }
-    },
     onSelectionUpdate: ({ editor: ed }) => {
       if (isEditorReadOnly) {
         setIsTextSelected(false);
@@ -321,7 +340,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       setIsTextSelected(false);
     },
     onUpdate: ({ editor: ed }) => {
-      if (isInitialSet.current) return;
       const text = ed.getText();
       if (text) {
         kbStore.updateContentMd(docId, text);
@@ -356,17 +374,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     }
   }, [editor, isEditorReadOnly]);
 
-  const handleToggleLock = () => {
-    if (isLockedByMe) {
-      kbStore.unlock(docId, myUserId);
-      setLockState(kbStore.getLockState(docId));
-    } else {
-      const res = kbStore.acquireLock(docId, myUserId, currentUser.name);
-      if (res.success) {
-        setLockState(kbStore.getLockState(docId));
+  const handleToggleLock = async () => {
+    try {
+      if (isLockedByMe) {
+        await kbStore.unlock(docId, myUserId);
       } else {
-        alert(res.message);
+        await kbStore.acquireLock(docId, myUserId, currentUser.name);
       }
+      setLockState(kbStore.getLockState(docId));
+    } catch (error) {
+      alert(`锁操作失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
   };
 
@@ -401,6 +418,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-white relative select-text">
+      {saveFailed && <div role="alert" className="bg-amber-100 px-4 py-2 text-sm text-amber-900">文档暂时无法保存到服务器，请保留此页面并检查服务状态。</div>}
       {/* 1. Notion-style Top Bar Header */}
       <header className="h-11 px-3 sm:px-6 border-b border-[rgba(55,53,47,0.08)] bg-white/90 backdrop-blur-md flex items-center justify-between sticky top-0 z-30 gap-2">
         {/* Left: Sidebar Toggle + Breadcrumb Info */}
@@ -431,7 +449,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 isConnected ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-[#9b9a97]'
               }`}
             />
-            <span className="text-[#9b9a97]">{isConnected ? '已同步' : '本地草稿'}</span>
+            <span className="text-[#9b9a97]">{isSynced ? '协同已连接' : isConnected ? '正在同步' : '未连接（只读）'}</span>
           </div>
         </div>
 
@@ -930,7 +948,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               disabled={isEditorReadOnly}
               onChange={(e) => {
                 setLocalTitle(e.target.value);
-                onTitleChange?.(e.target.value);
+              }}
+              onFocus={() => { titleFocused.current = true; }}
+              onBlur={async () => {
+                titleFocused.current = false;
+                const nextTitle = localTitle.trim();
+                if (!nextTitle || nextTitle === title) { setLocalTitle(title); return; }
+                const saved = await onTitleChange?.(nextTitle);
+                if (saved === false && !titleFocused.current) setLocalTitle(title);
               }}
               placeholder="无标题文档"
               className="text-3xl sm:text-4xl font-bold text-[#37352f] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2"

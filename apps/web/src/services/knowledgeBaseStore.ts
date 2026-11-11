@@ -32,7 +32,6 @@ export interface DocShareItem {
   permission: SharePermission;
   allowExport: boolean;
   hasPassword: boolean;
-  password?: string;
   expiresAt: string | null;
   createdAt: string;
 }
@@ -60,7 +59,12 @@ const defaultTags: TagItem[] = [
   { id: 'tag-core', name: '核心技术', color: '#ea580c' },
 ];
 
-class KnowledgeBaseStore {
+export class KnowledgeBaseStore {
+  private storageKey: string | null = null;
+  private storageUserId: string | null = null;
+  private sessionGeneration = 0;
+  private initPromise: Promise<void> | null = null;
+  private titleUpdates = new Map<string, Promise<void>>();
   private tree: ExtendedDocNode[] = [];
   private workspaces: WorkspaceSummary[] = [];
   private activeWorkspaceId: string = '';
@@ -74,8 +78,31 @@ class KnowledgeBaseStore {
   private locks: Record<string, LockState> = {};
   private listeners: Set<() => void> = new Set();
 
-  constructor() {
+  public prepareUser(userId: string): void {
+    if (this.storageUserId === userId) return;
+    this.sessionGeneration++;
+    this.initPromise = null;
+    this.storageUserId = userId;
+    this.storageKey = `${STORAGE_KEY}:${userId}`;
+    this.tree = [];
+    this.workspaces = [];
+    this.activeWorkspaceId = '';
+    this.favorites = [];
+    this.trash = [];
+    this.tags = [...defaultTags];
+    this.members = {};
+    this.comments = {};
+    this.versions = {};
+    this.shares = {};
+    this.locks = {};
     this.loadFromStorage();
+  }
+
+  public suspendUser(): void {
+    this.sessionGeneration++;
+    this.storageUserId = null;
+    this.storageKey = null;
+    this.initPromise = null;
   }
 
   public subscribe(listener: () => void): () => void {
@@ -95,9 +122,9 @@ class KnowledgeBaseStore {
   }
 
   private loadFromStorage() {
-    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (!this.storageKey || typeof window === 'undefined' || !window.localStorage) return;
     try {
-      const data = localStorage.getItem(STORAGE_KEY);
+      const data = localStorage.getItem(this.storageKey);
       if (data) {
         const parsed = JSON.parse(data);
         if (parsed.tree) this.tree = parsed.tree;
@@ -118,10 +145,10 @@ class KnowledgeBaseStore {
   }
 
   private saveToStorage() {
-    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (!this.storageKey || typeof window === 'undefined' || !window.localStorage) return;
     try {
       localStorage.setItem(
-        STORAGE_KEY,
+        this.storageKey,
         JSON.stringify({
           tree: this.tree,
           workspaces: this.workspaces,
@@ -145,18 +172,30 @@ class KnowledgeBaseStore {
     return apiClient.getToken();
   }
 
-  public async init(): Promise<void> {
+  public init(): Promise<void> {
+    if (this.initPromise) return this.initPromise;
+    const generation = this.sessionGeneration;
+    const task = this.initialize(generation);
+    this.initPromise = task;
+    void task.finally(() => { if (this.initPromise === task) this.initPromise = null; });
+    return task;
+  }
+
+  private async initialize(generation: number): Promise<void> {
     try {
       // 1. Ensure authentication with real backend
       await apiClient.ensureAuth();
+      if (generation !== this.sessionGeneration) return;
 
       // 2. Fetch or create workspaces
       let wsList = await apiClient.listWorkspaces();
+      if (generation !== this.sessionGeneration) return;
       if (!wsList || wsList.length === 0) {
         const defaultWs = await apiClient.createWorkspace(
           'SyncNote 核心研发团队',
           `syncnote-core-${Date.now().toString(36)}`,
         );
+        if (generation !== this.sessionGeneration) return;
         wsList = [defaultWs];
       }
       this.workspaces = wsList;
@@ -166,6 +205,7 @@ class KnowledgeBaseStore {
       }
 
       await this.refreshWorkspaceData(this.activeWorkspaceId);
+      if (generation !== this.sessionGeneration) return;
       this.notify();
     } catch (err) {
       console.warn('Backend sync failed, running in local fallback mode:', err);
@@ -173,21 +213,27 @@ class KnowledgeBaseStore {
   }
 
   public async refreshWorkspaceData(wsId: string): Promise<void> {
+    const generation = this.sessionGeneration;
+    const isCurrent = () => generation === this.sessionGeneration && this.activeWorkspaceId === wsId;
     try {
       // 1. Load tree
       let rawTree = await apiClient.getTree(wsId);
+      if (!isCurrent()) return;
       if (!rawTree || rawTree.length === 0) {
         // Create initial welcome documents
         const welcomeDoc = await apiClient.createDocument({
           workspaceId: wsId,
           title: '欢迎使用 SyncNote 团队知识库',
         });
+        if (!isCurrent()) return;
         await apiClient.createDocument({
           workspaceId: wsId,
           parentId: welcomeDoc.id,
           title: '快速上手与操作指南',
         });
+        if (!isCurrent()) return;
         rawTree = await apiClient.getTree(wsId);
+        if (!isCurrent()) return;
       }
       this.tree = (rawTree as ExtendedDocNode[]) || [];
       const initLocks = (nodes: ExtendedDocNode[]) => {
@@ -211,8 +257,14 @@ class KnowledgeBaseStore {
       // 2. Load favorites
       try {
         const favs = await apiClient.getFavorites(wsId);
+        if (!isCurrent()) return;
         const favMap = new Set(favs.map((f) => f.docId));
         this.favorites = this.findDocsByIds(this.tree, favMap);
+        const markFavorites = (nodes: ExtendedDocNode[]) => nodes.forEach((node) => {
+          node.isFavorite = favMap.has(node.id);
+          if (node.children) markFavorites(node.children);
+        });
+        markFavorites(this.tree);
       } catch {
         // keep local
       }
@@ -220,6 +272,7 @@ class KnowledgeBaseStore {
       // 3. Load tags
       try {
         const tags = await apiClient.getTags(wsId);
+        if (!isCurrent()) return;
         if (tags && tags.length > 0) {
           this.tags = tags.map((t) => ({ id: t.id, name: t.name, color: t.color }));
         }
@@ -230,6 +283,7 @@ class KnowledgeBaseStore {
       // 4. Load trash
       try {
         const trashList = await apiClient.getTrashList(wsId);
+        if (!isCurrent()) return;
         this.trash = trashList.map((t) => ({
           id: t.id,
           workspaceId: t.workspaceId,
@@ -245,6 +299,7 @@ class KnowledgeBaseStore {
       // 5. Load members
       try {
         const members = await apiClient.listMembers(wsId);
+        if (!isCurrent()) return;
         this.members[wsId] = members;
       } catch {
         // keep local
@@ -280,30 +335,20 @@ class KnowledgeBaseStore {
 
   public async setActiveWorkspace(id: string): Promise<void> {
     this.activeWorkspaceId = id;
+    this.tree = [];
+    this.favorites = [];
+    this.trash = [];
+    this.notify();
     await this.refreshWorkspaceData(id);
     this.notify();
   }
 
-  public createWorkspace(name: string, slug: string): WorkspaceSummary {
-    const ws: WorkspaceSummary = {
-      id: `ws-${Date.now()}`,
-      name,
-      slug,
-      ownerId: 'user-current',
-      icon: '🚀',
-      role: UserRole.OWNER,
-      createdAt: new Date().toISOString(),
-    };
+  public async createWorkspace(name: string, slug: string): Promise<WorkspaceSummary> {
+    const generation = this.sessionGeneration;
+    const ws = await apiClient.createWorkspace(name, slug);
+    if (generation !== this.sessionGeneration) return ws;
     this.workspaces.push(ws);
-    this.activeWorkspaceId = ws.id;
-    this.notify();
-
-    apiClient.createWorkspace(name, slug).then((realWs) => {
-      ws.id = realWs.id;
-      this.activeWorkspaceId = realWs.id;
-      this.refreshWorkspaceData(realWs.id);
-    }).catch((e) => console.warn('Workspace create sync failed:', e));
-
+    await this.setActiveWorkspace(ws.id);
     return ws;
   }
 
@@ -345,88 +390,70 @@ class KnowledgeBaseStore {
     return search(this.tree);
   }
 
-  public createDoc(arg1?: string | null, arg2?: string): ExtendedDocNode {
-    // Support overloaded signatures:
-    // createDoc(title, parentId?) AND createDoc(parentId, title?)
-    let parentId: string | null = null;
-    let title: string = '新建无标题页面';
+  public async createDoc(parentId: string | null, title: string): Promise<ExtendedDocNode> {
+    const wsId = this.activeWorkspaceId || this.workspaces[0]?.id;
+    if (!wsId) throw new Error('工作空间尚未就绪，请稍后重试');
 
-    if (arg1 !== undefined && arg1 !== null) {
-      if (arg2 !== undefined) {
-        // If arg1 looks like a parentId or arg2 is title
-        if (this.findDoc(arg1) || arg1.startsWith('doc-') || arg1.includes('-')) {
-          parentId = arg1;
-          title = arg2;
-        } else {
-          title = arg1;
-          parentId = arg2;
-        }
-      } else {
-        title = arg1;
-      }
-    } else if (arg2 !== undefined) {
-      title = arg2;
-    }
-
-    const wsId = this.activeWorkspaceId || this.workspaces[0]?.id || 'ws-default';
-    const newId = `doc-${Date.now()}`;
-    const newNode: ExtendedDocNode = {
-      id: newId,
-      parentId: parentId || null,
+    const created = await apiClient.createDocument({
       workspaceId: wsId,
+      parentId,
       title: title || '新建无标题页面',
-      treePath: parentId ? `/${parentId}/${newId}/` : `/${newId}/`,
-      rank: `0|${Date.now()}:`,
-      isRestricted: false,
-      isLocked: false,
-      lockedBy: null,
+    });
+    const newNode: ExtendedDocNode = {
+      id: created.id,
+      parentId: created.parentId,
+      workspaceId: created.workspaceId,
+      title: created.title,
+      treePath: created.treePath,
+      rank: created.rank,
+      isRestricted: created.isRestricted,
+      isLocked: created.isLocked,
+      lockedBy: created.lockedBy,
       children: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
     };
 
-    if (!parentId) {
+    // A response for a previous workspace must not contaminate the current tree.
+    if ((this.activeWorkspaceId || this.workspaces[0]?.id) !== wsId || this.findDoc(created.id)) return newNode;
+    if (!created.parentId) {
       this.tree.push(newNode);
     } else {
-      const parent = this.findDoc(parentId);
+      const parent = this.findDoc(created.parentId);
       if (parent) {
         if (!parent.children) parent.children = [];
         parent.children.push(newNode);
       } else {
-        this.tree.push(newNode);
+        await this.refreshWorkspaceData(wsId);
+        return newNode;
       }
     }
 
     this.notify();
-
-    apiClient.createDocument({
-      workspaceId: wsId,
-      parentId: parentId || null,
-      title: title || '新建无标题页面',
-    }).then((created) => {
-      newNode.id = created.id;
-      newNode.treePath = created.treePath;
-      newNode.rank = created.rank;
-      this.notify();
-    }).catch((e) => console.warn('Create doc backend sync failed:', e));
-
     return newNode;
   }
 
-  public updateTitle(id: string, title: string): void {
-    this.updateDocTitle(id, title);
+  public updateTitle(id: string, title: string): Promise<void> {
+    return this.updateDocTitle(id, title);
   }
 
-  public updateDocTitle(id: string, title: string): void {
-    const node = this.findDoc(id);
-    if (node) {
-      node.title = title;
-      node.updatedAt = new Date().toISOString();
-      this.notify();
-    }
-    apiClient.updateDocumentTitle(id, title).catch((err) => {
-      console.warn('Failed to persist title to backend:', err);
+  public async updateDocTitle(id: string, title: string): Promise<void> {
+    const generation = this.sessionGeneration;
+    const previous = this.titleUpdates.get(id) || Promise.resolve();
+    const update = previous.catch(() => {}).then(async () => {
+      if (generation !== this.sessionGeneration) throw new Error('账号已切换，请重新操作');
+      const result = await apiClient.updateDocumentTitle(id, title);
+      if (generation !== this.sessionGeneration) return;
+      const node = this.findDoc(id);
+      if (node) {
+        node.title = result.title;
+        node.updatedAt = result.updatedAt;
+        this.notify();
+      }
     });
+    this.titleUpdates.set(id, update);
+    try { await update; }
+    finally { if (this.titleUpdates.get(id) === update) this.titleUpdates.delete(id); }
   }
 
   public updateContentMd(id: string, contentMd: string): void {
@@ -438,41 +465,46 @@ class KnowledgeBaseStore {
     }
   }
 
-  public moveDoc(
+  public async moveDoc(
     docId: string,
     targetParentId: string | null,
     prevDocId?: string | null,
     nextDocId?: string | null,
-  ): void {
+  ): Promise<void> {
     const node = this.findDoc(docId);
-    if (!node) return;
+    if (!node) throw new Error('文档不在当前目录中');
 
-    this.removeDocFromTree(this.tree, docId);
-
-    node.parentId = targetParentId;
-    if (targetParentId) {
-      const parent = this.findDoc(targetParentId);
-      node.treePath = parent ? `${parent.treePath}${docId}/` : `/${targetParentId}/${docId}/`;
-      if (parent) {
-        if (!parent.children) parent.children = [];
-        parent.children.push(node);
-      } else {
-        this.tree.push(node);
-      }
-    } else {
-      node.treePath = `/${docId}/`;
-      this.tree.push(node);
-    }
-
-    this.notify();
-
-    apiClient.moveDocument(docId, {
+    const moved = await apiClient.moveDocument(docId, {
       targetParentId,
       prevDocId: prevDocId || null,
       nextDocId: nextDocId || null,
-    }).catch((err) => {
-      console.warn('Failed to persist move to backend:', err);
     });
+    if ((this.activeWorkspaceId || this.workspaces[0]?.id) !== moved.workspaceId) return;
+    const currentNode = this.findDoc(docId);
+    if (!currentNode || (moved.parentId && !this.findDoc(moved.parentId))) {
+      await this.refreshWorkspaceData(moved.workspaceId);
+      return;
+    }
+    const oldPath = currentNode.treePath;
+    const updatePath = (item: ExtendedDocNode) => {
+      if (item.treePath.startsWith(oldPath)) item.treePath = moved.treePath + item.treePath.slice(oldPath.length);
+      item.children?.forEach(updatePath);
+    };
+    updatePath(currentNode);
+
+    this.removeDocFromTree(this.tree, docId);
+    currentNode.parentId = moved.parentId;
+    currentNode.rank = moved.rank;
+    currentNode.updatedAt = moved.updatedAt;
+    if (moved.parentId) {
+      const parent = this.findDoc(moved.parentId)!;
+      if (!parent.children) parent.children = [];
+      parent.children.push(currentNode);
+    } else {
+      this.tree.push(currentNode);
+    }
+
+    this.notify();
   }
 
   private removeDocFromTree(nodes: ExtendedDocNode[], docId: string): boolean {
@@ -489,9 +521,12 @@ class KnowledgeBaseStore {
     return false;
   }
 
-  public deleteDoc(id: string): void {
+  public async deleteDoc(id: string): Promise<void> {
     const node = this.findDoc(id);
-    if (node) {
+    if (!node) throw new Error('文档不在当前目录中');
+    const result = await apiClient.softDeleteDocument(id);
+    if (!result.success) throw new Error('服务端未确认删除');
+    if ((this.activeWorkspaceId || this.workspaces[0]?.id) === node.workspaceId && this.findDoc(id)) {
       this.trash.push({
         id: node.id,
         workspaceId: node.workspaceId,
@@ -501,13 +536,10 @@ class KnowledgeBaseStore {
         deletedAt: new Date().toISOString(),
       });
       this.removeDocFromTree(this.tree, id);
-      this.favorites = this.favorites.filter((f) => f.id !== id);
+      this.favorites = this.favorites.filter((f) => !f.treePath.startsWith(node.treePath));
       this.notify();
     }
 
-    apiClient.softDeleteDocument(id).catch((err) => {
-      console.warn('Failed to soft-delete on backend:', err);
-    });
   }
 
   // --- Trash APIs ---
@@ -515,65 +547,42 @@ class KnowledgeBaseStore {
     return this.trash;
   }
 
-  public restoreTrash(id: string): void {
-    this.restoreDoc(id);
+  public async loadTrash(wsId: string): Promise<TrashItem[]> {
+    const generation = this.sessionGeneration;
+    const list = await apiClient.getTrashList(wsId);
+    if (generation !== this.sessionGeneration || this.activeWorkspaceId !== wsId) return [];
+    this.trash = list.map((item) => ({ id: item.id, workspaceId: item.workspaceId,
+      title: item.title, parentId: item.parentId, treePath: item.treePath, deletedAt: item.updatedAt }));
+    this.notify();
+    return this.trash;
   }
 
-  public restoreDoc(id: string): void {
-    const item = this.trash.find((t) => t.id === id);
-    if (item) {
-      this.trash = this.trash.filter((t) => t.id !== id);
-      const restoredNode: ExtendedDocNode = {
-        id: item.id,
-        parentId: null,
-        workspaceId: item.workspaceId,
-        title: item.title,
-        treePath: `/${item.id}/`,
-        rank: `0|${Date.now()}:`,
-        isRestricted: false,
-        isLocked: false,
-        lockedBy: null,
-        children: [],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      this.tree.push(restoredNode);
-      this.notify();
-    }
-
-    apiClient.restoreDocument(id).then(() => {
-      if (this.activeWorkspaceId) {
-        this.refreshWorkspaceData(this.activeWorkspaceId);
-      }
-    }).catch((err) => {
-      console.warn('Failed to restore document on backend:', err);
-    });
+  public async restoreTrash(id: string): Promise<void> {
+    const generation = this.sessionGeneration;
+    const restored = await apiClient.restoreDocument(id);
+    if (generation !== this.sessionGeneration || this.activeWorkspaceId !== restored.workspaceId) return;
+    this.trash = this.trash.filter((item) => item.id !== id);
+    await this.refreshWorkspaceData(restored.workspaceId);
+    this.notify();
   }
 
-  public purgeTrash(id?: string): void {
+  public async purgeTrash(id?: string): Promise<void> {
+    const generation = this.sessionGeneration;
     if (id) {
-      this.purgeDoc(id);
+      const target = this.trash.find((item) => item.id === id);
+      const result = await apiClient.purgeDocument(id);
+      if (!result.success) throw new Error('服务端未确认删除');
+      if (generation !== this.sessionGeneration) return;
+      this.trash = this.trash.filter((item) => item.id !== id && (!target || !item.treePath.startsWith(target.treePath)));
     } else {
-      this.emptyTrash();
+      const wsId = this.activeWorkspaceId;
+      if (!wsId) throw new Error('未选择工作空间');
+      const result = await apiClient.emptyTrash(wsId);
+      if (!result.success) throw new Error('服务端未确认清空');
+      if (generation !== this.sessionGeneration || this.activeWorkspaceId !== wsId) return;
+      this.trash = [];
     }
-  }
-
-  public purgeDoc(id: string): void {
-    this.trash = this.trash.filter((t) => t.id !== id);
     this.notify();
-    apiClient.purgeDocument(id).catch((err) => {
-      console.warn('Failed to purge document on backend:', err);
-    });
-  }
-
-  public emptyTrash(): void {
-    this.trash = [];
-    this.notify();
-    if (this.activeWorkspaceId) {
-      apiClient.emptyTrash(this.activeWorkspaceId).catch((err) => {
-        console.warn('Failed to empty trash on backend:', err);
-      });
-    }
   }
 
   // --- Favorites APIs ---
@@ -581,26 +590,25 @@ class KnowledgeBaseStore {
     return this.favorites;
   }
 
-  public toggleFavorite(docId: string): void {
+  public async toggleFavorite(docId: string): Promise<void> {
     const doc = this.findDoc(docId);
-    if (!doc) return;
+    if (!doc) throw new Error('文档不在当前目录中');
 
     const exists = this.favorites.some((f) => f.id === docId);
+    const generation = this.sessionGeneration;
     if (exists) {
+      const result = await apiClient.removeFavorite(docId);
+      if (!result.success) throw new Error('服务端未确认取消收藏');
+      if (generation !== this.sessionGeneration || this.activeWorkspaceId !== doc.workspaceId) return;
       this.favorites = this.favorites.filter((f) => f.id !== docId);
       doc.isFavorite = false;
-      this.notify();
-      apiClient.removeFavorite(docId).catch((e) => {
-        console.warn('Favorite remove failed on backend:', e);
-      });
     } else {
+      await apiClient.addFavorite(docId);
+      if (generation !== this.sessionGeneration || this.activeWorkspaceId !== doc.workspaceId) return;
       this.favorites.push(doc);
       doc.isFavorite = true;
-      this.notify();
-      apiClient.addFavorite(docId).catch((e) => {
-        console.warn('Favorite add failed on backend:', e);
-      });
     }
+    this.notify();
   }
 
   // --- Tags APIs ---
@@ -687,87 +695,44 @@ class KnowledgeBaseStore {
     return state;
   }
 
-  public acquireLock(
-    docId: string,
-    userId?: string,
-    userName?: string,
-  ): { success: boolean; message?: string } {
-    const currentUser = apiClient.getCurrentUser();
-    const resolvedUserId = userId || currentUser?.id || 'user-current';
-    const resolvedUserName = userName || currentUser?.username || 'Alex (我)';
-
-    const defaultExpiresAt = Date.now() + 60000;
+  public async acquireLock(docId: string, _userId?: string, userName?: string): Promise<void> {
+    const res = await apiClient.acquireLock(docId);
+    if (!res.isLocked || !res.lockedBy || !res.expiresInSeconds) {
+      throw new Error('服务端未确认锁定状态');
+    }
     this.locks[docId] = {
       docId,
       isLocked: true,
-      lockedBy: resolvedUserId,
-      lockedByName: resolvedUserName,
-      expiresAt: defaultExpiresAt,
+      lockedBy: res.lockedBy,
+      lockedByName: userName || apiClient.getCurrentUser()?.username || '当前用户',
+      expiresAt: Date.now() + res.expiresInSeconds * 1000,
     };
     const node = this.findDoc(docId);
-    if (node) {
-      node.isLocked = true;
-      node.lockedBy = resolvedUserId;
-    }
+    if (node) { node.isLocked = true; node.lockedBy = res.lockedBy; }
     this.notify();
-
-    apiClient.acquireLock(docId).then((res) => {
-      const calculatedExpiresAt = res.expiresInSeconds
-        ? Date.now() + res.expiresInSeconds * 1000
-        : defaultExpiresAt;
-      this.locks[docId] = {
-        docId,
-        isLocked: res.isLocked,
-        lockedBy: res.lockedBy || resolvedUserId,
-        lockedByName: resolvedUserName,
-        expiresAt: calculatedExpiresAt,
-      };
-      if (node) {
-        node.isLocked = res.isLocked;
-        node.lockedBy = res.lockedBy || resolvedUserId;
-      }
-      this.notify();
-    }).catch((err: any) => {
-      console.warn('Acquire lock failed on backend:', err);
-    });
-
-    return { success: true };
   }
 
-  public unlock(docId: string, _userId?: string): { success: boolean } {
+  public async unlock(docId: string, _userId?: string): Promise<void> {
     return this.releaseLock(docId);
   }
 
-  public releaseLock(docId: string): { success: boolean } {
-    this.locks[docId] = {
-      docId,
-      isLocked: false,
-      lockedBy: null,
-      lockedByName: null,
-      expiresAt: null,
-    };
+  public async releaseLock(docId: string): Promise<void> {
+    const res = await apiClient.releaseLock(docId);
+    if (!res.success) throw new Error('服务端未确认解除锁定');
+    this.locks[docId] = { docId, isLocked: false, lockedBy: null, lockedByName: null, expiresAt: null };
     const node = this.findDoc(docId);
-    if (node) {
-      node.isLocked = false;
-      node.lockedBy = null;
-    }
+    if (node) { node.isLocked = false; node.lockedBy = null; }
     this.notify();
-    apiClient.releaseLock(docId).catch(() => {});
-    return { success: true };
   }
 
-  public renewLock(docId: string): { success: boolean } {
+  public async renewLock(docId: string): Promise<void> {
+    const res = await apiClient.renewLock(docId);
+    if (!res.success || !res.expiresInSeconds) throw new Error('文档锁续期失败');
     const state = this.locks[docId];
-    if (state && state.isLocked) {
-      state.expiresAt = Date.now() + 60000;
+    if (state?.isLocked) {
+      state.expiresAt = Date.now() + res.expiresInSeconds * 1000;
       this.notify();
     }
-    apiClient.renewLock(docId).then((res) => {
-      if (state && state.isLocked && res.expiresInSeconds) {
-        state.expiresAt = Date.now() + res.expiresInSeconds * 1000;
-      }
-    }).catch(() => {});
-    return { success: true };
   }
 
   // --- Versions APIs ---
@@ -776,71 +741,30 @@ class KnowledgeBaseStore {
   }
 
   public async loadVersions(docId: string): Promise<DocumentVersionDetail[]> {
-    try {
-      const summaries = await apiClient.getVersions(docId);
-      if (summaries && Array.isArray(summaries)) {
-        const details: DocumentVersionDetail[] = summaries.map((s) => ({
-          ...s,
-          contentAst: {},
-          contentMd: '',
-        }));
-        this.versions[docId] = details;
-        this.notify();
-        return details;
-      }
-    } catch (e) {
-      console.warn('loadVersions failed:', e);
-    }
-    return this.versions[docId] || [];
+    const summaries = await apiClient.getVersions(docId);
+    const details = summaries.map((summary) => ({ ...summary, contentAst: {}, contentMd: '' }));
+    this.versions[docId] = details;
+    this.notify();
+    return details;
   }
 
-  public createVersion(docId: string, title: string): DocumentVersionDetail {
-    const list = this.versions[docId] || [];
-    const nextVer = list.length + 1;
-    const doc = this.findDoc(docId);
+  public async loadVersionDetail(docId: string, versionId: string): Promise<DocumentVersionDetail> {
+    return apiClient.getVersionDetail(docId, versionId);
+  }
 
-    const item: DocumentVersionDetail = {
-      id: `ver-${Date.now()}`,
-      docId,
-      versionNum: nextVer,
-      title: title || `快照版本 V${nextVer}`,
-      changeNote: title || null,
-      contentAst: {},
-      contentMd: doc?.contentMd || '',
-      authorId: 'user-current',
-      authorName: 'Alex (我)',
-      createdAt: new Date().toISOString(),
-    };
-    list.unshift(item);
-    this.versions[docId] = list;
-    this.notify();
-
-    apiClient.createVersion(docId, title).then((res) => {
-      item.id = res.id;
-      item.versionNum = res.versionNum;
-      item.createdAt = res.createdAt;
+  public async createVersion(docId: string, changeNote: string): Promise<DocumentVersionDetail> {
+    const generation = this.sessionGeneration;
+    const summary = await apiClient.createVersion(docId, changeNote);
+    const item = { ...summary, contentAst: {}, contentMd: '' };
+    if (generation === this.sessionGeneration) {
+      this.versions[docId] = [item, ...(this.versions[docId] || [])];
       this.notify();
-    }).catch((e) => console.warn('Create version sync failed:', e));
-
+    }
     return item;
   }
 
-  public restoreVersion(docId: string, versionId: string): ExtendedDocNode | null {
-    return this.rollbackVersion(docId, versionId);
-  }
-
-  public rollbackVersion(docId: string, versionId: string): ExtendedDocNode | null {
-    const doc = this.findDoc(docId);
-    const ver = (this.versions[docId] || []).find((v) => v.id === versionId);
-    if (doc && ver) {
-      doc.contentMd = ver.contentMd;
-      doc.updatedAt = new Date().toISOString();
-      this.notify();
-    }
-    apiClient.restoreVersion(docId, versionId).catch((e) => {
-      console.warn('Rollback failed on backend:', e);
-    });
-    return doc;
+  public async restoreVersion(docId: string, versionId: string): Promise<{ newVersion: number }> {
+    return apiClient.restoreVersion(docId, versionId);
   }
 
   // --- Comments APIs ---
@@ -849,113 +773,53 @@ class KnowledgeBaseStore {
   }
 
   public async loadComments(docId: string): Promise<CommentDto[]> {
-    try {
-      const list = await apiClient.getComments(docId);
-      if (list && Array.isArray(list)) {
-        this.comments[docId] = list;
-        this.notify();
-        return list;
-      }
-    } catch (e) {
-      console.warn('loadComments failed:', e);
-    }
-    return this.comments[docId] || [];
-  }
-
-  public addComment(
-    docId: string,
-    content: string,
-    quoteText?: string,
-  ): CommentDto {
-    const list = this.comments[docId] || [];
-    const currentUser = apiClient.getCurrentUser();
-
-    const c: CommentDto = {
-      id: `cmt-${Date.now()}`,
-      docId,
-      parentId: null,
-      anchorMarkId: null,
-      content,
-      isResolved: false,
-      authorId: currentUser?.id || 'user-current',
-      authorName: currentUser?.username || 'Alex (我)',
-      authorAvatar: currentUser?.avatarUrl || null,
-      replies: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    list.push(c);
+    const list = await apiClient.getComments(docId);
     this.comments[docId] = list;
     this.notify();
-
-    apiClient.createComment(docId, content, quoteText).then((res) => {
-      c.id = res.id;
-      this.notify();
-    }).catch((e) => console.warn('Add comment failed on backend:', e));
-
-    return c;
+    return list;
   }
 
-  public addReply(docId: string, parentId: string, content: string): CommentDto {
-    const list = this.comments[docId] || [];
-    const currentUser = apiClient.getCurrentUser();
-
-    const reply: CommentDto = {
-      id: `cmt-${Date.now()}`,
-      docId,
-      parentId,
-      anchorMarkId: null,
-      content,
-      isResolved: false,
-      authorId: currentUser?.id || 'user-current',
-      authorName: currentUser?.username || 'Alex (我)',
-      authorAvatar: currentUser?.avatarUrl || null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const parent = list.find((c) => c.id === parentId);
-    if (parent) {
-      if (!parent.replies) parent.replies = [];
-      parent.replies.push(reply);
-    } else {
-      list.push(reply);
-    }
-    this.comments[docId] = list;
-    this.notify();
-
-    apiClient.createComment(docId, content).then((res) => {
-      reply.id = res.id;
+  public async addComment(docId: string, content: string): Promise<CommentDto> {
+    const generation = this.sessionGeneration;
+    const comment = await apiClient.createComment(docId, content);
+    if (generation === this.sessionGeneration) {
+      this.comments[docId] = [...(this.comments[docId] || []), comment];
       this.notify();
-    }).catch((e) => console.warn('Add reply failed on backend:', e));
+    }
+    return comment;
+  }
 
+  public async addReply(docId: string, parentId: string, content: string): Promise<CommentDto> {
+    const generation = this.sessionGeneration;
+    const reply = await apiClient.createComment(docId, content, parentId);
+    if (generation === this.sessionGeneration) {
+      const parent = (this.comments[docId] || []).find((item) => item.id === parentId);
+      if (parent) parent.replies = [...(parent.replies || []), reply];
+      this.notify();
+    }
     return reply;
   }
 
-  public toggleResolveComment(docId: string, commentId: string): void {
-    this.resolveComment(docId, commentId);
-  }
-
-  public resolveComment(docId: string, commentId: string): void {
-    const list = this.comments[docId] || [];
-    const c = list.find((item) => item.id === commentId);
-    if (c) {
-      c.isResolved = !c.isResolved;
-      c.updatedAt = new Date().toISOString();
+  public async toggleResolveComment(docId: string, commentId: string): Promise<void> {
+    const comment = (this.comments[docId] || []).find((item) => item.id === commentId);
+    if (!comment) throw new Error('评论不存在，请刷新后重试');
+    const generation = this.sessionGeneration;
+    const updated = await apiClient.resolveComment(commentId, !comment.isResolved);
+    if (generation === this.sessionGeneration) {
+      comment.isResolved = updated.isResolved;
+      comment.updatedAt = updated.updatedAt;
       this.notify();
-      apiClient.resolveComment(commentId, c.isResolved).catch((e) => {
-        console.warn('Resolve comment failed on backend:', e);
-      });
     }
   }
 
-  public deleteComment(docId: string, commentId: string): void {
-    const list = this.comments[docId] || [];
-    this.comments[docId] = list.filter((item) => item.id !== commentId);
-    this.notify();
-    apiClient.deleteComment(commentId).catch((e) => {
-      console.warn('Delete comment failed on backend:', e);
-    });
+  public async deleteComment(docId: string, commentId: string): Promise<void> {
+    const generation = this.sessionGeneration;
+    const result = await apiClient.deleteComment(commentId);
+    if (!result.success) throw new Error('服务端未确认删除');
+    if (generation === this.sessionGeneration) {
+      this.comments[docId] = (this.comments[docId] || []).filter((item) => item.id !== commentId);
+      this.notify();
+    }
   }
 
   // --- Shares APIs ---
@@ -964,7 +828,6 @@ class KnowledgeBaseStore {
   }
 
   public async loadShares(docId: string): Promise<DocShareItem[]> {
-    try {
       const list = await apiClient.getShares(docId);
       if (list && Array.isArray(list)) {
         this.shares[docId] = list.map((s) => ({
@@ -980,20 +843,16 @@ class KnowledgeBaseStore {
         this.notify();
         return this.shares[docId];
       }
-    } catch (e) {
-      console.warn('loadShares failed:', e);
-    }
     return this.shares[docId] || [];
   }
 
-  public createShare(
+  public async createShare(
     docId: string,
     permission: SharePermission,
     allowExportOrPassword?: boolean | string,
     passwordOrExpires?: string | number | null,
     expiresInDays?: number | null,
-  ): DocShareItem {
-    const list = this.shares[docId] || [];
+  ): Promise<DocShareItem> {
     let allowExport = false;
     let password: string | undefined = undefined;
     let expiresDays: number | null = null;
@@ -1006,44 +865,32 @@ class KnowledgeBaseStore {
       password = allowExportOrPassword;
     }
 
-    const item: DocShareItem = {
-      id: `share-${Date.now()}`,
-      docId,
-      shareToken: `token-${Math.random().toString(36).slice(2, 10)}`,
+    const generation = this.sessionGeneration;
+    const result = await apiClient.createShare(docId, {
       permission,
-      allowExport,
-      hasPassword: !!password,
       password,
-      expiresAt: expiresDays ? new Date(Date.now() + expiresDays * 86400000).toISOString() : null,
-      createdAt: new Date().toISOString(),
-    };
-    list.push(item);
-    this.shares[docId] = list;
-    this.notify();
-
-    apiClient.createShare(docId, {
-      permission: permission.toString(),
-      password,
-      expiresAt: item.expiresAt,
+      expiresInDays: expiresDays,
       allowExport,
-    }).then((res) => {
-      item.id = res.id;
-      item.shareToken = res.shareToken;
+    });
+    const item: DocShareItem = { ...result };
+    if (generation === this.sessionGeneration) {
+      this.shares[docId] = [...(this.shares[docId] || []), item];
       this.notify();
-    }).catch((e) => console.warn('Create share failed on backend:', e));
+    }
 
     return item;
   }
 
-  public revokeShare(docIdOrShareId: string, shareId?: string): void {
+  public async revokeShare(docIdOrShareId: string, shareId?: string): Promise<void> {
     const targetShareId = shareId || docIdOrShareId;
+    const generation = this.sessionGeneration;
+    const result = await apiClient.deleteShare(targetShareId);
+    if (!result.success) throw new Error('服务端未确认撤销分享');
+    if (generation !== this.sessionGeneration) return;
     for (const docId of Object.keys(this.shares)) {
       this.shares[docId] = this.shares[docId].filter((s) => s.id !== targetShareId);
     }
     this.notify();
-    apiClient.deleteShare(targetShareId).catch((e) => {
-      console.warn('Revoke share failed on backend:', e);
-    });
   }
 
   // --- Search APIs ---

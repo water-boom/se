@@ -23,6 +23,7 @@ export interface DirectoryTreeProps {
   tags?: TagItem[];
   onSelectDoc: (docId: string) => void;
   onAddDoc?: (parentId: string | null) => void;
+  isCreatingDoc?: boolean;
   onMoveDoc?: (docId: string, targetParentId: string | null) => void;
   onRenameDoc?: (docId: string, newTitle: string) => void;
   onDeleteDoc?: (docId: string) => void;
@@ -37,6 +38,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   tags = [],
   onSelectDoc,
   onAddDoc,
+  isCreatingDoc = false,
   onMoveDoc,
   onRenameDoc,
   onDeleteDoc,
@@ -307,6 +309,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             <button
               type="button"
               title="新建子页面"
+              disabled={isCreatingDoc}
               onClick={(e) => {
                 e.stopPropagation();
                 onAddDoc?.(node.id);

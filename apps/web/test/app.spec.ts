@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { UserRole, DocumentTreeNode } from '@syncnote/shared';
 import App from '../src/App';
 import { DirectoryTree } from '../src/components/Tree/DirectoryTree';
 import { CollabEditor } from '../src/components/Editor/CollabEditor';
-import { kbStore } from '../src/services/knowledgeBaseStore';
+import { KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
+import { apiClient } from '../src/services/apiClient';
 
 describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () => {
   it('exports valid React components and shared types', () => {
@@ -64,8 +65,21 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     expect((fragment.get(0) as Y.XmlElement).nodeName).toBe('paragraph');
   });
 
-  it('synchronizes exclusive lock state with directory tree nodes dynamically', () => {
-    const doc = kbStore.createDoc(null, '锁状态联动测试页面');
+  it('synchronizes exclusive lock state with directory tree nodes dynamically', async () => {
+    const kbStore = new KnowledgeBaseStore();
+    (kbStore as any).activeWorkspaceId = 'ws-1';
+    vi.spyOn(apiClient, 'createDocument').mockResolvedValue({
+      id: 'doc-1', workspaceId: 'ws-1', parentId: null, treePath: '/doc-1/', rank: '0|100000:',
+      title: '锁状态联动测试页面', contentAst: {}, contentMd: '', currentVersion: 1,
+      isRestricted: false, isLocked: false, lockedBy: null, isDeleted: false,
+      createdBy: 'user-tester', effectivePermission: 'OWNER', createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    } as any);
+    vi.spyOn(apiClient, 'acquireLock').mockResolvedValue({
+      docId: 'doc-1', isLocked: true, lockedBy: 'user-tester', lockedAt: new Date().toISOString(), expiresInSeconds: 60,
+    });
+    vi.spyOn(apiClient, 'releaseLock').mockResolvedValue({ success: true });
+    const doc = await kbStore.createDoc(null, '锁状态联动测试页面');
     expect(doc).toBeDefined();
 
     // 1. Initially unlocked
@@ -74,17 +88,18 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     expect(found?.isLocked).toBe(false);
 
     // 2. Acquire exclusive lease lock
-    kbStore.acquireLock(doc.id, 'user-tester', '测试用户');
+    await kbStore.acquireLock(doc.id, 'user-tester', '测试用户');
     tree = kbStore.getTree();
     found = tree.find((n: any) => n.id === doc.id);
     expect(found?.isLocked).toBe(true);
     expect(found?.lockedBy).toBe('user-tester');
 
     // 3. Release lock
-    kbStore.releaseLock(doc.id);
+    await kbStore.releaseLock(doc.id);
     tree = kbStore.getTree();
     found = tree.find((n: any) => n.id === doc.id);
     expect(found?.isLocked).toBe(false);
     expect(found?.lockedBy).toBeNull();
+    vi.restoreAllMocks();
   });
 });

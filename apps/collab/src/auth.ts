@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { Redis } from 'ioredis';
+import dotenv from 'dotenv';
+import { fileURLToPath } from 'node:url';
 import { DocPermission, UserRole } from '@syncnote/shared';
 
 export interface DecodedJwtPayload {
@@ -12,10 +15,37 @@ export interface DecodedJwtPayload {
   shareToken?: string;
   allowExport?: boolean;
   exp?: number;
+  iat?: number;
+  sid?: string;
+  sessionExp?: number;
   [key: string]: any;
 }
 
+dotenv.config();
+dotenv.config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)) });
 export let prisma = new PrismaClient();
+const sessionRedis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
+  lazyConnect: true, maxRetriesPerRequest: 1, enableOfflineQueue: false,
+});
+sessionRedis.on('error', () => {});
+let customSessionChecker: ((payload: DecodedJwtPayload) => Promise<boolean>) | null = null;
+
+export function setCustomSessionChecker(checker: ((payload: DecodedJwtPayload) => Promise<boolean>) | null) {
+  customSessionChecker = checker;
+}
+
+export async function isSessionActive(payload: DecodedJwtPayload): Promise<boolean> {
+  if (payload.tokenType === 'share') return true;
+  if (customSessionChecker) return customSessionChecker(payload);
+  if (payload.tokenType !== 'access') return false;
+  const now = Math.floor(Date.now() / 1000);
+  if (!payload.sub || !payload.exp || payload.exp <= now || (!payload.sid && !payload.iat) ||
+      (payload.sessionExp && payload.sessionExp <= now)) return false;
+  const key = payload.sid || `legacy:${payload.sub}:${payload.iat}:${payload.exp}`;
+  if (sessionRedis.status === 'wait') await sessionRedis.connect();
+  if (sessionRedis.status !== 'ready') throw new Error('会话校验服务不可用');
+  return !(await sessionRedis.get(`auth:revoked:${key}`));
+}
 
 export function setPrismaClient(client: any) {
   prisma = client;
@@ -32,6 +62,7 @@ export function createJwtToken(
   const header = { alg: 'HS256', typ: 'JWT' };
   const fullPayload = {
     tokenType: payload.tokenType || 'access',
+    iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 7200,
     email: payload.email || 'user@syncnote.test',
     username: payload.username || 'TestUser',
@@ -64,7 +95,7 @@ export function verifyJwtToken(token: string, secret?: string): DecodedJwtPayloa
 
     const payloadStr = Buffer.from(payloadB64, 'base64url').toString('utf8');
     const payload = JSON.parse(payloadStr) as DecodedJwtPayload;
-    if (payload.exp && Math.floor(Date.now() / 1000) > payload.exp) {
+    if (payload.exp && Math.floor(Date.now() / 1000) >= payload.exp) {
       return null;
     }
     return payload;
@@ -95,8 +126,19 @@ export async function checkDocAccess(
   }
 
   // 1. 第一优先级：受控外链分享凭证（登录用户与匿名访客一视同仁，严禁 !userId 阻断）
-  if (sharePayload && sharePayload.docId === docId) {
-    const permUpper = (sharePayload.permission || 'READ').toUpperCase();
+  if (sharePayload) {
+    if (sharePayload.docId !== docId || !sharePayload.shareToken ||
+        (sharePayload.exp && Date.now() >= sharePayload.exp * 1000)) return DocPermission.NONE;
+    const share = await prisma.documentShare.findUnique({
+      where: { shareToken: sharePayload.shareToken },
+      include: { document: { select: { isDeleted: true } } },
+    });
+    if (!share || share.docId !== docId || !share.document || share.document.isDeleted ||
+        (share.expiresAt && share.expiresAt.getTime() <= Date.now()) ||
+        share.permission !== sharePayload.permission || share.allowExport !== sharePayload.allowExport) {
+      return DocPermission.NONE;
+    }
+    const permUpper = (share.permission || 'READ').toUpperCase();
     return permUpper === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
   }
 
