@@ -122,6 +122,19 @@ export function astToMarkdown(node: any): string {
     const text = (node.content || []).map(astToMarkdown).join('\n');
     return `> ${text}`;
   }
+  if (node.type === 'callout') {
+    const type = (node.attrs?.type || 'info').toUpperCase();
+    const icon = node.attrs?.icon ? ` ${node.attrs.icon}` : '';
+    const body = (node.content || []).map(astToMarkdown).join('\n');
+    const lines = body ? body.split('\n') : [''];
+    return `> [!${type}]${icon}\n` + lines.map((l: string) => `> ${l}`).join('\n');
+  }
+  if (node.type === 'image') {
+    const src = node.attrs?.src || '';
+    const alt = node.attrs?.alt || '';
+    const title = node.attrs?.title ? ` "${node.attrs.title}"` : '';
+    return `![${alt}](${src}${title})`;
+  }
   if (node.content) {
     return node.content.map(astToMarkdown).join('');
   }

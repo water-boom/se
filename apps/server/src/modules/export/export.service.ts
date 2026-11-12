@@ -153,7 +153,43 @@ export class ExportService {
       },
     );
 
-    const lines = processed.split(/\r?\n/);
+    const callouts: string[] = [];
+    const processedWithCallouts = processed.replace(
+      /(?:^|\n)>\s*\[!(INFO|SUCCESS|WARNING|DANGER|NOTE|TIP|IMPORTANT|CAUTION)\](?:\s+([^\n]+))?\r?\n((?:>[^\n]*(?:\r?\n|$))*)/gi,
+      (_, typeMatch, customIcon, bodyLines) => {
+        const rawType = typeMatch.toLowerCase();
+        let type = 'info';
+        if (['success', 'tip'].includes(rawType)) type = 'success';
+        else if (['warning', 'caution', 'important'].includes(rawType)) type = 'warning';
+        else if (['danger'].includes(rawType)) type = 'danger';
+        else type = 'info';
+
+        const defaultIcons: Record<string, string> = {
+          info: '💡',
+          success: '✅',
+          warning: '⚠️',
+          danger: '🚨',
+        };
+
+        const icon = (customIcon || '').trim() || defaultIcons[type] || '💡';
+        const cleanedLines = (bodyLines || '')
+          .split(/\r?\n/)
+          .map((l: string) => l.replace(/^>\s?/, ''))
+          .filter((l: string) => l.trim().length > 0);
+
+        const contentHtml = cleanedLines.length > 0
+          ? cleanedLines.map((l: string) => `<p>${inlineFormat(l)}</p>`).join('')
+          : '<p></p>';
+
+        const idx = callouts.length;
+        callouts.push(
+          `<div class="callout callout-${type}" data-type="callout" data-callout-type="${type}"><div class="callout-icon">${escapeHtml(icon)}</div><div class="callout-content">${contentHtml}</div></div>`
+        );
+        return `\n__CALLOUT_${idx}__\n`;
+      },
+    );
+
+    const lines = processedWithCallouts.split(/\r?\n/);
     const htmlLines: string[] = [];
     let inList = false;
     let inOrderedList = false;
@@ -163,6 +199,10 @@ export class ExportService {
         .replace(/`([^`]+)`/g, (_, code) => `<code>${escapeHtml(code)}</code>`)
         .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
         .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+        .replace(
+          /!\[([^\]]*)\]\(([^)]+)\)/g,
+          '<img src="$2" alt="$1" style="max-width: 100%; height: auto; border-radius: 8px; margin: 16px 0; border: 1px solid rgba(55,53,47,0.1);" />',
+        )
         .replace(
           /\[([^\]]+)\]\(([^)]+)\)/g,
           '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
@@ -184,7 +224,7 @@ export class ExportService {
         continue;
       }
 
-      if (trimmed.startsWith('__CODE_BLOCK_')) {
+      if (trimmed.startsWith('__CODE_BLOCK_') || trimmed.startsWith('__CALLOUT_')) {
         if (inList) {
           htmlLines.push('</ul>');
           inList = false;
@@ -286,6 +326,10 @@ export class ExportService {
       /__CODE_BLOCK_(\d+)__/g,
       (_, idx) => codeBlocks[Number(idx)],
     );
+    bodyHtml = bodyHtml.replace(
+      /__CALLOUT_(\d+)__/g,
+      (_, idx) => callouts[Number(idx)],
+    );
 
     const fullHtml = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -316,6 +360,15 @@ export class ExportService {
     hr { height: 0.25em; padding: 0; margin: 24px 0; background-color: #d0d7de; border: 0; }
     a { color: #0969da; text-decoration: none; }
     a:hover { text-decoration: underline; }
+    /* Callout container styles */
+    .callout { display: flex; align-items: flex-start; gap: 12px; margin: 16px 0; padding: 12px 16px; border-radius: 8px; border-width: 1px; border-style: solid; }
+    .callout .callout-icon { font-size: 1.25rem; line-height: 1.4; flex-shrink: 0; width: 24px; height: 24px; }
+    .callout .callout-content { flex: 1; min-width: 0; }
+    .callout .callout-content p { margin: 4px 0; }
+    .callout-info { background-color: #f0f7ff; border-color: #bae0ff; color: #1d39c4; }
+    .callout-success { background-color: #f6ffed; border-color: #b7eb8f; color: #135200; }
+    .callout-warning { background-color: #fffbe6; border-color: #ffe58f; color: #873800; }
+    .callout-danger { background-color: #fff1f0; border-color: #ffa39e; color: #820014; }
   </style>
 </head>
 <body>

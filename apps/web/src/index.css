@@ -176,14 +176,173 @@
 }
 
 .ProseMirror pre {
-  background-color: #f7f6f3;
-  color: #37352f;
+  background-color: #282c34;
+  color: #abb2bf;
   padding: 1rem 1.25rem;
-  border-radius: 4px;
+  border-radius: 6px;
   overflow-x: auto;
   margin: 1rem 0;
-  font-size: 0.9em;
+  font-size: 0.875rem;
+  line-height: 1.5;
   border: 1px solid #e9e7e4;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace;
+  position: relative;
+}
+
+.ProseMirror pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+  border-radius: 0;
+}
+
+/* Lowlight Syntax Highlighting (One Dark / GitHub style) */
+.hljs-comment,
+.hljs-quote {
+  color: #5c6370;
+  font-style: italic;
+}
+.hljs-doctag,
+.hljs-keyword,
+.hljs-formula {
+  color: #c678dd;
+}
+.hljs-section,
+.hljs-name,
+.hljs-selector-tag,
+.hljs-deletion,
+.hljs-subst {
+  color: #e06c75;
+}
+.hljs-literal {
+  color: #56b6c2;
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-meta .hljs-string {
+  color: #98c379;
+}
+.hljs-attr,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-type,
+.hljs-selector-class,
+.hljs-selector-attr,
+.hljs-selector-pseudo,
+.hljs-number {
+  color: #d19a66;
+}
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link,
+.hljs-meta,
+.hljs-selector-id,
+.hljs-title {
+  color: #61afef;
+}
+.hljs-built_in,
+.hljs-title.class_,
+.hljs-class .hljs-title {
+  color: #e5c07b;
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: bold;
+}
+
+/* Callout container styles */
+.ProseMirror .syncnote-callout,
+.syncnote-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 1rem 0;
+  padding: 12px 16px;
+  border-radius: 8px;
+  border-width: 1px;
+  border-style: solid;
+  transition: all 0.15s ease-in-out;
+}
+
+.ProseMirror .syncnote-callout .callout-icon,
+.syncnote-callout .callout-icon {
+  user-select: none;
+  font-size: 1.25rem;
+  line-height: 1.4;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
+.ProseMirror .syncnote-callout .callout-content,
+.syncnote-callout .callout-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.ProseMirror .syncnote-callout .callout-content > p {
+  margin: 0.25rem 0;
+}
+
+.ProseMirror .syncnote-callout .callout-content > :first-child {
+  margin-top: 0;
+}
+
+.ProseMirror .syncnote-callout .callout-content > :last-child {
+  margin-bottom: 0;
+}
+
+/* 4 Semantic Styles (Info: blue, Success: green, Warning: yellow, Danger: red) */
+/* Info (Blue) */
+.ProseMirror .syncnote-callout.callout-info,
+.syncnote-callout.callout-info {
+  background-color: #f0f7ff;
+  border-color: #bae0ff;
+  color: #0958d9;
+}
+.ProseMirror .syncnote-callout.callout-info .callout-content {
+  color: #1d39c4;
+}
+
+/* Success (Green) */
+.ProseMirror .syncnote-callout.callout-success,
+.syncnote-callout.callout-success {
+  background-color: #f6ffed;
+  border-color: #b7eb8f;
+  color: #389e0d;
+}
+.ProseMirror .syncnote-callout.callout-success .callout-content {
+  color: #135200;
+}
+
+/* Warning (Yellow / Amber) */
+.ProseMirror .syncnote-callout.callout-warning,
+.syncnote-callout.callout-warning {
+  background-color: #fffbe6;
+  border-color: #ffe58f;
+  color: #d46b08;
+}
+.ProseMirror .syncnote-callout.callout-warning .callout-content {
+  color: #873800;
+}
+
+/* Danger (Red) */
+.ProseMirror .syncnote-callout.callout-danger,
+.syncnote-callout.callout-danger {
+  background-color: #fff1f0;
+  border-color: #ffa39e;
+  color: #cf1322;
+}
+.ProseMirror .syncnote-callout.callout-danger .callout-content {
+  color: #820014;
 }
 
 .ProseMirror hr {
