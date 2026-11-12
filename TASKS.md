@@ -509,3 +509,77 @@
   pnpm test && pnpm typecheck && pnpm build
   ```
 * **DoD**：全工程编译打包通过，测试全部绿灯通过，Task-25 ~ Task-31 全部闭环核对通过。
+
+---
+
+## 阶段八：富媒体表现力闭环与科学排版系统 (Phase 8)
+
+### [x] Task-32: 正文拖拽图文混排与 MinIO S3 预签名直传/秒传打通
+* **目标模块**：`apps/web/src/components/Editor/CollabEditor.tsx`, `apps/web/src/services/apiClient.ts`, `apps/collab/src/serializer.ts`, `apps/server/src/modules/export/export.service.ts`
+* **设计参考**：`docs/01_需求分析文档.md` UC-08 & `docs/02_系统设计文档.md` (API-56, API-57)
+* **任务内容**：
+  1. `apps/web` 安装 `@tiptap/extension-image` 并挂载至编辑器 extensions；
+  2. 在 `apiClient.ts` 中封装 `uploadImagePipeline(file: File, docId: string)`：计算 SHA-256，调用 `presignUpload`（API-56），秒传直接复用，未命中则 PUT 直传 MinIO 并 `confirmUpload`（API-57）；
+  3. 在 `CollabEditor.tsx` 实现拖拽（Drop）与粘贴（Paste）拦截，在光标处插入占位骨架并在上传完成后原子化替换为 Image 节点；
+  4. Slash 指令增加 `/image` 动作；
+  5. 在 `apps/collab/src/serializer.ts` 与 `apps/server/src/modules/export/export.service.ts` 中补齐 `image` AST 节点与 Markdown `![alt](url)` 的双向序列化与 HTML/PDF 导出。
+* **验收命令**：
+  ```bash
+  pnpm --filter @syncnote/web test && pnpm typecheck && pnpm build
+  ```
+* **DoD**：本地图片拖拽/粘贴成功秒传或直传 MinIO 并内嵌渲染，Yjs 协同端即时同步，Markdown/HTML 导出保留图片。
+
+---
+
+### [x] Task-33: KaTeX 科学公式系统接入与全链路离线导出转译 (已由 PR #2 完成并合并)
+* **目标模块**：`apps/web/src/components/Editor/formula.ts`, `FormulaExtension.ts`, `FormulaText.tsx`, `apps/collab/test/persistence.spec.ts`
+* **设计参考**：PR #2 (commit `061483b` / `41ac8f9`)
+* **任务内容**：
+  1. `apps/web` 安装 `katex` 与 `@types/katex`；
+  2. 实现 `formula.ts` 与 `FormulaExtension.ts`，支持行内公式 `$formula$` 与独立块级公式 `$$formula$$` 实时渲染；
+  3. 支持点击公式编辑 LaTeX 源码，失焦后即时重新渲染；
+  4. Slash 指令增加行内与独立公式快捷模板；
+  5. 分享页 `PublicSharePage.tsx` 与版本比对 `VersionDrawer.tsx` 同步支持公式渲染，Yjs 协同增量持久化完整保留 LaTeX 源码。
+* **验收命令**：
+  ```bash
+  pnpm test && pnpm typecheck && pnpm build
+  ```
+* **DoD**：行内与独立块公式渲染精美无冲突，测试全绿，Yjs 协同同步无误。
+
+---
+
+### [ ] Task-34: 核心块级表达力增强（Callout 提示框、代码语法高亮与 Slash 指令扩充）
+* **目标模块**：`apps/web/src/components/Editor/CollabEditor.tsx`, `apps/web/src/components/Editor/extensions/`
+* **设计参考**：轨道 A 实施计划 Task-34
+* **任务内容**：
+  1. 封装 Callout 提示块组件（支持 4 种语义风格：Info, Success, Warning, Danger 及自定义 Emoji）；
+  2. 引入 `@tiptap/extension-code-block-lowlight` 与 `lowlight`，支持常用编程语言语法高亮与一键复制；
+  3. Slash 指令全量扩充（`/callout`, `/code`, `/image`, `/math`）；
+  4. 全链路序列化、导出与 Myers Diff 比对回归。
+* **验收命令**：
+  ```bash
+  pnpm test && pnpm typecheck && pnpm build
+  ```
+* **DoD**：Callout 与代码高亮交互完善，Slash 菜单扩充齐备，全仓测试全绿。
+
+---
+
+### [x] Task-36: 标准 Model Context Protocol (MCP) 服务端与外部 AI 协同协议
+* **目标模块**：`packages/mcp-server/src/client.ts`, `packages/mcp-server/src/server.ts`, `packages/mcp-server/src/tools.ts`, `packages/mcp-server/test/mcp.spec.ts`
+* **设计参考**：Task-36 规范定义与系统设计文档 API-60 / 排他锁 / 目录树规范
+* **任务内容**：
+  1. 在 `packages/mcp-server` 基于 `@modelcontextprotocol/sdk` 构建标准 Model Context Protocol (MCP) 服务端；
+  2. 实现六大核心工具：
+     - `list_workspaces`：获取可访问的工作空间列表；
+     - `get_page_tree`：获取指定工作空间的多级页面树与文档结构；
+     - `read_document`：读取单篇文档正文（Markdown 与 AST）及元数据；
+     - `acquire_lease_lock`：申请 60s 分布式 Redis 独占租约锁；
+     - `release_lease_lock`：释放文档独占租约锁；
+     - `search_workspace`：工作空间全文分词与 ACL 检索；
+  3. 通过 Bearer Token 鉴权无缝对接 SyncNote 后端 RESTful API 并支持标准响应解包与错误熔断；
+  4. 编写 `packages/mcp-server/test/mcp.spec.ts` 完整单元测试用例，覆盖全部 6 种工具的正常调用、异常熔断、参数校验与鉴权传播。
+* **验收命令**：
+  ```bash
+  pnpm --filter @syncnote/mcp-server test && pnpm --filter @syncnote/mcp-server typecheck
+  ```
+* **DoD**：全量 MCP 核心工具完备无遗漏，单元测试全部通过，类型检查 0 报错。
