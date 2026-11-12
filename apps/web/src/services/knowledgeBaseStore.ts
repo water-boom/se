@@ -770,16 +770,22 @@ export class KnowledgeBaseStore {
 
   public updateDocMeta(id: string, meta: { icon?: string | null; cover?: string | null }): void {
     const node = this.findDoc(id);
-    if (node) {
-      if (meta.icon !== undefined) {
-        node.icon = meta.icon;
-      }
-      if (meta.cover !== undefined) {
-        node.cover = meta.cover;
-      }
-      node.updatedAt = new Date().toISOString();
-      this.notify();
+    if (!node) return;
+
+    const iconChanged = meta.icon !== undefined && meta.icon !== node.icon;
+    const coverChanged = meta.cover !== undefined && meta.cover !== node.cover;
+    if (!iconChanged && !coverChanged) {
+      return;
     }
+
+    if (iconChanged) {
+      node.icon = meta.icon ?? null;
+    }
+    if (coverChanged) {
+      node.cover = meta.cover ?? null;
+    }
+    node.updatedAt = new Date().toISOString();
+    this.notify();
     apiClient.updateDocumentMeta(id, meta).catch((err) => {
       console.warn('Failed to persist doc meta to backend:', err);
     });

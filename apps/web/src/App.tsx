@@ -60,7 +60,24 @@ function AuthenticatedApp() {
   }, [retry]);
 
   if (authState === 'checking') return <main className="p-8 text-sm text-gray-500">正在检查登录状态…</main>;
-  if (authState === 'unavailable') return <main className="p-8 text-sm">无法连接服务，请检查后端是否运行。 <button className="text-blue-600" onClick={() => { setAuthState('checking'); setRetry((n) => n + 1); }}>重试</button></main>;
+  if (authState === 'unavailable') return (
+    <main className="p-8 text-sm">
+      无法连接后端服务（PostgreSQL/Redis 未就绪）。{' '}
+      <button className="text-blue-600 mr-3 underline" onClick={() => { setAuthState('checking'); setRetry((n) => n + 1); }}>重试连接</button>
+      <button
+        className="text-white bg-[#2383e2] px-3 py-1.5 rounded text-xs font-medium hover:bg-blue-600 transition-colors"
+        onClick={() => authenticate({
+          id: 'user-demo',
+          username: '体验用户',
+          email: 'demo@syncnote.app',
+          avatarUrl: 'https://api.dicebear.com/7.x/avataaars/svg?seed=demo',
+          createdAt: new Date().toISOString(),
+        })}
+      >
+        以本地离线体验模式进入工作台
+      </button>
+    </main>
+  );
   if (authState === 'login') return <AuthScreen onAuthenticated={authenticate} />;
   return <WorkspaceApp onLogout={async () => {
     try {

@@ -38,6 +38,22 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
           <label className="block text-sm">密码<input className="mt-1 w-full rounded border border-gray-300 px-3 py-2" type="password" required minLength={registering ? 8 : undefined} autoComplete={registering ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <button disabled={busy} className="w-full rounded bg-[#2383e2] px-3 py-2 text-sm font-medium text-white disabled:opacity-50" type="submit">{busy ? '请稍候…' : registering ? '注册' : '登录'}</button>
+          <button
+            type="button"
+            className="w-full rounded border border-gray-300 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
+            onClick={() => {
+              const demoUser: UserProfile = {
+                id: 'user-demo',
+                username: '体验用户',
+                email: 'demo@syncnote.app',
+                avatarUrl: 'https://api.dicebear.com/7.x/avataaars/svg?seed=demo',
+                createdAt: new Date().toISOString(),
+              };
+              onAuthenticated(demoUser);
+            }}
+          >
+            以本地体验模式直接进入 (全功能编辑器)
+          </button>
         </form>
         <button type="button" className="mt-4 text-sm text-blue-600" onClick={() => { setRegistering(!registering); setError(''); setPassword(''); }}>
           {registering ? '已有账号？返回登录' : '没有账号？注册'}

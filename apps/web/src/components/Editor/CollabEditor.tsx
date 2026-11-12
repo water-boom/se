@@ -300,20 +300,20 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     const yCover = ymeta.get('cover') as string | undefined | null;
     const yTitle = ymeta.get('title') as string | undefined;
 
-    if (yIcon) {
+    if (yIcon && yIcon !== docEmoji) {
       setDocEmoji(yIcon);
       kbStore.updateDocMeta(docId, { icon: yIcon });
-    } else {
+    } else if (!yIcon) {
       const docNode = kbStore.findDoc(docId);
       if (docNode?.icon) {
         ymeta.set('icon', docNode.icon);
       }
     }
 
-    if (yCover) {
+    if (yCover !== undefined && yCover !== coverGradient) {
       setCoverGradient(yCover);
       kbStore.updateDocMeta(docId, { cover: yCover });
-    } else {
+    } else if (yCover === undefined) {
       const docNode = kbStore.findDoc(docId);
       if (docNode?.cover) {
         ymeta.set('cover', docNode.cover);
@@ -349,7 +349,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     return () => {
       ymeta.unobserve(observer);
     };
-  }, [internalYdoc, docId, onTitleChange, title]);
+  }, [internalYdoc, docId]);
 
   const handleEmojiSelect = (emoji: string) => {
     setDocEmoji(emoji);
@@ -421,7 +421,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     if (!token) {
       setProvider(null);
       setIsConnected(false);
-      setIsSynced(false);
+      setIsSynced(true);
       return;
     }
 
@@ -494,7 +494,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       lockState.lockedBy === 'user-current' ||
       (apiClient.getCurrentUser()?.id && lockState.lockedBy === apiClient.getCurrentUser()?.id));
   const isLockedByOther = lockState.isLocked && !isLockedByMe;
-  const isEditorReadOnly = forceReadOnly || isLockedByOther || !isSynced;
+  const isEditorReadOnly = forceReadOnly || isLockedByOther || (provider ? !isSynced : false);
 
   // Floating Bubble selection toolbar coordinates
   const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null);
@@ -781,7 +781,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 isConnected ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-[#9b9a97]'
               }`}
             />
-            <span className="text-[#9b9a97]">{isSynced ? '协同已连接' : isConnected ? '正在同步' : '未连接（只读）'}</span>
+            <span className="text-[#9b9a97]">
+              {isSynced && isConnected
+                ? '协同已连接'
+                : isConnected
+                ? '正在同步'
+                : !provider
+                ? '本地模式（可编辑）'
+                : '未连接（只读）'}
+            </span>
           </div>
         </div>
 
