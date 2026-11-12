@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
+import TiptapImage from '@tiptap/extension-image';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import {
@@ -51,7 +52,8 @@ export function markdownToHtml(md: string): string {
       continue;
     }
 
-    // Format bold and code marks
+    // Format images, bold, and code marks
+    line = line.replace(/!\[(.*?)\]\((.*?)\)/g, '<img src="$2" alt="$1" class="my-4 max-w-full rounded-lg border border-[rgba(55,53,47,0.1)] shadow-xs" />');
     line = line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
     line = line.replace(/`(.*?)`/g, '<code>$1</code>');
 
@@ -174,6 +176,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   // Slash Command Menu state
   const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [slashMenuPos, setSlashMenuPos] = useState<{ top: number; left: number } | null>(null);
+
+  // Image Upload State
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Sync document metadata (icon, cover, title) on docId change or store update
   useEffect(() => {
@@ -443,6 +450,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         document: internalYdoc,
       }),
       FormulaExtension,
+      TiptapImage.configure({
+        inline: false,
+        allowBase64: true,
+      }),
     ],
     editable: !isEditorReadOnly,
     onSelectionUpdate: ({ editor: ed }) => {
@@ -522,6 +533,32 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     editor.commands.deleteRange({ from: Math.max(0, from - 1), to: from });
     action();
     setShowSlashMenu(false);
+  };
+
+  const handleImageUpload = async (file: File | Blob, customName?: string) => {
+    if (!editor || isEditorReadOnly) return;
+    const currentWs = kbStore.getActiveWorkspace();
+    const wsId = currentWs?.id || 'ws-default';
+    setIsUploadingImage(true);
+    setUploadError(null);
+    try {
+      const res = await apiClient.uploadImagePipeline(file, wsId, docId, customName);
+      editor.chain().focus().setImage({ src: res.fileUrl, alt: res.filename }).run();
+    } catch (err: any) {
+      console.error('图片上传失败:', err);
+      setUploadError(err?.message || '图片上传失败，请重试');
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      const file = files[0];
+      void handleImageUpload(file);
+      e.target.value = '';
+    }
   };
 
   const emojiOptions = ['📄', '📝', '💡', '🚀', '📌', '✨', '📚', '🎯', '⚙️', '🔍', '📋', '🎨', '💼', '📊', '⚡️', '🌟'];
@@ -959,6 +996,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 >
                   <Minus size={15} />
                 </button>
+                <button
+                  type="button"
+                  disabled={isUploadingImage}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="p-1 rounded hover:bg-[rgba(55,53,47,0.08)] text-[#787774] transition-colors"
+                  title="插入图片 (支持拖拽/粘贴/秒传)"
+                >
+                  {isUploadingImage ? (
+                    <div className="w-3.5 h-3.5 border-2 border-[#37352f] border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <ImageIcon size={15} />
+                  )}
+                </button>
               </div>
             </div>
 
@@ -1011,7 +1061,55 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           </div>
         )}
 
-        <div className="px-6 sm:px-8 py-8 max-w-[708px] mx-auto w-full">
+        {/* Uploading & Error Banners */}
+        {isUploadingImage && (
+          <div className="bg-blue-50/90 border-b border-blue-200/80 px-8 py-2 text-xs text-blue-900 flex items-center gap-2">
+            <div className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <span>正在通过 MinIO S3 预签名直传上传图片（计算 SHA-256 秒传去重）...</span>
+          </div>
+        )}
+        {uploadError && (
+          <div className="bg-rose-50/90 border-b border-rose-200/80 px-8 py-2 text-xs text-rose-800 flex items-center justify-between">
+            <span>图片上传异常：{uploadError}</span>
+            <button type="button" onClick={() => setUploadError(null)} className="text-rose-600 hover:text-rose-900 font-bold px-1">×</button>
+          </div>
+        )}
+
+        <div
+          className="px-6 sm:px-8 py-8 max-w-[708px] mx-auto w-full"
+          onPaste={(e) => {
+            if (isEditorReadOnly) return;
+            const items = e.clipboardData?.items;
+            if (!items) return;
+            for (let i = 0; i < items.length; i++) {
+              if (items[i].type.startsWith('image/')) {
+                const file = items[i].getAsFile();
+                if (file) {
+                  e.preventDefault();
+                  void handleImageUpload(file, `pasted-image-${Date.now()}.png`);
+                  return;
+                }
+              }
+            }
+          }}
+          onDragOver={(e) => {
+            if (isEditorReadOnly) return;
+            if (e.dataTransfer?.types?.includes('Files')) {
+              e.preventDefault();
+            }
+          }}
+          onDrop={(e) => {
+            if (isEditorReadOnly) return;
+            const files = e.dataTransfer?.files;
+            if (files && files.length > 0) {
+              const file = files[0];
+              if (file.type.startsWith('image/')) {
+                e.preventDefault();
+                void handleImageUpload(file);
+              }
+            }
+          }}
+        >
           {/* Header Hover Actions: Add Icon & Add Cover (Notion Signature) */}
           <div className="group mb-4">
             <div className="flex items-center gap-2 text-xs text-[#9b9a97] opacity-0 group-hover:opacity-100 transition-opacity mb-2">
@@ -1242,6 +1340,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             <span className="w-3.5 text-center font-serif italic">ƒ</span>
             <span>独立公式 ($$...$$)</span>
           </button>
+          <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => fileInputRef.current?.click())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <ImageIcon size={14} className="text-[#787774]" />
+            <span>插入图片 (Image / 秒传)</span>
+          </button>
         </div>
       )}
 
@@ -1311,6 +1418,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           </button>
         </div>
       )}
+
+      {/* Hidden File Input for Image Upload */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        accept="image/*"
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
     </div>
   );
 };

@@ -122,6 +122,12 @@ export function astToMarkdown(node: any): string {
     const text = (node.content || []).map(astToMarkdown).join('\n');
     return `> ${text}`;
   }
+  if (node.type === 'image') {
+    const src = node.attrs?.src || '';
+    const alt = node.attrs?.alt || '';
+    const title = node.attrs?.title ? ` "${node.attrs.title}"` : '';
+    return `![${alt}](${src}${title})`;
+  }
   if (node.content) {
     return node.content.map(astToMarkdown).join('');
   }

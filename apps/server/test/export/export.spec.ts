@@ -624,6 +624,26 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
       expect(html).not.toContain('<p><pre>');
     });
 
+    it('API-61: exports document in HTML correctly rendering inline and standalone images', async () => {
+      documentDb.set('doc-image', {
+        id: 'doc-image',
+        workspaceId: 'ws-1',
+        title: '包含图片的架构文档',
+        contentMd: '# 架构图解\n\n架构设计如下：\n\n![时序流程图](https://minio.local/syncnote-assets/flow.png)\n',
+        isDeleted: false,
+        isRestricted: false,
+        treePath: '/doc-image/',
+        createdBy: 'user-editor',
+      });
+
+      const result = await exportService.exportDocument('doc-image', 'html', {
+        id: 'user-viewer',
+      });
+      const html = result.buffer.toString('utf-8');
+      expect(html).toContain('<img src="https://minio.local/syncnote-assets/flow.png" alt="时序流程图"');
+      expect(html).toContain('border-radius: 8px');
+    });
+
     it('API-61: exports document in PDF format generating compliant PDF binary stream with line wrapping', async () => {
       const result = await exportService.exportDocument('doc-normal', 'pdf', {
         id: 'user-viewer',

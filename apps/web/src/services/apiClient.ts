@@ -21,6 +21,9 @@ import {
   AuditLogDto,
   WorkspaceStorageStatsDto,
   AttachmentDto,
+  PresignUploadDto,
+  PresignUploadResponse,
+  ConfirmUploadDto,
 } from '@syncnote/shared';
 
 export const API_BASE_URL =
@@ -29,6 +32,16 @@ export const API_BASE_URL =
 
 export class ApiRequestError extends Error {
   constructor(message: string, public readonly status: number) { super(message); }
+}
+
+/**
+ * Calculate SHA-256 hex string for a given File or Blob
+ */
+export async function computeFileSha256(file: Blob): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export class ApiClient {
@@ -515,6 +528,86 @@ export class ApiClient {
 
   async getAttachmentDownloadUrl(attId: string): Promise<{ downloadUrl: string; filename: string }> {
     return this.request<{ downloadUrl: string; filename: string }>(`/attachments/${attId}/download`);
+  }
+
+  async presignUpload(dto: PresignUploadDto): Promise<PresignUploadResponse> {
+    return this.request<PresignUploadResponse>('/attachments/presign-upload', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+  }
+
+  async confirmUpload(dto: ConfirmUploadDto): Promise<AttachmentDto> {
+    return this.request<AttachmentDto>('/attachments/confirm', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+  }
+
+  /**
+   * Complete image upload pipeline:
+   * 1. Compute SHA-256
+   * 2. Presign / deduplication check
+   * 3. S3 PUT direct upload if not already existed
+   * 4. Confirm upload
+   */
+  async uploadImagePipeline(
+    file: File | Blob,
+    workspaceId?: string,
+    docId?: string,
+    customFilename?: string,
+  ): Promise<{ fileUrl: string; attachmentId: string; filename: string; isExisted: boolean }> {
+    const filename = customFilename || (file instanceof File ? file.name : 'pasted-image.png');
+    const mimeType = file.type || 'image/png';
+    const sha256 = await computeFileSha256(file);
+
+    const presignRes = await this.presignUpload({
+      workspaceId,
+      docId,
+      filename,
+      mimeType,
+      fileSize: file.size,
+      fileSha256: sha256,
+    });
+
+    if (presignRes.isHitDeduplication) {
+      const downloadInfo = await this.getAttachmentDownloadUrl(presignRes.attachmentId);
+      return {
+        fileUrl: downloadInfo.downloadUrl,
+        attachmentId: presignRes.attachmentId,
+        filename,
+        isExisted: true,
+      };
+    }
+
+    if (!presignRes.uploadUrl) {
+      throw new Error('未获取到有效预签名上传地址');
+    }
+
+    const uploadRes = await fetch(presignRes.uploadUrl, {
+      method: 'PUT',
+      body: file,
+      headers: {
+        'Content-Type': mimeType,
+      },
+    });
+
+    if (!uploadRes.ok) {
+      throw new Error(`直传对象存储失败: HTTP ${uploadRes.status}`);
+    }
+
+    await this.confirmUpload({
+      attachmentId: presignRes.attachmentId,
+    });
+
+    const downloadInfo = await this.getAttachmentDownloadUrl(presignRes.attachmentId);
+
+    return {
+      fileUrl: downloadInfo.downloadUrl,
+      attachmentId: presignRes.attachmentId,
+      filename,
+      isExisted: false,
+    };
   }
 }
 
