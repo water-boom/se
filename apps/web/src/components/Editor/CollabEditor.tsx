@@ -46,8 +46,12 @@ export function markdownToHtml(md: string): string {
     /```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g,
     (_, lang, code) => {
       const idx = codeBlocks.length;
+      const escapedCode = code
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
       codeBlocks.push(
-        `<pre><code class="language-${lang}">${code.trimEnd()}</code></pre>`,
+        `<pre><code class="language-${lang}">${escapedCode.trimEnd()}</code></pre>`,
       );
       return `__CODE_BLOCK_${idx}__`;
     },
@@ -77,8 +81,15 @@ export function markdownToHtml(md: string): string {
         .map((l: string) => l.replace(/^>\s?/, ''))
         .filter((l: string) => l.trim().length > 0);
 
+      const formatInline = (text: string) => {
+        let t = text;
+        t = t.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+        t = t.replace(/`(.*?)`/g, '<code>$1</code>');
+        return t;
+      };
+
       const contentHtml = cleanedLines.length > 0
-        ? cleanedLines.map((l: string) => `<p>${l}</p>`).join('')
+        ? cleanedLines.map((l: string) => `<p>${formatInline(l)}</p>`).join('')
         : '<p></p>';
 
       const idx = callouts.length;
@@ -112,7 +123,7 @@ export function markdownToHtml(md: string): string {
       continue;
     }
     // Format images, bold, and code marks
-    line = line.replace(/!\[(.*?)\]\((.*?)\)/g, '<img src="$2" alt="$1" class="my-4 max-w-full rounded-lg border border-[rgba(55,53,47,0.1)] shadow-xs" />');
+    line = line.replace(/!\[(.*?)\]\((.*?)(?:\s+"(.*?)")?\)/g, '<img src="$2" alt="$1" class="my-4 max-w-full rounded-lg border border-[rgba(55,53,47,0.1)] shadow-xs" />');
     line = line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
     line = line.replace(/`(.*?)`/g, '<code>$1</code>');
 
