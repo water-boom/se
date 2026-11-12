@@ -561,3 +561,25 @@
   pnpm test && pnpm typecheck && pnpm build
   ```
 * **DoD**：Callout 与代码高亮交互完善，Slash 菜单扩充齐备，全仓测试全绿。
+
+---
+
+### [x] Task-36: 标准 Model Context Protocol (MCP) 服务端与外部 AI 协同协议
+* **目标模块**：`packages/mcp-server/src/client.ts`, `packages/mcp-server/src/server.ts`, `packages/mcp-server/src/tools.ts`, `packages/mcp-server/test/mcp.spec.ts`
+* **设计参考**：Task-36 规范定义与系统设计文档 API-60 / 排他锁 / 目录树规范
+* **任务内容**：
+  1. 在 `packages/mcp-server` 基于 `@modelcontextprotocol/sdk` 构建标准 Model Context Protocol (MCP) 服务端；
+  2. 实现六大核心工具：
+     - `list_workspaces`：获取可访问的工作空间列表；
+     - `get_page_tree`：获取指定工作空间的多级页面树与文档结构；
+     - `read_document`：读取单篇文档正文（Markdown 与 AST）及元数据；
+     - `acquire_lease_lock`：申请 60s 分布式 Redis 独占租约锁；
+     - `release_lease_lock`：释放文档独占租约锁；
+     - `search_workspace`：工作空间全文分词与 ACL 检索；
+  3. 通过 Bearer Token 鉴权无缝对接 SyncNote 后端 RESTful API 并支持标准响应解包与错误熔断；
+  4. 编写 `packages/mcp-server/test/mcp.spec.ts` 完整单元测试用例，覆盖全部 6 种工具的正常调用、异常熔断、参数校验与鉴权传播。
+* **验收命令**：
+  ```bash
+  pnpm --filter @syncnote/mcp-server test && pnpm --filter @syncnote/mcp-server typecheck
+  ```
+* **DoD**：全量 MCP 核心工具完备无遗漏，单元测试全部通过，类型检查 0 报错。
