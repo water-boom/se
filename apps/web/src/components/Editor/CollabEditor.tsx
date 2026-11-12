@@ -35,10 +35,61 @@ import { kbStore, LockState, BreadcrumbItem } from '../../services/knowledgeBase
 import { apiClient } from '../../services/apiClient';
 import { SubpageGallery } from './SubpageGallery';
 import { FormulaExtension } from './FormulaExtension';
+import { CalloutExtension, CalloutType } from './CalloutExtension';
+import { CodeBlockExtension } from './CodeBlockExtension';
 
 export function markdownToHtml(md: string): string {
   if (!md) return '<p></p>';
-  const lines = md.split('\n');
+
+  const codeBlocks: string[] = [];
+  const processed = md.replace(
+    /```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g,
+    (_, lang, code) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push(
+        `<pre><code class="language-${lang}">${code.trimEnd()}</code></pre>`,
+      );
+      return `__CODE_BLOCK_${idx}__`;
+    },
+  );
+
+  const callouts: string[] = [];
+  const processedWithCallouts = processed.replace(
+    /(?:^|\n)>\s*\[!(INFO|SUCCESS|WARNING|DANGER|NOTE|TIP|IMPORTANT|CAUTION)\](?:\s+([^\n]+))?\r?\n((?:>[^\n]*(?:\r?\n|$))*)/gi,
+    (_, typeMatch, customIcon, bodyLines) => {
+      const rawType = typeMatch.toLowerCase();
+      let type: CalloutType = 'info';
+      if (['success', 'tip'].includes(rawType)) type = 'success';
+      else if (['warning', 'caution', 'important'].includes(rawType)) type = 'warning';
+      else if (['danger'].includes(rawType)) type = 'danger';
+      else type = 'info';
+
+      const defaultIcons: Record<CalloutType, string> = {
+        info: '💡',
+        success: '✅',
+        warning: '⚠️',
+        danger: '🚨',
+      };
+
+      const icon = (customIcon || '').trim() || defaultIcons[type] || '💡';
+      const cleanedLines = (bodyLines || '')
+        .split(/\r?\n/)
+        .map((l: string) => l.replace(/^>\s?/, ''))
+        .filter((l: string) => l.trim().length > 0);
+
+      const contentHtml = cleanedLines.length > 0
+        ? cleanedLines.map((l: string) => `<p>${l}</p>`).join('')
+        : '<p></p>';
+
+      const idx = callouts.length;
+      callouts.push(
+        `<div class="syncnote-callout callout-${type}" data-type="callout" data-callout-type="${type}"><div class="callout-icon" contenteditable="false">${icon}</div><div class="callout-content">${contentHtml}</div></div>`
+      );
+      return `\n__CALLOUT_${idx}__\n`;
+    },
+  );
+
+  const lines = processedWithCallouts.split('\n');
   const result: string[] = [];
   let inList = false;
 
@@ -52,6 +103,14 @@ export function markdownToHtml(md: string): string {
       continue;
     }
 
+    if (line.startsWith('__CODE_BLOCK_') || line.startsWith('__CALLOUT_')) {
+      if (inList) {
+        result.push('</ul>');
+        inList = false;
+      }
+      result.push(line);
+      continue;
+    }
     // Format images, bold, and code marks
     line = line.replace(/!\[(.*?)\]\((.*?)\)/g, '<img src="$2" alt="$1" class="my-4 max-w-full rounded-lg border border-[rgba(55,53,47,0.1)] shadow-xs" />');
     line = line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
@@ -86,7 +145,11 @@ export function markdownToHtml(md: string): string {
     result.push('</ul>');
   }
 
-  return result.join('');
+  let finalHtml = result.join('');
+  finalHtml = finalHtml.replace(/__CODE_BLOCK_(\d+)__/g, (_, idx) => codeBlocks[Number(idx)]);
+  finalHtml = finalHtml.replace(/__CALLOUT_(\d+)__/g, (_, idx) => callouts[Number(idx)]);
+
+  return finalHtml;
 }
 
 export interface CollabUser {
@@ -182,6 +245,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Code Block Floating Copy Button state
+  const [hoveredCodePre, setHoveredCodePre] = useState<{
+    top: number;
+    right: number;
+    code: string;
+  } | null>(null);
+  const [copiedCodeSuccess, setCopiedCodeSuccess] = useState(false);
   // Sync document metadata (icon, cover, title) on docId change or store update
   useEffect(() => {
     const syncDocState = () => {
@@ -445,6 +515,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     extensions: [
       StarterKit.configure({
         undoRedo: false,
+        codeBlock: false,
       }),
       Collaboration.configure({
         document: internalYdoc,
@@ -454,6 +525,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         inline: false,
         allowBase64: true,
       }),
+      CodeBlockExtension,
+      CalloutExtension,
     ],
     editable: !isEditorReadOnly,
     onSelectionUpdate: ({ editor: ed }) => {
@@ -535,6 +608,48 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     setShowSlashMenu(false);
   };
 
+  const handleEditorMouseMove = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    const pre = target.closest('pre');
+    if (pre && pre.closest('.ProseMirror')) {
+      const rect = pre.getBoundingClientRect();
+      const codeEl = pre.querySelector('code');
+      const text = codeEl?.textContent || pre.textContent || '';
+      setHoveredCodePre({
+        top: rect.top + 8,
+        right: window.innerWidth - rect.right + 8,
+        code: text,
+      });
+    } else {
+      if (hoveredCodePre && !target.closest('.code-floating-copy-btn')) {
+        setHoveredCodePre(null);
+      }
+    }
+  };
+
+  const handleEditorClick = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+
+    // Callout icon click: cycle semantic style
+    const calloutIconEl = target.closest('.callout-icon');
+    if (calloutIconEl && editor && !isEditorReadOnly) {
+      const calloutEl = calloutIconEl.closest('[data-type="callout"]');
+      if (calloutEl) {
+        const currentType = (calloutEl.getAttribute('data-callout-type') || 'info') as CalloutType;
+        const typeCycle: Record<CalloutType, { nextType: CalloutType; nextIcon: string }> = {
+          info: { nextType: 'success', nextIcon: '✅' },
+          success: { nextType: 'warning', nextIcon: '⚠️' },
+          warning: { nextType: 'danger', nextIcon: '🚨' },
+          danger: { nextType: 'info', nextIcon: '💡' },
+        };
+        const next = typeCycle[currentType] || typeCycle.info;
+        (editor.chain().focus() as any).updateCalloutAttrs({
+          type: next.nextType,
+          icon: next.nextIcon,
+        }).run();
+      }
+    }
+  };
   const handleImageUpload = async (file: File | Blob, customName?: string) => {
     if (!editor || isEditorReadOnly) return;
     const currentWs = kbStore.getActiveWorkspace();
@@ -1231,7 +1346,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           </div>
 
           {/* ProseMirror Content Canvas */}
-          <div className="min-h-[380px] pb-12">
+          <div
+            className="min-h-[380px] pb-12"
+            onMouseMove={handleEditorMouseMove}
+            onClick={handleEditorClick}
+          >
             <EditorContent editor={editor} />
           </div>
 
@@ -1343,6 +1462,47 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
           <button
             type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleCodeBlock().run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <Code size={14} className="text-[#787774]" />
+            <span>代码块 (Code Block / 高亮)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'info' }).run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <AlertCircle size={14} className="text-blue-500" />
+            <span>信息提示框 (Info Callout 💡)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'success' }).run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <AlertCircle size={14} className="text-emerald-500" />
+            <span>成功提示框 (Success Callout ✅)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'warning' }).run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <AlertCircle size={14} className="text-amber-500" />
+            <span>警告提示框 (Warning Callout ⚠️)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'danger' }).run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <AlertCircle size={14} className="text-rose-500" />
+            <span>危险提示框 (Danger Callout 🚨)</span>
+          </button>
+          <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
+          <button
+            type="button"
             onClick={() => executeSlashCommand(() => fileInputRef.current?.click())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
@@ -1404,6 +1564,26 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           >
             <Code size={13} />
           </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+            className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
+              editor.isActive('codeBlock') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+            }`}
+            title="代码块"
+          >
+            <span className="text-[11px] font-mono font-bold leading-none px-0.5">{'</>'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => (editor.chain().focus() as any).toggleCallout().run()}
+            className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
+              editor.isActive('callout') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+            }`}
+            title="提示框"
+          >
+            <AlertCircle size={13} />
+          </button>
           <div className="w-px h-3.5 bg-gray-600 mx-1" />
           <button
             type="button"
@@ -1419,6 +1599,34 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         </div>
       )}
 
+      {/* 6. Floating Code Block Copy Button */}
+      {hoveredCodePre && (
+        <button
+          type="button"
+          style={{
+            position: 'fixed',
+            top: `${hoveredCodePre.top}px`,
+            right: `${hoveredCodePre.right}px`,
+            zIndex: 40,
+          }}
+          onClick={() => {
+            navigator.clipboard?.writeText(hoveredCodePre.code);
+            setCopiedCodeSuccess(true);
+            setTimeout(() => setCopiedCodeSuccess(false), 1500);
+          }}
+          className="code-floating-copy-btn px-2.5 py-1 rounded bg-[#3b4048]/90 hover:bg-[#4b5263] text-gray-200 hover:text-white text-xs font-mono shadow-md border border-white/10 flex items-center gap-1 transition-all"
+          title="复制代码"
+        >
+          {copiedCodeSuccess ? (
+            <span className="text-emerald-400 font-sans">已复制 ✓</span>
+          ) : (
+            <>
+              <Code size={12} />
+              <span>复制</span>
+            </>
+          )}
+        </button>
+      )}
       {/* Hidden File Input for Image Upload */}
       <input
         type="file"

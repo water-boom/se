@@ -548,7 +548,7 @@
 
 ---
 
-### [ ] Task-34: 核心块级表达力增强（Callout 提示框、代码语法高亮与 Slash 指令扩充）
+### [x] Task-34: 核心块级表达力增强（Callout 提示框、代码语法高亮与 Slash 指令扩充）
 * **目标模块**：`apps/web/src/components/Editor/CollabEditor.tsx`, `apps/web/src/components/Editor/extensions/`
 * **设计参考**：轨道 A 实施计划 Task-34
 * **任务内容**：
