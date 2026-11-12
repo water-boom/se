@@ -416,12 +416,14 @@ export class ApiClient {
     docId: string,
     content: string,
     parentId?: string,
+    anchorMarkId?: string | null,
   ): Promise<CommentDto> {
     return this.request<CommentDto>(`/documents/${docId}/comments`, {
       method: 'POST',
       body: JSON.stringify({
         content,
         parentId,
+        anchorMarkId: anchorMarkId || undefined,
       }),
     });
   }

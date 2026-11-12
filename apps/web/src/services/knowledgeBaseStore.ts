@@ -1125,15 +1125,51 @@ export class KnowledgeBaseStore {
   }
 
   public async loadComments(docId: string): Promise<CommentDto[]> {
-    const list = await apiClient.getComments(docId);
-    this.comments[docId] = list;
-    this.notify();
-    return list;
+    try {
+      const list = await apiClient.getComments(docId);
+      this.comments[docId] = list;
+      this.notify();
+      return list;
+    } catch {
+      return this.comments[docId] || [];
+    }
   }
 
-  public async addComment(docId: string, content: string): Promise<CommentDto> {
+  public async addComment(
+    docId: string,
+    content: string,
+    anchorMarkId?: string | null,
+  ): Promise<CommentDto> {
     const generation = this.sessionGeneration;
-    const comment = await apiClient.createComment(docId, content);
+    let comment: CommentDto;
+    try {
+      comment = await apiClient.createComment(docId, content, undefined, anchorMarkId);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (
+        msg.includes('fetch') ||
+        msg.includes('Failed to fetch') ||
+        msg.includes('Network') ||
+        err?.cause?.code === 'ECONNREFUSED'
+      ) {
+        comment = {
+          id: anchorMarkId || `local-comment-${Date.now()}`,
+          docId,
+          parentId: null,
+          anchorMarkId: anchorMarkId || null,
+          content,
+          isResolved: false,
+          authorId: apiClient.getCurrentUser()?.id || 'local-user',
+          authorName: apiClient.getCurrentUser()?.username || '本地用户',
+          authorAvatar: null,
+          replies: [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        throw err;
+      }
+    }
     if (generation === this.sessionGeneration) {
       this.comments[docId] = [...(this.comments[docId] || []), comment];
       this.notify();

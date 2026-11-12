@@ -30,13 +30,18 @@ import {
   Image as ImageIcon,
   X,
   Type,
+  Send,
+  CheckCircle2,
+  Trash2,
 } from 'lucide-react';
+import { CommentDto } from '@syncnote/shared';
 import { kbStore, LockState, BreadcrumbItem } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { SubpageGallery } from './SubpageGallery';
 import { FormulaExtension } from './FormulaExtension';
 import { CalloutExtension, CalloutType } from './CalloutExtension';
 import { CodeBlockExtension } from './CodeBlockExtension';
+import { CommentMark } from './extensions/CommentExtension';
 
 export function markdownToHtml(md: string): string {
   if (!md) return '<p></p>';
@@ -264,6 +269,33 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     code: string;
   } | null>(null);
   const [copiedCodeSuccess, setCopiedCodeSuccess] = useState(false);
+
+  // Inline Comment states (Floating Companion Bubble & Popover)
+  const [showCommentCreator, setShowCommentCreator] = useState(false);
+  const [commentCreatorPos, setCommentCreatorPos] = useState<{ top: number; left: number } | null>(null);
+  const [commentCreatorText, setCommentCreatorText] = useState('');
+  const [selectedCommentRange, setSelectedCommentRange] = useState<{ from: number; to: number; text: string } | null>(null);
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+  const [activeCommentPos, setActiveCommentPos] = useState<{ top: number; left: number } | null>(null);
+  const [activeReplyText, setActiveReplyText] = useState('');
+  const [docComments, setDocComments] = useState<CommentDto[]>(() => kbStore.getComments(docId));
+  const commentCreatorRef = useRef<HTMLDivElement>(null);
+  const commentThreadCardRef = useRef<HTMLDivElement>(null);
+
+  // Sync comments from kbStore
+  useEffect(() => {
+    const syncComments = () => {
+      setDocComments([...kbStore.getComments(docId)]);
+    };
+    syncComments();
+    const unsub = kbStore.subscribe(syncComments);
+    return () => unsub();
+  }, [docId]);
+
+  useEffect(() => {
+    void kbStore.loadComments(docId);
+  }, [docId]);
+
   // Sync document metadata (icon, cover, title) on docId change or store update
   useEffect(() => {
     const syncDocState = () => {
@@ -410,8 +442,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   // Close menus on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as HTMLElement;
+      if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportMenuOpen(false);
+      }
+      if (commentCreatorRef.current && !commentCreatorRef.current.contains(target)) {
+        if (!target.closest('.syncnote-bubble-toolbar') && !target.closest('.syncnote-comment-btn')) {
+          setShowCommentCreator(false);
+        }
+      }
+      if (commentThreadCardRef.current && !commentThreadCardRef.current.contains(target)) {
+        if (!target.closest('.syncnote-comment-mark')) {
+          setActiveCommentId(null);
+        }
       }
       setShowEmojiPicker(false);
       setShowCoverPicker(false);
@@ -547,6 +590,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       }),
       CodeBlockExtension,
       CalloutExtension,
+      CommentMark,
     ],
     editable: !isEditorReadOnly,
     onSelectionUpdate: ({ editor: ed }) => {
@@ -650,7 +694,23 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const handleEditorClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
 
-    // Callout icon click: cycle semantic style
+    // 1. Comment mark click: open companion thread card
+    const markEl = target.closest('.syncnote-comment-mark') as HTMLElement | null;
+    if (markEl) {
+      const commentId = markEl.getAttribute('data-comment-id');
+      if (commentId) {
+        const rect = markEl.getBoundingClientRect();
+        setActiveCommentId(commentId);
+        setActiveCommentPos({
+          top: rect.bottom + 8,
+          left: Math.max(20, Math.min(window.innerWidth - 340, rect.left)),
+        });
+        setActiveReplyText('');
+        return;
+      }
+    }
+
+    // 2. Callout icon click: cycle semantic style
     const calloutIconEl = target.closest('.callout-icon');
     if (calloutIconEl && editor && !isEditorReadOnly) {
       const calloutEl = calloutIconEl.closest('[data-type="callout"]');
@@ -705,6 +765,124 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     { name: '暮光紫霞', gradient: 'linear-gradient(135deg, #e0c3fc 0%, #8ec5fc 100%)' },
     { name: '极简银灰', gradient: 'linear-gradient(135deg, #eef2f3 0%, #8e9eab 100%)' },
   ];
+
+  const handleCreateInlineComment = async () => {
+    if (!commentCreatorText.trim() || !selectedCommentRange || !editor) return;
+    const anchorMarkId = `comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const { from, to } = selectedCommentRange;
+
+    editor
+      .chain()
+      .focus()
+      .setTextSelection({ from, to })
+      .setComment({ commentId: anchorMarkId, isResolved: false })
+      .run();
+
+    try {
+      const created = await kbStore.addComment(docId, commentCreatorText.trim(), anchorMarkId);
+      setDocComments((prev) => {
+        if (prev.some((c) => c.anchorMarkId === anchorMarkId || c.id === created.id)) return prev;
+        return [...prev, created];
+      });
+    } catch {
+      const fallback: CommentDto = {
+        id: anchorMarkId,
+        docId,
+        parentId: null,
+        anchorMarkId,
+        content: commentCreatorText.trim(),
+        isResolved: false,
+        authorId: apiClient.getCurrentUser()?.id || 'local-user',
+        authorName: apiClient.getCurrentUser()?.username || '本地用户',
+        authorAvatar: null,
+        replies: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setDocComments((prev) => [...prev, fallback]);
+    }
+
+    setShowCommentCreator(false);
+    setCommentCreatorText('');
+    setSelectedCommentRange(null);
+  };
+
+  const handleToggleResolveInline = async (commentId: string) => {
+    try {
+      await kbStore.toggleResolveComment(docId, commentId);
+    } catch {
+      // offline fallback
+    }
+    setDocComments((prev) =>
+      prev.map((c) => {
+        if (c.id === commentId || c.anchorMarkId === commentId) {
+          return { ...c, isResolved: !c.isResolved };
+        }
+        return c;
+      }),
+    );
+    const updated = docComments.find((c) => c.id === commentId || c.anchorMarkId === commentId);
+    const isNowResolved = !updated?.isResolved;
+    const markEls = document.querySelectorAll(`[data-comment-id="${commentId}"]`);
+    markEls.forEach((el) => {
+      if (isNowResolved) {
+        el.classList.add('resolved');
+      } else {
+        el.classList.remove('resolved');
+      }
+    });
+  };
+
+  const handleAddInlineReply = async (parentCommentId: string) => {
+    if (!activeReplyText.trim()) return;
+    try {
+      await kbStore.addReply(docId, parentCommentId, activeReplyText.trim());
+    } catch {
+      // offline reply fallback
+    }
+    const newReply: CommentDto = {
+      id: `reply-${Date.now()}`,
+      docId,
+      parentId: parentCommentId,
+      anchorMarkId: null,
+      content: activeReplyText.trim(),
+      isResolved: false,
+      authorId: apiClient.getCurrentUser()?.id || 'local-user',
+      authorName: apiClient.getCurrentUser()?.username || '本地用户',
+      authorAvatar: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    setDocComments((prev) =>
+      prev.map((c) => {
+        if (c.id === parentCommentId || c.anchorMarkId === parentCommentId) {
+          return {
+            ...c,
+            replies: [...(c.replies || []), newReply],
+          };
+        }
+        return c;
+      }),
+    );
+    setActiveReplyText('');
+  };
+
+  const handleDeleteInlineComment = async (commentId: string, anchorMarkId?: string | null) => {
+    try {
+      await kbStore.deleteComment(docId, commentId);
+    } catch {
+      // offline delete
+    }
+    setDocComments((prev) => prev.filter((c) => c.id !== commentId && c.anchorMarkId !== commentId));
+    setActiveCommentId(null);
+    setActiveCommentPos(null);
+    if (anchorMarkId) {
+      const markEls = document.querySelectorAll(`[data-comment-id="${anchorMarkId}"]`);
+      markEls.forEach((el) => {
+        el.classList.remove('syncnote-comment-mark', 'resolved');
+      });
+    }
+  };
 
   if (!editor) {
     return (
@@ -1626,11 +1804,36 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           <div className="w-px h-3.5 bg-gray-600 mx-1" />
           <button
             type="button"
-            onClick={() => {
-              onOpenComments?.();
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!editor) return;
+              const { from, to } = editor.state.selection;
+              if (from === to) return;
+              const selectedText = editor.state.doc.textBetween(from, to, ' ');
+              const domSelection = window.getSelection();
+              let targetTop = 150;
+              let targetLeft = 300;
+              if (domSelection && domSelection.rangeCount > 0) {
+                const range = domSelection.getRangeAt(0);
+                const rect = range.getBoundingClientRect();
+                targetTop = Math.max(60, rect.bottom + 8);
+                targetLeft = Math.max(20, Math.min(window.innerWidth - 340, rect.left));
+              } else if (bubblePos) {
+                targetTop = bubblePos.top + 40;
+                targetLeft = Math.max(20, Math.min(window.innerWidth - 340, bubblePos.left - 140));
+              }
+              setCommentCreatorPos({
+                top: targetTop,
+                left: targetLeft,
+              });
+              setSelectedCommentRange({ from, to, text: selectedText });
+              setCommentCreatorText('');
+              setShowCommentCreator(true);
+              setIsTextSelected(false);
             }}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded-md text-amber-300 hover:bg-white/15 transition-colors text-[11px] font-medium"
-            title="划词批注"
+            className="syncnote-comment-btn flex items-center gap-1 px-1.5 py-0.5 rounded-md text-amber-300 hover:bg-white/15 transition-colors text-[11px] font-medium"
+            title="添加划词批注"
           >
             <MessageSquare size={12} />
             <span>批注</span>
@@ -1674,6 +1877,229 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         className="hidden"
         onChange={handleFileInputChange}
       />
+
+      {/* 7. Floating Inline Comment Creator Popover */}
+      {showCommentCreator && commentCreatorPos && !isEditorReadOnly && (
+        <div
+          ref={commentCreatorRef}
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            top: `${commentCreatorPos.top}px`,
+            left: `${commentCreatorPos.left}px`,
+            zIndex: 60,
+          }}
+          className="bg-white border border-[#e9e7e4] rounded-xl shadow-[0_12px_36px_rgba(15,15,15,0.16)] p-3 w-80 animate-in fade-in zoom-in-95 duration-150 select-none text-xs"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-1.5 font-semibold text-[#37352f]">
+              <MessageSquare size={13} className="text-amber-500" />
+              <span>添加划词批注</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCommentCreator(false)}
+              className="text-[#9b9a97] hover:text-[#37352f] p-0.5 rounded"
+            >
+              <X size={13} />
+            </button>
+          </div>
+
+          {selectedCommentRange?.text && (
+            <div className="text-[11px] text-[#787774] bg-[#f7f6f3] px-2.5 py-1.5 rounded-md truncate border-l-2 border-amber-500 mb-2 italic">
+              “{selectedCommentRange.text}”
+            </div>
+          )}
+
+          <textarea
+            autoFocus
+            rows={3}
+            value={commentCreatorText}
+            onChange={(e) => setCommentCreatorText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                void handleCreateInlineComment();
+              }
+              if (e.key === 'Escape') {
+                setShowCommentCreator(false);
+              }
+            }}
+            placeholder="写下你的批注与意见 (Ctrl+Enter 发送)..."
+            className="w-full text-xs text-[#37352f] bg-[#f7f6f3] focus:bg-white border border-[#e9e7e4] focus:border-[#2383e2] rounded-md p-2 outline-none resize-none mb-2"
+          />
+
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] text-[#9b9a97]">Ctrl+Enter 发送</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowCommentCreator(false)}
+                className="px-2.5 py-1 rounded text-xs text-[#787774] hover:bg-[#efedea] transition-colors"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCreateInlineComment()}
+                disabled={!commentCreatorText.trim()}
+                className="flex items-center gap-1 px-3 py-1 rounded text-xs font-medium bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-40 transition-colors shadow-2xs"
+              >
+                <Send size={11} />
+                <span>发送批注</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. Active Floating Comment Thread Card */}
+      {activeCommentId && activeCommentPos && (
+        <div
+          ref={commentThreadCardRef}
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            top: `${activeCommentPos.top}px`,
+            left: `${activeCommentPos.left}px`,
+            zIndex: 60,
+          }}
+          className="bg-white border border-[#e9e7e4] rounded-xl shadow-[0_12px_36px_rgba(15,15,15,0.16)] p-3.5 w-84 max-w-[90vw] animate-in fade-in zoom-in-95 duration-150 text-xs"
+        >
+          {(() => {
+            const comment = docComments.find(
+              (c) => c.anchorMarkId === activeCommentId || c.id === activeCommentId,
+            );
+            if (!comment) {
+              return (
+                <div className="text-[#9b9a97] py-2 text-center">
+                  <span>批注已移除或暂未同步</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveCommentId(null)}
+                    className="ml-2 text-blue-600 hover:underline"
+                  >
+                    关闭
+                  </button>
+                </div>
+              );
+            }
+
+            return (
+              <div className="flex flex-col gap-2.5">
+                {/* Header: Author & Status & Actions */}
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-5 h-5 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-[10px]">
+                      {comment.authorName ? comment.authorName.slice(0, 1).toUpperCase() : 'U'}
+                    </div>
+                    <div className="font-semibold text-[#37352f] text-xs">
+                      {comment.authorName || '匿名作者'}
+                    </div>
+                    <span className="text-[10px] text-[#9b9a97]">
+                      {comment.createdAt ? new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    {comment.isResolved && (
+                      <span className="text-[10px] bg-emerald-50 text-emerald-600 px-1.5 py-0.5 rounded font-medium flex items-center gap-0.5">
+                        <CheckCircle2 size={10} />
+                        已解决
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveCommentId(null)}
+                      className="text-[#9b9a97] hover:text-[#37352f] p-0.5 rounded"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Comment Content */}
+                <div className="text-xs text-[#37352f] leading-relaxed whitespace-pre-wrap pl-7">
+                  {comment.content}
+                </div>
+
+                {/* Replies Thread */}
+                {comment.replies && comment.replies.length > 0 && (
+                  <div className="pl-7 space-y-2 pt-1 border-t border-[#f0eee9]">
+                    {comment.replies.map((reply) => (
+                      <div key={reply.id} className="bg-[#f7f6f3] p-2 rounded-md">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-medium text-[#37352f] text-[11px]">
+                            {reply.authorName || '协同成员'}
+                          </span>
+                          <span className="text-[9px] text-[#9b9a97]">
+                            {reply.createdAt ? new Date(reply.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#55534e] whitespace-pre-wrap">
+                          {reply.content}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Reply Box */}
+                {!isEditorReadOnly && (
+                  <div className="pl-7 pt-1 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={activeReplyText}
+                      onChange={(e) => setActiveReplyText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && activeReplyText.trim()) {
+                          void handleAddInlineReply(comment.id);
+                        }
+                      }}
+                      placeholder="回复批注..."
+                      className="flex-1 text-xs bg-[#f7f6f3] border border-[#e9e7e4] focus:bg-white focus:border-[#2383e2] rounded px-2 py-1 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleAddInlineReply(comment.id)}
+                      disabled={!activeReplyText.trim()}
+                      className="p-1.5 bg-[#37352f] text-white rounded hover:bg-black disabled:opacity-30 transition-colors"
+                      title="发送回复"
+                    >
+                      <Send size={11} />
+                    </button>
+                  </div>
+                )}
+
+                {/* Bottom Card Actions: Resolve & Delete */}
+                {!isEditorReadOnly && (
+                  <div className="flex items-center justify-between pt-1 border-t border-[#f0eee9] pl-7 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleResolveInline(comment.id)}
+                      className={`flex items-center gap-1 hover:underline transition-colors ${
+                        comment.isResolved ? 'text-[#787774]' : 'text-emerald-600 font-medium'
+                      }`}
+                    >
+                      <CheckCircle2 size={12} />
+                      <span>{comment.isResolved ? '重新打开' : '标记已解决'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteInlineComment(comment.id, comment.anchorMarkId)}
+                      className="text-rose-500 hover:text-rose-700 flex items-center gap-0.5 hover:underline"
+                    >
+                      <Trash2 size={11} />
+                      <span>删除</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
     </div>
   );
 };
