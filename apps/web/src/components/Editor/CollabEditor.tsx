@@ -224,6 +224,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [saveFailed, setSaveFailed] = useState(false);
   const [localTitle, setLocalTitle] = useState(title);
   const titleFocused = useRef(false);
+  const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [docEmoji, setDocEmoji] = useState('📄');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [coverGradient, setCoverGradient] = useState<string | null>(null);
@@ -291,6 +292,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   useEffect(() => {
     if (!titleFocused.current) setLocalTitle(title);
   }, [title]);
+
+  // Keep title textarea height fitted to its content so multi-line titles wrap smoothly
+  useEffect(() => {
+    if (titleTextareaRef.current) {
+      titleTextareaRef.current.style.height = 'auto';
+      titleTextareaRef.current.style.height = `${titleTextareaRef.current.scrollHeight}px`;
+    }
+  }, [localTitle]);
 
   // Sync with Yjs metadata map for real-time collaboration
   useEffect(() => {
@@ -775,13 +784,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             )}
           </div>
 
-          <div className="hidden sm:flex items-center gap-1.5 ml-2 text-[11px]">
+          <div className="hidden sm:flex items-center gap-1.5 ml-2 text-[11px] flex-shrink-0 whitespace-nowrap">
             <span
-              className={`inline-block w-1.5 h-1.5 rounded-full ${
+              className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                 isConnected ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-[#9b9a97]'
               }`}
             />
-            <span className="text-[#9b9a97]">
+            <span className="text-[#9b9a97] whitespace-nowrap">
               {isSynced && isConnected
                 ? '协同已连接'
                 : isConnected
@@ -794,7 +803,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         </div>
 
         {/* Right: Actions (Lock, Avatars, Share, Star, History, Comments, Export) */}
-        <div className="flex items-center gap-1 select-none text-xs">
+        <div className="flex items-center gap-1 select-none text-xs flex-shrink-0">
           {/* Active Collaborators */}
           {activeUsers.length > 0 && (
             <div className="flex items-center gap-1 mr-1">
@@ -818,7 +827,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             type="button"
             onClick={handleToggleLock}
             disabled={isLockedByOther}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors ${
+            className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors whitespace-nowrap flex-shrink-0 ${
               isLockedByMe
                 ? 'bg-amber-100 text-amber-900 font-medium hover:bg-amber-200'
                 : isLockedByOther
@@ -835,18 +844,18 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           >
             {isLockedByMe ? (
               <>
-                <Lock size={12} className="text-amber-800" />
-                <span>锁定中 ({lockRemaining}s)</span>
+                <Lock size={12} className="text-amber-800 flex-shrink-0" />
+                <span className="whitespace-nowrap">锁定中 ({lockRemaining}s)</span>
               </>
             ) : isLockedByOther ? (
               <>
-                <Lock size={12} className="text-rose-500" />
-                <span>他人锁定</span>
+                <Lock size={12} className="text-rose-500 flex-shrink-0" />
+                <span className="whitespace-nowrap">他人锁定</span>
               </>
             ) : (
               <>
-                <Unlock size={12} className="text-[#787774]" />
-                <span className="hidden sm:inline">排他锁</span>
+                <Unlock size={12} className="text-[#787774] flex-shrink-0" />
+                <span className="hidden sm:inline whitespace-nowrap">排他锁</span>
               </>
             )}
           </button>
@@ -855,11 +864,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           <button
             type="button"
             onClick={onOpenShare}
-            className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-[#2383e2] text-white hover:bg-[#1a73e8] transition-colors shadow-2xs"
+            className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-[#2383e2] text-white hover:bg-[#1a73e8] transition-colors shadow-2xs whitespace-nowrap flex-shrink-0"
             title="生成受控外链"
           >
-            <Share2 size={12} />
-            <span>分享</span>
+            <Share2 size={12} className="flex-shrink-0" />
+            <span className="whitespace-nowrap">分享</span>
           </button>
 
           {/* Favorite Star Button (Notion Header Feature) */}
@@ -974,7 +983,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       {/* 2. Full Notion-style Fixed Formatting Bar (Zero features stripped) */}
       {!isEditorReadOnly && (
         <div className="border-b border-[rgba(55,53,47,0.08)] bg-white/95 backdrop-blur-xs sticky top-11 z-20 select-none">
-          <div className="max-w-3xl mx-auto px-6 sm:px-10 md:px-12 py-1 flex items-center justify-between overflow-x-auto text-xs text-[#37352f]">
+          <div className="max-w-[860px] mx-auto px-6 sm:px-10 md:px-12 py-1 flex items-center justify-between overflow-x-auto text-xs text-[#37352f]">
             <div className="flex items-center gap-1 flex-shrink-0">
               {/* Headings */}
               <div className="flex items-center gap-0.5">
@@ -1210,7 +1219,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         )}
 
         <div
-          className="px-6 sm:px-8 py-8 max-w-[708px] mx-auto w-full"
+          className="px-6 sm:px-10 md:px-12 py-8 max-w-[860px] mx-auto w-full"
           onPaste={(e) => {
             if (isEditorReadOnly) return;
             const items = e.clipboardData?.items;
@@ -1336,12 +1345,17 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               </div>
             )}
 
-            {/* Page Title Input */}
-            <input
-              type="text"
+            {/* Page Title Textarea (Auto-resizing, wraps gracefully without horizontal clipping) */}
+            <textarea
+              ref={titleTextareaRef}
+              rows={1}
               value={localTitle}
               disabled={isEditorReadOnly}
-              onChange={(e) => handleTitleChange(e.target.value)}
+              onChange={(e) => {
+                handleTitleChange(e.target.value);
+                e.target.style.height = 'auto';
+                e.target.style.height = `${e.target.scrollHeight}px`;
+              }}
               onFocus={() => { titleFocused.current = true; }}
               onBlur={async () => {
                 titleFocused.current = false;
@@ -1350,8 +1364,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 const saved = await onTitleChange?.(nextTitle);
                 if (saved === false && !titleFocused.current) setLocalTitle(title);
               }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  editor?.commands.focus();
+                }
+              }}
               placeholder="无标题文档"
-              className="text-3xl sm:text-4xl font-bold text-[#37352f] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2"
+              className="text-3xl sm:text-4xl font-bold text-[#37352f] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2 resize-none overflow-hidden"
             />
 
             <div className="flex items-center gap-2 text-xs text-[#9b9a97] select-none font-normal">

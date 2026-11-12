@@ -365,10 +365,10 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       {/* Left Sidebar (Notion Paper #f7f6f3) */}
       <aside
         className={`relative transition-[width] duration-200 ease-in-out bg-[#f7f6f3] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
-          isSidebarOpen ? 'w-60 border-r border-[#e9e7e4]' : 'w-0 border-r-0'
+          isSidebarOpen ? 'w-[268px] sm:w-[280px] border-r border-[#e9e7e4]' : 'w-0 border-r-0'
         }`}
       >
-        <div className="w-60 h-full flex flex-col justify-between min-h-0 select-none">
+        <div className="w-[268px] sm:w-[280px] h-full flex flex-col justify-between min-h-0 select-none">
           <div className="flex flex-col min-h-0 flex-1">
             {/* Workspace Switcher Header */}
             <div className="relative border-b border-[#e9e7e4]">

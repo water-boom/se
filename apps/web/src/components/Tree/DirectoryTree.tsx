@@ -276,14 +276,14 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 if (e.key === 'Escape') setRenamingId(null);
               }}
               onBlur={() => handleFinishRename(node.id)}
-              className="flex-1 px-1.5 py-0.5 text-xs bg-white border border-[#2383e2] rounded outline-none text-[#37352f] shadow-2xs"
+              className="flex-1 px-1.5 py-0.5 text-xs bg-white border border-[#2383e2] rounded outline-none text-[#37352f] shadow-2xs min-w-0"
             />
           ) : (
-            <span className="truncate flex-1 text-xs">{node.title || '无标题文档'}</span>
+            <span className="truncate flex-1 text-xs min-w-0">{node.title || '无标题文档'}</span>
           )}
 
           {/* Indicators: Restricted, Favorite & Lock */}
-          <div className="flex items-center gap-1 ml-1">
+          <div className="flex items-center gap-1 ml-1 flex-shrink-0">
             {node.isRestricted && (
               <span title="私有草稿（仅自己可见）" className="flex items-center">
                 <Shield size={11} className="text-blue-500" />
@@ -307,7 +307,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 />
               </span>
             )}
-            {nodeTags.map((tag) => (
+            {nodeTags.slice(0, 1).map((tag) => (
               <span
                 key={tag.id}
                 className="w-1.5 h-1.5 rounded-full"
@@ -318,7 +318,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           </div>
 
           {/* Hover Quick Actions */}
-          <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-1 transition-opacity">
+          <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-1 transition-opacity flex-shrink-0">
             <button
               type="button"
               title="新建子页面"
