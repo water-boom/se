@@ -18,6 +18,20 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
   });
 
   describe('ProseMirror AST and Markdown Serialization', () => {
+    it('preserves formula source through Yjs synchronization and Markdown serialization', () => {
+      const source = '质能关系 $E=mc^2$ 和 $$\\frac{a}{b}$$';
+      const first = new Y.Doc();
+      const paragraph = new Y.XmlElement('paragraph');
+      const text = new Y.XmlText();
+      text.insert(0, source);
+      paragraph.insert(0, [text]);
+      first.getXmlFragment('default').insert(0, [paragraph]);
+
+      const second = new Y.Doc();
+      Y.applyUpdate(second, Y.encodeStateAsUpdate(first));
+      expect(yDocToProseMirrorAstAndMd(second).md).toBe(source);
+    });
+
     it('should serialize basic paragraph with bold/italic text', () => {
       const ydoc = new Y.Doc();
       const fragment = ydoc.getXmlFragment('default');
