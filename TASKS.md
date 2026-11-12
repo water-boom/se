@@ -583,3 +583,23 @@
   pnpm --filter @syncnote/mcp-server test && pnpm --filter @syncnote/mcp-server typecheck
   ```
 * **DoD**：全量 MCP 核心工具完备无遗漏，单元测试全部通过，类型检查 0 报错。
+
+---
+
+## 阶段八：V1.5 协同深化与产品进化 (Phase 8 - Collaboration Deepening)
+
+### [x] Task-37: 基于 ProseMirror Mark 的行内划词批注与悬浮讨论流
+* **目标模块**：`apps/web/src/components/Editor/extensions/CommentExtension.ts`, `apps/web/src/components/Editor/CollabEditor.tsx`, `apps/web/src/services/knowledgeBaseStore.ts`, `apps/web/test/inline-comment.spec.ts`
+* **设计参考**：产研设三方对齐纪要与系统设计文档 TBL-08 `anchor_mark_id` 规范
+* **任务内容**：
+  1. 封装 `CommentMark` Tiptap 扩展，支持绑定唯一 `commentId`（`anchorMarkId`）与 `isResolved` 属性；
+  2. 在选区浮动工具栏提供“批注”操作，触发悬浮式“添加划词批注”PopOver 卡片，呈现引用文本并支持快捷键提交；
+  3. 选中文本即时应用琥珀色下划线与柔和底色高亮（`.syncnote-comment-mark`）；
+  4. 点击批注高亮即刻弹出伴随式悬浮讨论卡片（Floating Comment Thread Card），支持展示作者头像、评论正文、相对时间、楼中楼回复输入及“标记已解决”状态切换；
+  5. 在 `knowledgeBaseStore` 与 `apiClient` 补充离线与浏览器环境错误（`Failed to fetch`）降级韧性保障；
+  6. 编写完整的 Vitest 自动化单元与集成测试套件。
+* **验收命令**：
+  ```bash
+  pnpm test && pnpm typecheck && pnpm build
+  ```
+* **DoD**：全仓 507 项自动化测试 100% 全绿，TypeScript 零错误，无头真机浏览器端到端实测完全闭环。
