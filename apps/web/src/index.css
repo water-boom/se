@@ -2,6 +2,34 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Visually hidden but still rendered: display:none would remove the source from
+   the browser's caret/selection model, making Chrome skip formulas with arrow
+   keys, misplace the caret (even across paragraphs) and delete the whole widget
+   on Backspace. A clipped 1px box keeps caret navigation and single-character
+   edits working while showing only the KaTeX widget. */
+.formula-source-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.formula-rendered {
+  white-space: normal;
+}
+
+.formula-block {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.ProseMirror .formula-rendered {
+  cursor: text;
+}
+
 @layer base {
   :root {
     --notion-bg: #ffffff;

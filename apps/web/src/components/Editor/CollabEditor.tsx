@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { kbStore, LockState } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
+import { FormulaExtension } from './FormulaExtension';
 
 export function markdownToHtml(md: string): string {
   if (!md) return '<p></p>';
@@ -314,6 +315,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       Collaboration.configure({
         document: internalYdoc,
       }),
+      FormulaExtension,
     ],
     editable: !isEditorReadOnly,
     onSelectionUpdate: ({ editor: ed }) => {
@@ -1056,6 +1058,23 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           >
             <Minus size={14} className="text-[#787774]" />
             <span>水平分割线 (Divider)</span>
+          </button>
+          <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().insertContent('$E=mc^2$').run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <span className="w-3.5 text-center font-serif italic">ƒ</span>
+            <span>行内公式 ($...$)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => executeSlashCommand(() => editor.chain().focus().insertContent('$$\\frac{a}{b}$$').run())}
+            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+          >
+            <span className="w-3.5 text-center font-serif italic">ƒ</span>
+            <span>独立公式 ($$...$$)</span>
           </button>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { DocumentDetailResponse, PublicShareMetadata } from '@syncnote/shared';
 import { getShareMetadata, openShare } from '../services/publicShare';
+import { FormulaText } from './Editor/FormulaText';
 
 export function PublicSharePage({ token }: { token: string }) {
   const [metadata, setMetadata] = useState<PublicShareMetadata | null>(null);
@@ -43,7 +44,7 @@ export function PublicSharePage({ token }: { token: string }) {
         <input aria-label="分享密码" className="rounded border border-gray-300 px-3 py-2" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         <button disabled={busy} className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">验证并查看</button>
       </form>}
-      {doc && <article className="whitespace-pre-wrap break-words text-sm leading-7 text-gray-800" onContextMenu={metadata?.allowExport ? undefined : (event) => event.preventDefault()}>{doc.contentMd || '此文档暂无正文。'}</article>}
+      {doc && <article className="whitespace-pre-wrap break-words text-sm leading-7 text-gray-800" onContextMenu={metadata?.allowExport ? undefined : (event) => event.preventDefault()}><FormulaText text={doc.contentMd || '此文档暂无正文。'} /></article>}
     </div>
   </main>;
 }

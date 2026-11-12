@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, History, RotateCcw, Plus, User } from 'lucide-react';
 import { DocumentVersionDetail } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
+import { FormulaText } from '../Editor/FormulaText';
 
 export interface VersionDrawerProps {
   isOpen: boolean;
@@ -223,7 +224,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-6 font-mono text-xs text-gray-700 whitespace-pre-wrap bg-gray-50/20">
-                  {detail?.id === selectedVersion.id ? (detail.contentMd || '该快照为空') : '正在加载版本内容…'}
+                  <FormulaText text={detail?.id === selectedVersion.id ? (detail.contentMd || '该快照为空') : '正在加载版本内容…'} />
                 </div>
               </>
             ) : (
