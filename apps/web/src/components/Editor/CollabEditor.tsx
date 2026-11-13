@@ -1619,6 +1619,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       {/* 4. Floating Slash Command Palette (Notion Signature '/' feature) */}
       {showSlashMenu && slashMenuPos && !isEditorReadOnly && (
         <div
+          role="menu"
+          aria-label="快捷插入菜单"
           style={{
             position: 'fixed',
             top: `${slashMenuPos.top}px`,
@@ -1768,6 +1770,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       {/* 5. Floating Selection Toolbar (BubbleMenu alternative) */}
       {isTextSelected && bubblePos && !isEditorReadOnly && (
         <div
+          role="toolbar"
+          aria-label="划词快速格式工具栏"
           style={{
             position: 'fixed',
             top: `${bubblePos.top}px`,
@@ -1780,22 +1784,26 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleBold().run()}
+            aria-pressed={editor.isActive('bold')}
+            aria-label="加粗 (Ctrl+B)"
             className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
               editor.isActive('bold') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
             }`}
             title="加粗 (Ctrl+B)"
           >
-            <Bold size={13} />
+            <Bold size={13} aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleItalic().run()}
+            aria-pressed={editor.isActive('italic')}
+            aria-label="斜体 (Ctrl+I)"
             className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
               editor.isActive('italic') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
             }`}
             title="斜体 (Ctrl+I)"
           >
-            <Italic size={13} />
+            <Italic size={13} aria-hidden="true" />
           </button>
           <button
             type="button"

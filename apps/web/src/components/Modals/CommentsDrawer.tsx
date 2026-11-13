@@ -80,23 +80,30 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/20 flex justify-end animate-in fade-in duration-150">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 overflow-hidden bg-black/20 flex justify-end animate-in fade-in duration-150 overscroll-contain"
+    >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="comments-drawer-title"
         className="w-full max-w-md bg-white h-full shadow-[0_8px_24px_rgba(15,15,15,0.12)] flex flex-col border-l border-[#e9e7e4]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#e9e7e4]">
           <div className="flex items-center gap-2">
-            <MessageSquare size={17} className="text-[#37352f]" />
-            <h2 className="text-sm font-semibold text-[#37352f]">行内批注与讨论 ({comments.length})</h2>
+            <MessageSquare size={17} className="text-[#37352f]" aria-hidden="true" />
+            <h2 id="comments-drawer-title" className="text-sm font-semibold text-[#37352f]">行内批注与讨论 ({comments.length})</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="关闭讨论面板"
             className="p-1 hover:bg-[#efedea] rounded text-[#37352f]/60 hover:text-[#37352f] transition-colors"
           >
-            <X size={16} />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
 

@@ -74,20 +74,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4 animate-in fade-in duration-150 overscroll-contain"
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
         className="w-full max-w-4xl h-[640px] max-h-[90vh] bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#e9e7e4] overflow-hidden flex flex-col md:flex-row select-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left Sidebar Navigation */}
-        <div className="w-full md:w-64 bg-[#f7f6f3] border-b md:border-b-0 md:border-r border-[#e9e7e4] flex flex-col justify-between flex-shrink-0">
+        <div role="tablist" aria-label="设置导航" className="w-full md:w-64 bg-[#f7f6f3] border-b md:border-b-0 md:border-r border-[#e9e7e4] flex flex-col justify-between flex-shrink-0">
           <div className="p-4 space-y-6 overflow-y-auto">
             {/* Modal Title */}
             <div className="flex items-center gap-2 px-2 pt-1 text-[#37352f]">
-              <SettingsIcon size={16} className="text-[#787774]" />
-              <span className="font-semibold text-sm tracking-tight">系统与空间设置</span>
+              <SettingsIcon size={16} className="text-[#787774]" aria-hidden="true" />
+              <h2 id="settings-modal-title" className="font-semibold text-sm tracking-tight">系统与空间设置</h2>
             </div>
 
             {/* Domain 1: 个人账户域 */}
@@ -97,6 +100,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'profile'}
                 onClick={() => setActiveTab('profile')}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors duration-150 ${
                   activeTab === 'profile'

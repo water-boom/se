@@ -131,6 +131,73 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
     return null;
   };
 
+  const teamNodes = nodes.filter((n) => !n.isRestricted);
+  const privateNodes = nodes.filter((n) => n.isRestricted);
+
+  const getVisibleNodes = (): ExtendedDocNode[] => {
+    const list: ExtendedDocNode[] = [];
+    const walk = (nodesToWalk: ExtendedDocNode[]) => {
+      for (const n of nodesToWalk) {
+        list.push(n);
+        if (expandedIds.has(n.id) && n.children && (n.children as ExtendedDocNode[]).length > 0) {
+          walk(n.children as ExtendedDocNode[]);
+        }
+      }
+    };
+    if (isTeamSectionOpen) walk(teamNodes);
+    if (isPrivateSectionOpen) walk(privateNodes);
+    return list;
+  };
+
+  const handleNodeKeyDown = (node: ExtendedDocNode, e: React.KeyboardEvent) => {
+    if (renamingId) return;
+    const hasChildren = Boolean(node.children && (node.children as ExtendedDocNode[]).length > 0);
+    const isExpanded = expandedIds.has(node.id);
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (hasChildren && !isExpanded) {
+        setExpandedIds((prev) => new Set(prev).add(node.id));
+      } else if (hasChildren && isExpanded) {
+        const firstChild = (node.children as ExtendedDocNode[])[0];
+        if (firstChild) {
+          const el = document.querySelector<HTMLElement>(`[data-doc-id="${firstChild.id}"]`);
+          el?.focus();
+        }
+      }
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (hasChildren && isExpanded) {
+        setExpandedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(node.id);
+          return next;
+        });
+      } else if (node.parentId) {
+        const parentEl = document.querySelector<HTMLElement>(`[data-doc-id="${node.parentId}"]`);
+        parentEl?.focus();
+      }
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const visible = getVisibleNodes();
+      const idx = visible.findIndex((n) => n.id === node.id);
+      if (idx !== -1) {
+        const targetIdx = e.key === 'ArrowDown' ? Math.min(visible.length - 1, idx + 1) : Math.max(0, idx - 1);
+        const targetNode = visible[targetIdx];
+        if (targetNode) {
+          const el = document.querySelector<HTMLElement>(`[data-doc-id="${targetNode.id}"]`);
+          el?.focus();
+        }
+      }
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelectDoc(node.id);
+    } else if (e.key === 'F2') {
+      e.preventDefault();
+      handleStartRename(node);
+    }
+  };
+
   const handleDragStart = (id: string, e: React.DragEvent) => {
     e.stopPropagation();
     setDraggedId(id);
@@ -222,6 +289,13 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
         )}
 
         <div
+          role="treeitem"
+          aria-level={level + 1}
+          aria-expanded={hasChildren ? isExpanded : undefined}
+          aria-selected={isSelected}
+          tabIndex={isSelected ? 0 : -1}
+          data-doc-id={node.id}
+          onKeyDown={(e) => handleNodeKeyDown(node, e)}
           draggable={!isRenaming && !isNodeLockedByOther}
           onDragStart={(e) => handleDragStart(node.id, e)}
           onDragOver={(e) => handleDragOver(node.id, e)}
@@ -232,7 +306,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           }}
           onDoubleClick={(e) => handleStartRename(node, e)}
           style={{ paddingLeft: `${level * 16 + 8}px` }}
-          className={`group flex items-center pr-2 py-1 my-0.5 cursor-pointer rounded text-xs transition-colors duration-150 ${
+          className={`group flex items-center pr-2 py-1 my-0.5 cursor-pointer rounded text-xs transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-[#2383e2] ${
             isSelected
               ? 'bg-[#efedea] text-[#37352f] font-medium'
               : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
@@ -351,7 +425,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
         {/* Children Render */}
         {hasChildren && isExpanded && (
-          <div className="flex flex-col">
+          <div role="group" className="flex flex-col">
             {(node.children as ExtendedDocNode[]).map((child) => renderNode(child, level + 1))}
           </div>
         )}
@@ -360,13 +434,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   };
 
   const activeMenuDoc = menuDocId ? findNodeInList(nodes, menuDocId) : null;
-  const teamNodes = nodes.filter((n) => !n.isRestricted);
-  const privateNodes = nodes.filter((n) => n.isRestricted);
 
   return (
-    <div className="flex flex-col space-y-3 py-1">
+    <div role="tree" aria-label="知识库目录树" className="flex flex-col space-y-3 py-1">
       {/* 1. Team Knowledge Bases Section */}
-      <div className="flex flex-col">
+      <div role="group" aria-label="团队知识库" className="flex flex-col">
         <div className="flex items-center justify-between px-1.5 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider group">
           <button
             type="button"
@@ -401,7 +473,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
       </div>
 
       {/* 2. Private & Drafts Section */}
-      <div className="flex flex-col">
+      <div role="group" aria-label="私有与草稿" className="flex flex-col">
         <div className="flex items-center justify-between px-1.5 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider group">
           <button
             type="button"

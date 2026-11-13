@@ -87,23 +87,30 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/30 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 overflow-hidden bg-black/30 backdrop-blur-xs flex justify-end animate-in fade-in duration-150 overscroll-contain"
+    >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="version-drawer-title"
         className="w-full max-w-2xl bg-white h-full shadow-[0_8px_24px_rgba(15,15,15,0.12)] flex flex-col border-l border-[#e9e7e4]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#e9e7e4]">
           <div className="flex items-center gap-2">
-            <History size={16} className="text-[#787774]" />
-            <h2 className="text-sm font-semibold text-[#37352f]">历史版本与里程碑快照</h2>
+            <History size={16} className="text-[#787774]" aria-hidden="true" />
+            <h2 id="version-drawer-title" className="text-sm font-semibold text-[#37352f]">历史版本与里程碑快照</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="关闭历史版本"
             className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
           >
-            <X size={15} />
+            <X size={15} aria-hidden="true" />
           </button>
         </div>
 
