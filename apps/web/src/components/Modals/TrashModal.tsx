@@ -50,13 +50,13 @@ export const TrashModal: React.FC<TrashModalProps> = ({
   };
 
   const handlePurgeSingle = (id: string) => {
-    if (confirm('确定要彻底粉碎此文档吗？物理删除后将无法恢复。')) {
+    if (confirm('确定要永久删除此文档吗？删除后将无法找回。')) {
       void runMutation(() => kbStore.purgeTrash(id));
     }
   };
 
   const handlePurgeAll = () => {
-    if (confirm('警告：确定要一键清空回收站吗？所有文档快照将被物理彻底粉碎。')) {
+    if (confirm('确定要清空回收站吗？回收站内的所有文档将被永久删除且无法恢复。')) {
       void runMutation(() => kbStore.purgeTrash());
     }
   };
@@ -77,7 +77,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#e9e7e4]">
           <div className="flex items-center gap-2">
             <Trash2 size={16} className="text-[#eb5757]" aria-hidden="true" />
-            <h2 id="trash-modal-title" className="text-sm font-semibold text-[#37352f]">回收站与孤儿自愈恢复</h2>
+            <h2 id="trash-modal-title" className="text-sm font-semibold text-[#37352f]">回收站</h2>
           </div>
           <button
             type="button"
@@ -93,7 +93,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
         <div className="bg-[#f7f6f3] px-6 py-2.5 border-b border-[#e9e7e4] text-xs text-[#787774] flex items-center gap-2">
           <AlertTriangle size={14} className="text-amber-600 flex-shrink-0" />
           <span>
-            <strong>孤儿自愈铁律 (BR-06)</strong>：恢复文档时，若原父级已彻底粉碎或仍在回收站中，系统将自动安全归位于空间根目录。
+            <strong>恢复提示</strong>：恢复文档时，若原先的上级文件夹已被删除，该文档将自动安全放回知识库根目录。
           </span>
         </div>
 
@@ -102,7 +102,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
           {error && <p role="alert" className="text-xs text-red-600 bg-red-50 p-2 rounded border border-[#e9e7e4]">{error}</p>}
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#787774] font-medium">
-              已软删除文档 ({trashItems.length})
+              已删除文档 ({trashItems.length})
             </span>
             {trashItems.length > 0 && (
               <button
@@ -112,14 +112,14 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                 className="text-xs text-[#eb5757] hover:underline disabled:opacity-40 font-medium flex items-center gap-1"
               >
                 <Trash2 size={12} />
-                <span>一键清空回收站</span>
+                <span>清空回收站</span>
               </button>
             )}
           </div>
 
           {trashItems.length === 0 ? (
             <div className="text-center py-12 text-xs text-[#9b9a97] border border-dashed border-[#e9e7e4] rounded">
-              回收站空空如也，暂无已删除页面
+              回收站为空，暂无已删除的文档
             </div>
           ) : (
             <div className="space-y-2">
@@ -135,7 +135,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                     </div>
                     <div className="text-[11px] text-[#9b9a97] flex items-center gap-3">
                       <span>删除时间: {new Date(item.deletedAt).toLocaleString()}</span>
-                      <span className="truncate">原路径: {item.treePath}</span>
+                      <span className="truncate">原位置: {item.treePath === '/' ? '根目录' : item.treePath}</span>
                     </div>
                   </div>
 
@@ -145,7 +145,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                       onClick={() => handleRestore(item.id)}
                       disabled={busy}
                       className="px-2.5 py-1 bg-white border border-[#e9e7e4] text-[#37352f] hover:bg-[#efedea] disabled:opacity-40 rounded font-medium flex items-center gap-1 transition-colors duration-150"
-                      title="恢复此文档 (触发孤儿自愈)"
+                      title="恢复此文档"
                     >
                       <RotateCcw size={12} />
                       <span>恢复</span>
@@ -156,7 +156,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                       onClick={() => handlePurgeSingle(item.id)}
                       disabled={busy}
                       className="p-1 hover:bg-rose-50 text-[#787774] hover:text-[#eb5757] disabled:opacity-40 rounded transition-colors duration-150"
-                      title="彻底粉碎"
+                      title="永久删除"
                     >
                       <Trash2 size={13} />
                     </button>

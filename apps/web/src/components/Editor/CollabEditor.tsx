@@ -24,7 +24,6 @@ import {
   MessageSquare,
   Download,
   AlertCircle,
-  Sparkles,
   Star,
   PanelLeftClose,
   Image as ImageIcon,
@@ -554,6 +553,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   // Floating Bubble selection toolbar coordinates
   const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null);
   const [isTextSelected, setIsTextSelected] = useState(false);
+  const [charCount, setCharCount] = useState<number>(0);
 
   // 20s heartbeat auto-renewal for current lock holder
   useEffect(() => {
@@ -620,6 +620,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       setIsTextSelected(false);
     },
     onUpdate: ({ editor: ed }) => {
+      setCharCount(ed.state.doc.textContent.length);
       const text = ed.getText();
       if (text) {
         kbStore.updateContentMd(docId, text);
@@ -651,6 +652,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   useEffect(() => {
     if (editor) {
       editor.setEditable(!isEditorReadOnly);
+      setCharCount(editor.state.doc.textContent.length);
     }
   }, [editor, isEditorReadOnly]);
 
@@ -978,12 +980,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             />
             <span className="text-[#9b9a97] whitespace-nowrap">
               {isSynced && isConnected
-                ? '协同已连接'
+                ? '已自动保存到云端 ✓'
                 : isConnected
-                ? '正在同步'
+                ? '正在云端同步...'
                 : !provider
-                ? '本地模式（可编辑）'
-                : '未连接（只读）'}
+                ? '本地编辑中 (离线保存)'
+                : '未连接云端 (只读)'}
             </span>
           </div>
         </div>
@@ -1022,26 +1024,26 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             }`}
             title={
               isLockedByMe
-                ? `排他锁定中 (剩余 ${lockRemaining}s，点击主动释放)`
+                ? `你已开启专心编辑模式 (剩余 ${lockRemaining}秒，点击可提前解除)`
                 : isLockedByOther
-                ? `由 ${lockState.lockedByName || '其他成员'} 锁定中`
-                : '申请排他锁，防止他人并发覆写'
+                ? `${lockState.lockedByName || '其他成员'} 正在编辑中，暂不可修改`
+                : '开启专心编辑模式 (防他人同时修改冲突)'
             }
           >
             {isLockedByMe ? (
               <>
                 <Lock size={12} className="text-amber-800 flex-shrink-0" />
-                <span className="whitespace-nowrap">锁定中 ({lockRemaining}s)</span>
+                <span className="whitespace-nowrap">专心编辑中 ({lockRemaining}s)</span>
               </>
             ) : isLockedByOther ? (
               <>
                 <Lock size={12} className="text-rose-500 flex-shrink-0" />
-                <span className="whitespace-nowrap">他人锁定</span>
+                <span className="whitespace-nowrap">他人编辑中</span>
               </>
             ) : (
               <>
                 <Unlock size={12} className="text-[#787774] flex-shrink-0" />
-                <span className="hidden sm:inline whitespace-nowrap">排他锁</span>
+                <span className="hidden sm:inline whitespace-nowrap">专心编辑</span>
               </>
             )}
           </button>
@@ -1194,13 +1196,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   type="button"
                   onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
                   aria-pressed={editor.isActive('heading', { level: 1 })}
-                  aria-label="一级大标题 (H1)"
+                  aria-label="大标题"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('heading', { level: 1 })
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
                       : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
                   }`}
-                  title="一级大标题 (H1)"
+                  title="大标题 (Ctrl+Alt+1)"
                 >
                   <Heading1 size={15} aria-hidden="true" />
                 </button>
@@ -1208,13 +1210,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   type="button"
                   onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
                   aria-pressed={editor.isActive('heading', { level: 2 })}
-                  aria-label="二级副标题 (H2)"
+                  aria-label="中标题"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('heading', { level: 2 })
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
                       : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
                   }`}
-                  title="二级副标题 (H2)"
+                  title="中标题 (Ctrl+Alt+2)"
                 >
                   <Heading2 size={15} aria-hidden="true" />
                 </button>
@@ -1222,13 +1224,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   type="button"
                   onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
                   aria-pressed={editor.isActive('heading', { level: 3 })}
-                  aria-label="三级小标题 (H3)"
+                  aria-label="小标题"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('heading', { level: 3 })
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
                       : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
                   }`}
-                  title="三级小标题 (H3)"
+                  title="小标题 (Ctrl+Alt+3)"
                 >
                   <Heading3 size={15} aria-hidden="true" />
                 </button>
@@ -1380,7 +1382,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         <div className="bg-amber-50/90 border-b border-amber-200/80 px-8 py-2 text-xs text-amber-900 flex items-center gap-2">
           <AlertCircle size={14} className="text-amber-700 flex-shrink-0" />
           <span>
-            当前文档正由 <strong>{lockState.lockedByName || '其他成员'}</strong> 独占排他编辑中，系统已开启<strong>只读保护</strong>。
+            当前文档正由 <strong>{lockState.lockedByName || '其他成员'}</strong> 专心编辑中。为防止内容互相覆盖，已自动开启<strong>保护模式（仅供查看）</strong>。
           </span>
         </div>
       )}
@@ -1588,13 +1590,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               className="text-3xl sm:text-4xl font-bold text-[#37352f] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2 resize-none overflow-hidden [field-sizing:content]"
             />
 
-            <div className="flex items-center gap-2 text-xs text-[#9b9a97] select-none font-normal">
-              <span className="flex items-center gap-1">
-                <Sparkles size={12} className="text-amber-500" />
-                实时多人协同就绪
+            <div className="flex items-center gap-2 text-xs text-[#9b9a97] select-none font-normal flex-wrap">
+              <span className="flex items-center gap-1.5 text-emerald-600 font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
+                全自动云端同步
               </span>
               <span>·</span>
-              <span>CRDT 字符级增量同步</span>
+              <span>全文 {charCount} 字</span>
+              <span>·</span>
+              <span>预计阅读 {Math.max(1, Math.ceil(charCount / 350))} 分钟</span>
             </div>
           </div>
 
@@ -1630,7 +1634,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           className="w-56 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1.5 overflow-hidden text-xs text-[#37352f]"
         >
           <div className="px-3 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider">
-            基础块指令
+            基础块格式
           </div>
           <button
             type="button"
@@ -1638,7 +1642,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <Type size={14} className="text-[#787774]" />
-            <span>普通段落 (Text)</span>
+            <span>普通正文</span>
           </button>
           <button
             type="button"
@@ -1646,7 +1650,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <Heading1 size={14} className="text-[#787774]" />
-            <span>一级大标题 (Heading 1)</span>
+            <span>大标题 (一级)</span>
           </button>
           <button
             type="button"
@@ -1654,7 +1658,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <Heading2 size={14} className="text-[#787774]" />
-            <span>二级副标题 (Heading 2)</span>
+            <span>中标题 (二级)</span>
           </button>
           <button
             type="button"
@@ -1662,7 +1666,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <Heading3 size={14} className="text-[#787774]" />
-            <span>三级小标题 (Heading 3)</span>
+            <span>小标题 (三级)</span>
           </button>
           <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
           <button
@@ -1671,7 +1675,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <List size={14} className="text-[#787774]" />
-            <span>无序列表 (Bullet list)</span>
+            <span>圆点列表</span>
           </button>
           <button
             type="button"
@@ -1679,7 +1683,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <ListOrdered size={14} className="text-[#787774]" />
-            <span>有序列表 (Numbered list)</span>
+            <span>数字序号列表</span>
           </button>
           <button
             type="button"
@@ -1687,7 +1691,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <Quote size={14} className="text-[#787774]" />
-            <span>引用块 (Quote)</span>
+            <span>引用块</span>
           </button>
           <button
             type="button"
@@ -1695,7 +1699,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <Minus size={14} className="text-[#787774]" />
-            <span>水平分割线 (Divider)</span>
+            <span>水平分割线</span>
           </button>
           <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
           <button
@@ -1704,7 +1708,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <span className="w-3.5 text-center font-serif italic">ƒ</span>
-            <span>行内公式 ($...$)</span>
+            <span>行内数学公式</span>
           </button>
           <button
             type="button"
@@ -1712,7 +1716,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <span className="w-3.5 text-center font-serif italic">ƒ</span>
-            <span>独立公式 ($$...$$)</span>
+            <span>独立段落公式</span>
           </button>
           <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
           <button
@@ -1721,7 +1725,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <Code size={14} className="text-[#787774]" />
-            <span>代码块 (Code Block / 高亮)</span>
+            <span>程序代码块</span>
           </button>
           <button
             type="button"
@@ -1729,7 +1733,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <AlertCircle size={14} className="text-blue-500" />
-            <span>信息提示框 (Info Callout 💡)</span>
+            <span>提示框 (蓝色信息)</span>
           </button>
           <button
             type="button"
@@ -1737,7 +1741,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <AlertCircle size={14} className="text-emerald-500" />
-            <span>成功提示框 (Success Callout ✅)</span>
+            <span>提示框 (绿色成功)</span>
           </button>
           <button
             type="button"
@@ -1745,7 +1749,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <AlertCircle size={14} className="text-amber-500" />
-            <span>警告提示框 (Warning Callout ⚠️)</span>
+            <span>提示框 (橙色注意)</span>
           </button>
           <button
             type="button"
@@ -1753,7 +1757,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <AlertCircle size={14} className="text-rose-500" />
-            <span>危险提示框 (Danger Callout 🚨)</span>
+            <span>提示框 (红色警示)</span>
           </button>
           <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
           <button
@@ -1762,7 +1766,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
             <ImageIcon size={14} className="text-[#787774]" />
-            <span>插入图片 (Image / 秒传)</span>
+            <span>上传图片</span>
           </button>
         </div>
       )}

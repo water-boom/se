@@ -484,7 +484,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                   className="w-full px-3 py-1.5 text-left text-[#37352f] hover:bg-[#efedea] flex items-center gap-2 transition-colors duration-150"
                 >
                   <Users size={14} className="text-[#787774]" />
-                  <span>管理空间成员 (RBAC)</span>
+                  <span>成员与权限设置</span>
                 </button>
 
                 <button
@@ -776,13 +776,13 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#787774] mb-1">唯一 Slug 标识</label>
+              <label className="block text-xs font-medium text-[#787774] mb-1">空间网址标识 (英文简称，用于链接)</label>
               <input
                 type="text"
                 required
                 value={newWsSlug}
                 onChange={(e) => setNewWsSlug(e.target.value)}
-                placeholder="例如：marketing"
+                placeholder="例如：marketing 或 team"
                 className="w-full px-3 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] font-mono text-[#37352f]"
               />
             </div>

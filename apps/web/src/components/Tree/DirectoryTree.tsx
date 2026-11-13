@@ -360,7 +360,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           {/* Indicators: Restricted, Favorite & Lock */}
           <div className="flex items-center gap-1 ml-1 flex-shrink-0">
             {node.isRestricted && (
-              <span title="私有草稿（仅自己可见）" className="flex items-center">
+              <span title="私人草稿（仅自己可见）" className="flex items-center">
                 <Shield size={11} className="text-blue-500" />
               </span>
             )}
@@ -371,8 +371,8 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               <span
                 title={
                   isNodeLockedByMe
-                    ? '当前页面已被你排他锁定（编辑中）'
-                    : '当前页面已被他人排他锁定（只读）'
+                    ? '你正在专心编辑此文档'
+                    : '其他成员正在编辑此文档（保护中）'
                 }
                 className="flex items-center"
               >
@@ -438,7 +438,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   return (
     <div role="tree" aria-label="知识库目录树" className="flex flex-col space-y-3 py-1">
       {/* 1. Team Knowledge Bases Section */}
-      <div role="group" aria-label="团队知识库" className="flex flex-col">
+      <div role="group" aria-label="团队文档" className="flex flex-col">
         <div className="flex items-center justify-between px-1.5 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider group">
           <button
             type="button"
@@ -447,13 +447,13 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           >
             {isTeamSectionOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
             <BookOpen size={11} />
-            <span>团队知识库 ({teamNodes.length})</span>
+            <span>团队文档 ({teamNodes.length})</span>
           </button>
           <button
             type="button"
             onClick={() => onAddDoc?.(null, false)}
             className="hover:text-[#37352f] text-[#9b9a97] p-0.5 rounded hover:bg-[rgba(55,53,47,0.08)] opacity-70 group-hover:opacity-100 transition-opacity"
-            title="新建团队知识库"
+            title="新建团队文档"
           >
             <Plus size={13} />
           </button>
@@ -463,7 +463,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           <div className="flex flex-col space-y-0.5 mt-0.5">
             {teamNodes.length === 0 ? (
               <div className="text-[11px] text-[#9b9a97] px-3 py-2 text-center bg-gray-50/50 rounded-md border border-dashed border-gray-200 mx-1">
-                暂无团队知识库
+                暂无团队文档
               </div>
             ) : (
               teamNodes.map((node) => renderNode(node, 0))
@@ -473,7 +473,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
       </div>
 
       {/* 2. Private & Drafts Section */}
-      <div role="group" aria-label="私有与草稿" className="flex flex-col">
+      <div role="group" aria-label="我的私人草稿" className="flex flex-col">
         <div className="flex items-center justify-between px-1.5 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider group">
           <button
             type="button"
@@ -482,13 +482,13 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           >
             {isPrivateSectionOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
             <Shield size={11} className="text-blue-500" />
-            <span>私有与草稿 ({privateNodes.length})</span>
+            <span>我的私人草稿 ({privateNodes.length})</span>
           </button>
           <button
             type="button"
             onClick={() => onAddDoc?.(null, true)}
             className="hover:text-[#37352f] text-[#9b9a97] p-0.5 rounded hover:bg-[rgba(55,53,47,0.08)] opacity-70 group-hover:opacity-100 transition-opacity"
-            title="新建私有草稿"
+            title="新建私人草稿 (仅自己可见)"
           >
             <Plus size={13} />
           </button>
@@ -498,7 +498,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           <div className="flex flex-col space-y-0.5 mt-0.5">
             {privateNodes.length === 0 ? (
               <div className="text-[11px] text-[#9b9a97] px-3 py-1.5 text-center text-gray-400">
-                无私有草稿
+                暂无私人草稿
               </div>
             ) : (
               privateNodes.map((node) => renderNode(node, 0))
@@ -571,7 +571,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               size={14}
               className={activeMenuDoc.isRestricted ? 'text-blue-500' : 'text-[#787774]'}
             />
-            <span>{activeMenuDoc.isRestricted ? '移至团队公开' : '移至私有草稿'}</span>
+            <span>{activeMenuDoc.isRestricted ? '转为团队文档' : '设为私人草稿 (仅自己可见)'}</span>
           </button>
 
           {/* Exclusive Lease Lock Toggle */}
@@ -586,12 +586,12 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#efedea] text-amber-800 transition-colors duration-150"
               >
                 <Unlock size={14} className="text-amber-600" />
-                <span>释放排他锁</span>
+                <span>退出专心编辑模式</span>
               </button>
             ) : (
               <div className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-rose-500 opacity-80 cursor-not-allowed">
                 <Lock size={14} className="text-rose-500" />
-                <span>他人排他锁定中 (只读)</span>
+                <span>他人正在编辑中 (保护中)</span>
               </div>
             )
           ) : (
@@ -604,7 +604,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#efedea] text-[#37352f] transition-colors duration-150"
             >
               <Lock size={14} className="text-[#787774]" />
-              <span>申请排他锁</span>
+              <span>开启专心编辑模式</span>
             </button>
           )}
 
@@ -623,7 +623,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 activeMenuDoc.lockedBy !== currentUserId &&
                 activeMenuDoc.lockedBy !== 'user-current'
               ) {
-                alert('该文档正由他人独占锁定，无法移入回收站');
+                alert('该文档正有成员在专心编辑中，暂不可移入回收站');
                 return;
               }
               onDeleteDoc?.(activeMenuDoc.id);

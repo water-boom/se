@@ -92,12 +92,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#e9e7e4]">
           <div className="flex items-center gap-2">
             <Shield size={16} className="text-[#787774]" aria-hidden="true" />
-            <h2 id="share-modal-title" className="text-sm font-semibold text-[#37352f]">受控外链分享与访客凭证</h2>
+            <h2 id="share-modal-title" className="text-sm font-semibold text-[#37352f]">分享文档</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭受控分享设置"
+            aria-label="关闭分享设置"
             className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
           >
             <X size={15} aria-hidden="true" />
@@ -108,27 +108,27 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         <div className="p-6 space-y-5 overflow-y-auto max-h-[calc(85vh-120px)]">
           {error && <p role="alert" className="text-xs text-red-600 bg-red-50 p-2 rounded border border-[#e9e7e4]">{error}</p>}
           <div className="text-xs text-[#787774]">
-            正在为文档 <strong className="text-[#37352f]">&quot;{docTitle}&quot;</strong> 配置安全外链。
-            受控外链支持 bcrypt 加盐密码保护与防导出铁律。
+            创建外部链接分享文档 <strong className="text-[#37352f]">&quot;{docTitle}&quot;</strong>。
+            你可以按需设置访问密码、有效期限与导出权限。
           </div>
 
           {/* Form */}
           <form onSubmit={handleCreateShare} className="bg-[#f7f6f3] p-4 rounded border border-[#e9e7e4] space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-[#787774] mb-1">访客权限</label>
+                <label className="block text-xs font-medium text-[#787774] mb-1">访问权限</label>
                 <select
                   value={permission}
                   onChange={(e) => setPermission(e.target.value as SharePermission)}
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f]"
                 >
-                  <option value={SharePermission.READ}>只读查阅 (READ)</option>
-                  <option value={SharePermission.COMMENT}>允许评论 (COMMENT)</option>
+                  <option value={SharePermission.READ}>仅供阅读</option>
+                  <option value={SharePermission.COMMENT}>允许发表评论</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#787774] mb-1">时效有效期</label>
+                <label className="block text-xs font-medium text-[#787774] mb-1">有效期</label>
                 <select
                   value={expiresInDays}
                   onChange={(e) => setExpiresInDays(Number(e.target.value))}
@@ -169,9 +169,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     onChange={(e) => setAllowExport(e.target.checked)}
                     className="w-4 h-4 text-[#2383e2] rounded border-[#e9e7e4]"
                   />
-                  <span className="text-xs text-[#37352f]">允许访客离线导出</span>
+                  <span className="text-xs text-[#37352f]">允许访客下载或导出</span>
                 </label>
-                <p className="text-[10px] text-[#9b9a97] mt-0.5">未勾选时触发防导出铁律 (403 阻断)</p>
+                <p className="text-[10px] text-[#9b9a97] mt-0.5">未开启时，访客只能在线浏览，无法下载 Markdown 或 PDF 文件</p>
               </div>
             </div>
 
@@ -180,19 +180,19 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               disabled={busy}
               className="w-full py-2 bg-[#2383e2] text-white rounded text-xs font-medium hover:bg-[#1a73e8] disabled:opacity-40 transition-colors duration-150"
             >
-              生成受控安全分享链接
+              创建分享链接
             </button>
           </form>
 
           {/* Active Shares List */}
           <div>
             <h3 className="text-xs font-semibold text-[#787774] uppercase tracking-wider mb-2">
-              已签发的有效分享链接 ({shares.length})
+              已创建的分享链接 ({shares.length})
             </h3>
 
             {shares.length === 0 ? (
               <div className="text-xs text-gray-400 py-4 text-center border border-dashed border-gray-200 rounded-lg">
-                当前未创建任何受控外链
+                暂无已创建的分享链接
               </div>
             ) : (
               <div className="space-y-2">
@@ -211,12 +211,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         )}
                         {!share.allowExport && (
                           <span className="px-1.5 py-0.2 bg-red-50 text-red-600 border border-red-200 rounded text-[9px] font-sans">
-                            禁止导出
+                            禁止下载导出
                           </span>
                         )}
                       </div>
                       <div className="text-[11px] text-gray-400 flex items-center gap-3">
-                        <span>权限: {share.permission}</span>
+                        <span>权限: {share.permission === SharePermission.COMMENT ? '可评论' : '仅查看'}</span>
                         <span>
                           {share.expiresAt
                             ? `到期: ${new Date(share.expiresAt).toLocaleDateString()}`
@@ -230,7 +230,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         type="button"
                         onClick={() => handleCopyLink(share.shareToken)}
                         className="px-2 py-1 bg-gray-100 hover:bg-gray-200 rounded text-gray-700 flex items-center gap-1 transition-colors"
-                        title="复制完整访问 URL"
+                        title="复制分享链接"
                       >
                         {copiedToken === share.shareToken ? (
                           <>
@@ -250,7 +250,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         onClick={() => handleRevoke(share.id)}
                         disabled={busy}
                         className="p-1 hover:bg-red-50 rounded text-gray-400 hover:text-red-600 transition-colors"
-                        title="立即吊销此链接"
+                        title="删除并失效此链接"
                       >
                         <Trash2 size={14} />
                       </button>
