@@ -77,23 +77,30 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-150">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-150 overscroll-contain"
+    >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="share-modal-title"
         className="w-full max-w-lg bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#e9e7e4] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#e9e7e4]">
           <div className="flex items-center gap-2">
-            <Shield size={16} className="text-[#787774]" />
-            <h2 className="text-sm font-semibold text-[#37352f]">受控外链分享与访客凭证</h2>
+            <Shield size={16} className="text-[#787774]" aria-hidden="true" />
+            <h2 id="share-modal-title" className="text-sm font-semibold text-[#37352f]">受控外链分享与访客凭证</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="关闭受控分享设置"
             className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
           >
-            <X size={15} />
+            <X size={15} aria-hidden="true" />
           </button>
         </div>
 

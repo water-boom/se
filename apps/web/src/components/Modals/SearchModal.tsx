@@ -85,17 +85,27 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-24 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-start justify-center pt-24 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150 overscroll-contain"
+    >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="全局文档搜索"
         className="w-full max-w-xl bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#e9e7e4] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input Bar */}
-        <div className="flex items-center px-4 py-3 border-b border-[#e9e7e4] gap-2">
-          <Search size={16} className="text-[#787774]" />
+        <search className="flex items-center px-4 py-3 border-b border-[#e9e7e4] gap-2">
+          <label htmlFor="global-search-input" className="sr-only">
+            搜索文档
+          </label>
+          <Search size={16} className="text-[#787774]" aria-hidden="true" />
           <input
+            id="global-search-input"
             ref={inputRef}
-            type="text"
+            type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -112,11 +122,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label="关闭搜索"
             className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
           >
-            <X size={15} />
+            <X size={15} aria-hidden="true" />
           </button>
-        </div>
+        </search>
 
         {/* Results List */}
         <div className="max-h-96 overflow-y-auto p-2">

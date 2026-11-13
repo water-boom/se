@@ -36,6 +36,21 @@
   cursor: text;
 }
 
+/* Modern Web Guidance: View Transitions & Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Modern Web Guidance: Accessible focus ring */
+:where(button, [role="button"], input, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--notion-blue, #2383e2);
+  outline-offset: 2px;
+}
+
 @layer base {
   :root {
     color-scheme: light;

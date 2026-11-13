@@ -123,6 +123,17 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [favorites, setFavorites] = useState<ExtendedDocNode[]>(() => kbStore.getFavorites());
   const [trashCount, setTrashCount] = useState<number>(() => kbStore.getTrash().length);
 
+  // Modern Web Guidance: SPA View Transitions for Document Navigation
+  const navigateToDoc = (id: string) => {
+    if (typeof document !== 'undefined' && 'startViewTransition' in document) {
+      (document as any).startViewTransition(() => {
+        setSelectedDocId(id);
+      });
+    } else {
+      setSelectedDocId(id);
+    }
+  };
+
   // Modals visibility state
   const [searchOpen, setSearchOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(() => initialModal === 'share');
@@ -142,6 +153,16 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   };
 
   const selectedNode = kbStore.findDoc(selectedDocId);
+
+  // Modern Web Guidance: Keep page title unique and front-loaded
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (selectedDocId && selectedNode) {
+      document.title = `${selectedNode.title || '无标题文档'} · SyncNote`;
+    } else {
+      document.title = '工作空间概览 · SyncNote';
+    }
+  }, [selectedDocId, selectedNode?.title]);
 
   // Initialize store from real backend
   useEffect(() => {
@@ -362,6 +383,14 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-white text-[#37352f] select-none">
+      {/* Modern Web Guidance: Skip Link for Keyboard & Screen Reader Accessibility */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:bg-[#2383e2] focus:text-white focus:rounded focus:shadow-md focus:text-xs focus:font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#2383e2]"
+      >
+        跳至正文内容 (Skip to main content)
+      </a>
+
       {/* Left Sidebar (Notion Paper #f7f6f3) */}
       <aside
         className={`relative transition-[width] duration-200 ease-in-out bg-[#f7f6f3] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
@@ -516,7 +545,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                   <button
                     key={fav.id}
                     type="button"
-                    onClick={() => setSelectedDocId(fav.id)}
+                    onClick={() => navigateToDoc(fav.id)}
                     className={`w-full text-left px-2 py-1 text-xs rounded flex items-center gap-1.5 truncate transition-colors duration-150 ${
                       selectedDocId === fav.id
                         ? 'bg-[#efedea] text-[#37352f] font-medium'
@@ -542,7 +571,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
               selectedDocId={selectedDocId}
               currentUserId={currentUser.id}
               tags={kbStore.getTags()}
-              onSelectDoc={setSelectedDocId}
+              onSelectDoc={navigateToDoc}
               onAddDoc={handleAddDoc}
               isCreatingDoc={isCreatingDoc}
               onMoveDoc={handleMoveDoc}
@@ -623,7 +652,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       )}
 
       {/* Main Document Content Area (Notion White Canvas) */}
-      <main className="flex-1 flex flex-col h-full overflow-hidden bg-white relative">
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col h-full overflow-hidden bg-white relative outline-none">
         {selectedDocId && selectedNode ? (
           <CollabEditor
             key={selectedDocId}
@@ -642,12 +671,12 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             onOpenComments={() => setCommentsOpen(true)}
             onExport={handleExport}
             commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
-            onSelectDoc={(id) => setSelectedDocId(id)}
-            onNavigateHome={() => setSelectedDocId('')}
+            onSelectDoc={navigateToDoc}
+            onNavigateHome={() => navigateToDoc('')}
           />
         ) : (
           <WorkspaceDashboard
-            onSelectDoc={(id) => setSelectedDocId(id)}
+            onSelectDoc={navigateToDoc}
             onOpenSettings={(tab) => {
               setSettingsTab(tab || 'general');
               setSettingsOpen(true);
@@ -663,7 +692,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       <SearchModal
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}
-        onSelectDoc={setSelectedDocId}
+        onSelectDoc={navigateToDoc}
       />
 
       <ShareModal

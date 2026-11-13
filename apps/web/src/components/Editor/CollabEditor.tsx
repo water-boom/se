@@ -916,54 +916,59 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             </button>
           )}
 
-          <div className="flex items-center gap-1.5 truncate">
-            {/* Workspace Root Home */}
-            <button
-              type="button"
-              onClick={onNavigateHome}
-              className="text-[#9b9a97] hover:text-[#37352f] hover:underline transition-colors flex items-center gap-1 flex-shrink-0"
-              title="返回空间主页"
-            >
-              <span>{workspaceName}</span>
-            </button>
+          <nav aria-label="面包屑导航" className="flex items-center gap-1.5 truncate">
+            <ol className="flex items-center gap-1.5 truncate list-none p-0 m-0">
+              <li>
+                <button
+                  type="button"
+                  onClick={onNavigateHome}
+                  className="text-[#9b9a97] hover:text-[#37352f] hover:underline transition-colors flex items-center gap-1 flex-shrink-0"
+                  title="返回空间主页"
+                >
+                  <span>{workspaceName}</span>
+                </button>
+              </li>
 
-            {breadcrumbs.length > 0 ? (
-              breadcrumbs.map((item, idx) => {
-                const isLast = idx === breadcrumbs.length - 1;
-                return (
-                  <React.Fragment key={item.id}>
-                    <span className="text-[#9b9a97]/70">/</span>
-                    {isLast ? (
-                      <div className="flex items-center gap-1 truncate text-[#37352f] font-medium">
-                        <span className="text-sm flex-shrink-0">{docEmoji || item.icon || '📄'}</span>
-                        <span className="truncate max-w-[140px] sm:max-w-[200px] md:max-w-[280px]">
-                          {localTitle || item.title || '无标题文档'}
-                        </span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onSelectDoc?.(item.id)}
-                        className="flex items-center gap-1 text-[#787774] hover:text-[#37352f] hover:underline transition-colors truncate max-w-[100px] sm:max-w-[150px]"
-                        title={`跳转到 ${item.title}`}
-                      >
-                        {item.icon && <span className="text-xs flex-shrink-0">{item.icon}</span>}
-                        <span className="truncate">{item.title}</span>
-                      </button>
-                    )}
-                  </React.Fragment>
-                );
-              })
-            ) : (
-              <>
-                <span className="text-[#9b9a97]">/</span>
-                <span className="text-sm">{docEmoji}</span>
-                <span className="truncate max-w-xs sm:max-w-md md:max-w-lg lg:max-w-xl text-[#37352f] font-medium">
-                  {localTitle || '无标题文档'}
-                </span>
-              </>
-            )}
-          </div>
+              {breadcrumbs.length > 0 ? (
+                breadcrumbs.map((item, idx) => {
+                  const isLast = idx === breadcrumbs.length - 1;
+                  return (
+                    <li key={item.id} className="flex items-center gap-1.5 truncate">
+                      <span aria-hidden="true" className="text-[#9b9a97]/70">/</span>
+                      {isLast ? (
+                        <div aria-current="page" className="flex items-center gap-1 truncate text-[#37352f] font-medium">
+                          <span className="text-sm flex-shrink-0">{docEmoji || item.icon || '📄'}</span>
+                          <span className="truncate max-w-[140px] sm:max-w-[200px] md:max-w-[280px]">
+                            {localTitle || item.title || '无标题文档'}
+                          </span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onSelectDoc?.(item.id)}
+                          className="flex items-center gap-1 text-[#787774] hover:text-[#37352f] hover:underline transition-colors truncate max-w-[100px] sm:max-w-[150px]"
+                          title={`跳转到 ${item.title}`}
+                        >
+                          {item.icon && <span className="text-xs flex-shrink-0">{item.icon}</span>}
+                          <span className="truncate">{item.title}</span>
+                        </button>
+                      )}
+                    </li>
+                  );
+                })
+              ) : (
+                <li className="flex items-center gap-1.5 truncate">
+                  <span aria-hidden="true" className="text-[#9b9a97]">/</span>
+                  <div aria-current="page" className="flex items-center gap-1 truncate text-[#37352f] font-medium">
+                    <span className="text-sm">{docEmoji}</span>
+                    <span className="truncate max-w-xs sm:max-w-md md:max-w-lg lg:max-w-xl">
+                      {localTitle || '无标题文档'}
+                    </span>
+                  </div>
+                </li>
+              )}
+            </ol>
+          </nav>
 
           <div className="hidden sm:flex items-center gap-1.5 ml-2 text-[11px] flex-shrink-0 whitespace-nowrap">
             <span
@@ -1163,14 +1168,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
       {/* 2. Full Notion-style Fixed Formatting Bar (Zero features stripped) */}
       {!isEditorReadOnly && (
-        <div className="border-b border-[rgba(55,53,47,0.08)] bg-white/95 backdrop-blur-xs sticky top-11 z-20 select-none">
+        <div
+          role="toolbar"
+          aria-label="文档编辑工具栏"
+          className="border-b border-[rgba(55,53,47,0.08)] bg-white/95 backdrop-blur-xs sticky top-11 z-20 select-none"
+        >
           <div className="max-w-[860px] mx-auto px-6 sm:px-10 md:px-12 py-1 flex items-center justify-between overflow-x-auto text-xs text-[#37352f]">
             <div className="flex items-center gap-1 flex-shrink-0">
               {/* Headings */}
-              <div className="flex items-center gap-0.5">
+              <div role="group" aria-label="标题层级" className="flex items-center gap-0.5">
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().setParagraph().run()}
+                  aria-pressed={editor.isActive('paragraph') && !editor.isActive('heading')}
                   className={`px-2 py-1 rounded text-xs transition-colors ${
                     editor.isActive('paragraph') && !editor.isActive('heading')
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1183,6 +1193,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+                  aria-pressed={editor.isActive('heading', { level: 1 })}
+                  aria-label="一级大标题 (H1)"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('heading', { level: 1 })
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1190,11 +1202,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="一级大标题 (H1)"
                 >
-                  <Heading1 size={15} />
+                  <Heading1 size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+                  aria-pressed={editor.isActive('heading', { level: 2 })}
+                  aria-label="二级副标题 (H2)"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('heading', { level: 2 })
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1202,11 +1216,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="二级副标题 (H2)"
                 >
-                  <Heading2 size={15} />
+                  <Heading2 size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+                  aria-pressed={editor.isActive('heading', { level: 3 })}
+                  aria-label="三级小标题 (H3)"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('heading', { level: 3 })
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1214,17 +1230,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="三级小标题 (H3)"
                 >
-                  <Heading3 size={15} />
+                  <Heading3 size={15} aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="w-px h-4 bg-[rgba(55,53,47,0.1)] mx-1" />
+              <span role="separator" aria-orientation="vertical" className="w-px h-4 bg-[rgba(55,53,47,0.1)] mx-1" />
 
               {/* Text Styling Marks */}
-              <div className="flex items-center gap-0.5">
+              <div role="group" aria-label="文本样式" className="flex items-center gap-0.5">
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleBold().run()}
+                  aria-pressed={editor.isActive('bold')}
+                  aria-label="加粗 (Ctrl+B)"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('bold')
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1232,11 +1250,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="加粗 (Ctrl+B)"
                 >
-                  <Bold size={15} />
+                  <Bold size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleItalic().run()}
+                  aria-pressed={editor.isActive('italic')}
+                  aria-label="斜体 (Ctrl+I)"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('italic')
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1244,11 +1264,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="斜体 (Ctrl+I)"
                 >
-                  <Italic size={15} />
+                  <Italic size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleStrike().run()}
+                  aria-pressed={editor.isActive('strike')}
+                  aria-label="删除线"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('strike')
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1256,11 +1278,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="删除线"
                 >
-                  <Strikethrough size={15} />
+                  <Strikethrough size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleCode().run()}
+                  aria-pressed={editor.isActive('code')}
+                  aria-label="行内代码 (Ctrl+E)"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('code')
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1268,17 +1292,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="行内代码 (Ctrl+E)"
                 >
-                  <Code size={15} />
+                  <Code size={15} aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="w-px h-4 bg-[rgba(55,53,47,0.1)] mx-1" />
+              <span role="separator" aria-orientation="vertical" className="w-px h-4 bg-[rgba(55,53,47,0.1)] mx-1" />
 
               {/* Lists & Structural Blocks */}
-              <div className="flex items-center gap-0.5">
+              <div role="group" aria-label="排版与结构" className="flex items-center gap-0.5">
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleBulletList().run()}
+                  aria-pressed={editor.isActive('bulletList')}
+                  aria-label="无序列表"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('bulletList')
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1286,11 +1312,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="无序列表"
                 >
-                  <List size={15} />
+                  <List size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleOrderedList().run()}
+                  aria-pressed={editor.isActive('orderedList')}
+                  aria-label="有序列表"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('orderedList')
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1298,11 +1326,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="有序列表"
                 >
-                  <ListOrdered size={15} />
+                  <ListOrdered size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleBlockquote().run()}
+                  aria-pressed={editor.isActive('blockquote')}
+                  aria-label="引用块"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('blockquote')
                       ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
@@ -1310,27 +1340,29 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   }`}
                   title="引用块"
                 >
-                  <Quote size={15} />
+                  <Quote size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().setHorizontalRule().run()}
+                  aria-label="插入分割线"
                   className="p-1 rounded hover:bg-[rgba(55,53,47,0.08)] text-[#787774] transition-colors"
                   title="插入分割线"
                 >
-                  <Minus size={15} />
+                  <Minus size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   disabled={isUploadingImage}
                   onClick={() => fileInputRef.current?.click()}
+                  aria-label="插入图片 (支持拖拽/粘贴/秒传)"
                   className="p-1 rounded hover:bg-[rgba(55,53,47,0.08)] text-[#787774] transition-colors"
                   title="插入图片 (支持拖拽/粘贴/秒传)"
                 >
                   {isUploadingImage ? (
                     <div className="w-3.5 h-3.5 border-2 border-[#37352f] border-t-transparent rounded-full animate-spin" />
                   ) : (
-                    <ImageIcon size={15} />
+                    <ImageIcon size={15} aria-hidden="true" />
                   )}
                 </button>
               </div>
