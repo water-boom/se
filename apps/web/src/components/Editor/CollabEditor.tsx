@@ -325,8 +325,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     if (!titleFocused.current) setLocalTitle(title);
   }, [title]);
 
-  // Keep title textarea height fitted to its content so multi-line titles wrap smoothly
+  // Fallback auto-resizing for browsers without native field-sizing: content support (Google MWG)
   useEffect(() => {
+    if (typeof CSS !== 'undefined' && CSS.supports && CSS.supports('field-sizing', 'content')) {
+      return;
+    }
     if (titleTextareaRef.current) {
       titleTextareaRef.current.style.height = 'auto';
       titleTextareaRef.current.style.height = `${titleTextareaRef.current.scrollHeight}px`;
@@ -1543,13 +1546,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 if (saved === false && !titleFocused.current) setLocalTitle(title);
               }}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   editor?.commands.focus();
                 }
               }}
               placeholder="无标题文档"
-              className="text-3xl sm:text-4xl font-bold text-[#37352f] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2 resize-none overflow-hidden"
+              className="text-3xl sm:text-4xl font-bold text-[#37352f] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2 resize-none overflow-hidden [field-sizing:content]"
             />
 
             <div className="flex items-center gap-2 text-xs text-[#9b9a97] select-none font-normal">
@@ -2052,6 +2056,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                       value={activeReplyText}
                       onChange={(e) => setActiveReplyText(e.target.value)}
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                         if (e.key === 'Enter' && activeReplyText.trim()) {
                           void handleAddInlineReply(comment.id);
                         }

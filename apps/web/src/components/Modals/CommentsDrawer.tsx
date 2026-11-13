@@ -211,6 +211,7 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                         if (e.key === 'Enter') handleAddReply(cmt.id);
                         if (e.key === 'Escape') setReplyTargetId(null);
                       }}

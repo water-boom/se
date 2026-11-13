@@ -143,6 +143,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 </label>
                 <input
                   type="password"
+                  id="share-password"
+                  name="share-password"
+                  autoComplete="new-password"
+                  spellCheck={false}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="留空即为免密公开"

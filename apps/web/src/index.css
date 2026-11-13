@@ -38,6 +38,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     /* Notion Design Tokens */
     --color-ink: #37352f;
     --color-paper: #f7f6f3;
@@ -78,20 +79,29 @@
   }
 }
 
-/* Notion Custom Scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+/* Modern standard scrollbar using CSS variables & standard properties (Google MWG) */
+* {
+  --scrollbar-thumb: rgba(55, 53, 47, 0.2);
+  --scrollbar-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(55, 53, 47, 0.18);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(55, 53, 47, 0.35);
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(55, 53, 47, 0.38);
+  }
 }
 
 /* Notion Document Typography */
@@ -115,6 +125,7 @@
   margin-bottom: 0.5rem;
   line-height: 1.3;
   letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 
 .ProseMirror h2 {
@@ -125,6 +136,7 @@
   margin-bottom: 0.4rem;
   line-height: 1.35;
   letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 .ProseMirror h3 {
@@ -135,12 +147,14 @@
   margin-bottom: 0.3rem;
   line-height: 1.4;
   letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
 .ProseMirror p {
   margin-top: 0.35rem;
   margin-bottom: 0.35rem;
   color: #37352f;
+  text-wrap: pretty;
 }
 
 .ProseMirror ul {

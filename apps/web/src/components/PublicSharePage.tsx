@@ -41,7 +41,7 @@ export function PublicSharePage({ token }: { token: string }) {
       {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}
       {busy && <p className="text-sm text-gray-500">正在加载…</p>}
       {!doc && metadata?.hasPassword && <form onSubmit={verify} className="flex flex-col gap-3 sm:flex-row">
-        <input aria-label="分享密码" className="rounded border border-gray-300 px-3 py-2" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <input aria-label="分享密码" id="public-share-password" name="public-share-password" autoComplete="current-password" spellCheck={false} className="rounded border border-gray-300 px-3 py-2" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         <button disabled={busy} className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">验证并查看</button>
       </form>}
       {doc && <article className="whitespace-pre-wrap break-words text-sm leading-7 text-gray-800" onContextMenu={metadata?.allowExport ? undefined : (event) => event.preventDefault()}><FormulaText text={doc.contentMd || '此文档暂无正文。'} /></article>}
