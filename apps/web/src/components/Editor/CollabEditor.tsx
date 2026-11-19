@@ -979,9 +979,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   if (!editor) {
     return (
-      <div className="flex-1 flex items-center justify-center p-8 text-[#787774]">
+      <div className="flex-1 flex items-center justify-center p-8 text-[#748079]">
         <div className="flex items-center gap-2.5">
-          <div className="w-4 h-4 border-2 border-[#37352f] border-t-transparent rounded-full animate-spin" />
+          <div className="w-4 h-4 border-2 border-[#263c35] border-t-transparent rounded-full animate-spin" />
           <span className="text-xs font-medium">载入协同创作空间...</span>
         </div>
       </div>
@@ -989,17 +989,17 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-full bg-white relative select-text">
+    <div className="sn-editor-shell flex flex-col h-full bg-white relative select-text">
       {saveFailed && <div role="alert" className="bg-amber-100 px-4 py-2 text-sm text-amber-900">文档暂时无法保存到服务器，请保留此页面并检查服务状态。</div>}
       {/* 1. Notion-style Top Bar Header */}
       <header className="h-11 px-3 sm:px-6 border-b border-[rgba(55,53,47,0.08)] bg-white/90 backdrop-blur-md flex items-center justify-between sticky top-0 z-30 gap-2">
         {/* Left: Sidebar Toggle + Breadcrumb Info */}
-        <div className={`flex items-center gap-1.5 min-w-0 text-xs text-[#787774] font-medium select-none transition-all duration-200 ${!isSidebarOpen ? 'ml-24 sm:ml-28' : ''}`}>
+        <div className={`flex items-center gap-1.5 min-w-0 text-xs text-[#748079] font-medium select-none transition-all duration-200 ${!isSidebarOpen ? 'ml-12' : ''}`}>
           {isSidebarOpen && onToggleSidebar && (
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="p-1 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#787774] hover:text-[#37352f] transition-colors"
+              className="p-1 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#748079] hover:text-[#263c35] transition-colors"
               title="折叠侧边栏 (Ctrl+\)"
             >
               <PanelLeftClose size={15} />
@@ -1012,7 +1012,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateHome}
-                  className="text-[#9b9a97] hover:text-[#37352f] hover:underline transition-colors flex items-center gap-1 flex-shrink-0"
+                  className="text-[#9aa59d] hover:text-[#263c35] hover:underline transition-colors flex items-center gap-1 flex-shrink-0"
                   title="返回空间主页"
                 >
                   <span>{workspaceName}</span>
@@ -1024,9 +1024,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   const isLast = idx === breadcrumbs.length - 1;
                   return (
                     <li key={item.id} className="flex items-center gap-1.5 truncate">
-                      <span aria-hidden="true" className="text-[#9b9a97]/70">/</span>
+                      <span aria-hidden="true" className="text-[#9aa59d]/70">/</span>
                       {isLast ? (
-                        <div aria-current="page" className="flex items-center gap-1 truncate text-[#37352f] font-medium">
+                        <div aria-current="page" className="flex items-center gap-1 truncate text-[#263c35] font-medium">
                           <span className="text-sm flex-shrink-0">{docEmoji || item.icon || '📄'}</span>
                           <span className="truncate max-w-[140px] sm:max-w-[200px] md:max-w-[280px]">
                             {localTitle || item.title || '无标题文档'}
@@ -1036,7 +1036,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectDoc?.(item.id)}
-                          className="flex items-center gap-1 text-[#787774] hover:text-[#37352f] hover:underline transition-colors truncate max-w-[100px] sm:max-w-[150px]"
+                          className="flex items-center gap-1 text-[#748079] hover:text-[#263c35] hover:underline transition-colors truncate max-w-[100px] sm:max-w-[150px]"
                           title={`跳转到 ${item.title}`}
                         >
                           {item.icon && <span className="text-xs flex-shrink-0">{item.icon}</span>}
@@ -1048,8 +1048,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 })
               ) : (
                 <li className="flex items-center gap-1.5 truncate">
-                  <span aria-hidden="true" className="text-[#9b9a97]">/</span>
-                  <div aria-current="page" className="flex items-center gap-1 truncate text-[#37352f] font-medium">
+                  <span aria-hidden="true" className="text-[#9aa59d]">/</span>
+                  <div aria-current="page" className="flex items-center gap-1 truncate text-[#263c35] font-medium">
                     <span className="text-sm">{docEmoji}</span>
                     <span className="truncate max-w-xs sm:max-w-md md:max-w-lg lg:max-w-xl">
                       {localTitle || '无标题文档'}
@@ -1063,10 +1063,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           <div className="hidden xl:flex items-center gap-1.5 ml-2 text-[11px] flex-shrink-0 whitespace-nowrap">
             <span
               className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                isConnected ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-[#9b9a97]'
+                isConnected ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-[#9aa59d]'
               }`}
             />
-            <span className="text-[#9b9a97] whitespace-nowrap">
+            <span className="text-[#9aa59d] whitespace-nowrap">
               {saveFailed ? '保存失败，请保留页面'
                 : isSynced && isConnected
                 ? isSaving ? '正在保存到服务器…' : '已保存到服务器 ✓'
@@ -1109,7 +1109,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 ? 'bg-amber-100 text-amber-900 font-medium hover:bg-amber-200'
                 : isLockedByOther
                 ? 'bg-rose-50 text-rose-600 opacity-90 cursor-not-allowed'
-                : 'text-[#37352f] hover:bg-[rgba(55,53,47,0.08)]'
+                : 'text-[#263c35] hover:bg-[rgba(55,53,47,0.08)]'
             }`}
             title={
               isLockedByMe
@@ -1131,7 +1131,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               </>
             ) : (
               <>
-                <Unlock size={12} className="text-[#787774] flex-shrink-0" />
+                <Unlock size={12} className="text-[#748079] flex-shrink-0" />
                 <span className="hidden sm:inline whitespace-nowrap">专心编辑</span>
               </>
             )}
@@ -1141,7 +1141,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           <button
             type="button"
             onClick={onOpenShare}
-            className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-[#2383e2] text-white hover:bg-[#1a73e8] transition-colors shadow-2xs whitespace-nowrap flex-shrink-0"
+            className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-[#287d67] text-white hover:bg-[#1e6754] transition-colors shadow-2xs whitespace-nowrap flex-shrink-0"
             title="生成受控外链"
           >
             <Share2 size={12} className="flex-shrink-0" />
@@ -1158,7 +1158,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             >
               <Star
                 size={14}
-                className={isFavorite ? 'text-amber-500 fill-amber-500' : 'text-[#787774]'}
+                className={isFavorite ? 'text-amber-500 fill-amber-500' : 'text-[#748079]'}
               />
             </button>
           )}
@@ -1167,7 +1167,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           <button
             type="button"
             onClick={onOpenComments}
-            className="p-1.5 rounded text-[#787774] hover:text-[#37352f] hover:bg-[rgba(55,53,47,0.08)] transition-colors relative"
+            className="p-1.5 rounded text-[#748079] hover:text-[#263c35] hover:bg-[rgba(55,53,47,0.08)] transition-colors relative"
             title="文档批注与讨论"
           >
             <MessageSquare size={14} />
@@ -1182,7 +1182,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           <button
             type="button"
             onClick={onOpenVersions}
-            className="p-1.5 rounded text-[#787774] hover:text-[#37352f] hover:bg-[rgba(55,53,47,0.08)] transition-colors"
+            className="p-1.5 rounded text-[#748079] hover:text-[#263c35] hover:bg-[rgba(55,53,47,0.08)] transition-colors"
             title="历史里程碑版本"
           >
             <History size={14} />
@@ -1196,15 +1196,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 e.stopPropagation();
                 setExportMenuOpen((prev) => !prev);
               }}
-              className="p-1.5 rounded text-[#787774] hover:text-[#37352f] hover:bg-[rgba(55,53,47,0.08)] transition-colors"
+              className="p-1.5 rounded text-[#748079] hover:text-[#263c35] hover:bg-[rgba(55,53,47,0.08)] transition-colors"
               title="导出文档"
             >
               <Download size={14} />
             </button>
 
             {exportMenuOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-44 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1.5 z-40 text-xs text-[#37352f]">
-                <div className="px-3 py-1 text-[10px] font-semibold text-[#787774] uppercase tracking-wider">
+              <div className="absolute right-0 top-full mt-1.5 w-44 bg-white border border-[#dfe7e0] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1.5 z-40 text-xs text-[#263c35]">
+                <div className="px-3 py-1 text-[10px] font-semibold text-[#748079] uppercase tracking-wider">
                   导出副本
                 </div>
                 <button
@@ -1213,10 +1213,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     onExport?.('markdown');
                     setExportMenuOpen(false);
                   }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[#efedea] transition-colors duration-150 flex items-center justify-between"
+                  className="w-full px-3 py-1.5 text-left hover:bg-[#e5eee7] transition-colors duration-150 flex items-center justify-between"
                 >
                   <span>Markdown 文档</span>
-                  <span className="text-[10px] text-[#9b9a97]">.md</span>
+                  <span className="text-[10px] text-[#9aa59d]">.md</span>
                 </button>
                 <button
                   type="button"
@@ -1224,10 +1224,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     onExport?.('html');
                     setExportMenuOpen(false);
                   }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[#efedea] transition-colors duration-150 flex items-center justify-between"
+                  className="w-full px-3 py-1.5 text-left hover:bg-[#e5eee7] transition-colors duration-150 flex items-center justify-between"
                 >
                   <span>独立 HTML 网页</span>
-                  <span className="text-[10px] text-[#9b9a97]">.html</span>
+                  <span className="text-[10px] text-[#9aa59d]">.html</span>
                 </button>
                 <button
                   type="button"
@@ -1235,10 +1235,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     onExport?.('pdf');
                     setExportMenuOpen(false);
                   }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[#efedea] transition-colors duration-150 flex items-center justify-between"
+                  className="w-full px-3 py-1.5 text-left hover:bg-[#e5eee7] transition-colors duration-150 flex items-center justify-between"
                 >
                   <span>PDF 打印副本</span>
-                  <span className="text-[10px] text-[#9b9a97]">.pdf</span>
+                  <span className="text-[10px] text-[#9aa59d]">.pdf</span>
                 </button>
                 <button
                   type="button"
@@ -1249,7 +1249,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center justify-between"
                 >
                   <span>Word 文档</span>
-                  <span className="text-[10px] text-[#9b9a97]">.docx</span>
+                  <span className="text-[10px] text-[#9aa59d]">.docx</span>
                 </button>
               </div>
             )}
@@ -1264,7 +1264,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           aria-label="文档编辑工具栏"
           className="border-b border-[rgba(55,53,47,0.08)] bg-white/95 backdrop-blur-xs sticky top-11 z-20 select-none"
         >
-          <div className="max-w-[860px] mx-auto px-6 sm:px-10 md:px-12 py-1 flex items-center justify-between overflow-x-auto text-xs text-[#37352f]">
+          <div className="max-w-[860px] mx-auto px-6 sm:px-10 md:px-12 py-1 flex items-center justify-between overflow-x-auto text-xs text-[#263c35]">
             <div className="flex items-center gap-1 flex-shrink-0">
               {/* Headings */}
               <div role="group" aria-label="标题层级" className="flex items-center gap-0.5">
@@ -1274,8 +1274,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-pressed={editor.isActive('paragraph') && !editor.isActive('heading')}
                   className={`px-2 py-1 rounded text-xs transition-colors ${
                     editor.isActive('paragraph') && !editor.isActive('heading')
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="普通正文"
                 >
@@ -1288,8 +1288,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="大标题"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('heading', { level: 1 })
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="大标题 (Ctrl+Alt+1)"
                 >
@@ -1302,8 +1302,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="中标题"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('heading', { level: 2 })
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="中标题 (Ctrl+Alt+2)"
                 >
@@ -1316,8 +1316,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="小标题"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('heading', { level: 3 })
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="小标题 (Ctrl+Alt+3)"
                 >
@@ -1336,8 +1336,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="加粗 (Ctrl+B)"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('bold')
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="加粗 (Ctrl+B)"
                 >
@@ -1350,8 +1350,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="斜体 (Ctrl+I)"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('italic')
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="斜体 (Ctrl+I)"
                 >
@@ -1364,8 +1364,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="删除线"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('strike')
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="删除线"
                 >
@@ -1378,8 +1378,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="行内代码 (Ctrl+E)"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('code')
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="行内代码 (Ctrl+E)"
                 >
@@ -1398,8 +1398,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="无序列表"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('bulletList')
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="无序列表"
                 >
@@ -1412,8 +1412,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="有序列表"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('orderedList')
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="有序列表"
                 >
@@ -1426,8 +1426,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   aria-label="引用块"
                   className={`p-1 rounded transition-colors ${
                     editor.isActive('blockquote')
-                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#37352f]'
-                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#787774]'
+                      ? 'bg-[rgba(55,53,47,0.12)] font-semibold text-[#263c35]'
+                      : 'hover:bg-[rgba(55,53,47,0.08)] text-[#748079]'
                   }`}
                   title="引用块"
                 >
@@ -1437,7 +1437,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   type="button"
                   onClick={() => editor.chain().focus().setHorizontalRule().run()}
                   aria-label="插入分割线"
-                  className="p-1 rounded hover:bg-[rgba(55,53,47,0.08)] text-[#787774] transition-colors"
+                  className="p-1 rounded hover:bg-[rgba(55,53,47,0.08)] text-[#748079] transition-colors"
                   title="插入分割线"
                 >
                   <Minus size={15} aria-hidden="true" />
@@ -1447,11 +1447,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   disabled={isUploadingImage}
                   onClick={() => fileInputRef.current?.click()}
                   aria-label="插入图片 (支持拖拽/粘贴/秒传)"
-                  className="p-1 rounded hover:bg-[rgba(55,53,47,0.08)] text-[#787774] transition-colors"
+                  className="p-1 rounded hover:bg-[rgba(55,53,47,0.08)] text-[#748079] transition-colors"
                   title="插入图片 (支持拖拽/粘贴/秒传)"
                 >
                   {isUploadingImage ? (
-                    <div className="w-3.5 h-3.5 border-2 border-[#37352f] border-t-transparent rounded-full animate-spin" />
+                    <div className="w-3.5 h-3.5 border-2 border-[#263c35] border-t-transparent rounded-full animate-spin" />
                   ) : (
                     <ImageIcon size={15} aria-hidden="true" />
                   )}
@@ -1459,7 +1459,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               </div>
             </div>
 
-            <div className="text-[11px] text-[#9b9a97] hidden lg:block flex-shrink-0 pl-3">
+            <div className="text-[11px] text-[#9aa59d] hidden lg:block flex-shrink-0 pl-3">
               输入 <kbd className="px-1 py-0.2 bg-[rgba(55,53,47,0.08)] rounded font-mono">/</kbd> 唤出快捷指令
             </div>
           </div>
@@ -1523,7 +1523,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         )}
 
         <div
-          className="px-6 sm:px-10 md:px-12 py-8 max-w-[860px] mx-auto w-full"
+          className="sn-editor-canvas px-6 sm:px-10 md:px-12 py-8 max-w-[860px] mx-auto w-full"
           onPaste={(e) => {
             if (isEditorReadOnly) return;
             const items = e.clipboardData?.items;
@@ -1559,7 +1559,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         >
           {/* Header Hover Actions: Add Icon & Add Cover (Notion Signature) */}
           <div className="group mb-4">
-            <div className="flex items-center gap-2 text-xs text-[#9b9a97] opacity-0 group-hover:opacity-100 transition-opacity mb-2">
+            <div className="flex items-center gap-2 text-xs text-[#9aa59d] opacity-70 hover:opacity-100 focus-within:opacity-100 transition-opacity mb-2">
               <button
                 type="button"
                 disabled={isEditorReadOnly}
@@ -1567,7 +1567,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   e.stopPropagation();
                   setShowEmojiPicker(true);
                 }}
-                className="hover:bg-[#efedea] px-2 py-1 rounded text-[#787774] hover:text-[#37352f] flex items-center gap-1 transition-colors duration-150"
+                className="hover:bg-[#e5eee7] px-2 py-1 rounded text-[#748079] hover:text-[#263c35] flex items-center gap-1 transition-colors duration-150"
               >
                 <span>{docEmoji}</span>
                 <span>更换图标</span>
@@ -1579,7 +1579,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     e.stopPropagation();
                     setShowCoverPicker(true);
                   }}
-                  className="hover:bg-[#efedea] px-2 py-1 rounded text-[#787774] hover:text-[#37352f] flex items-center gap-1 transition-colors duration-150"
+                  className="hover:bg-[#e5eee7] px-2 py-1 rounded text-[#748079] hover:text-[#263c35] flex items-center gap-1 transition-colors duration-150"
                 >
                   <ImageIcon size={13} />
                   <span>添加封面</span>
@@ -1596,7 +1596,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   e.stopPropagation();
                   setShowEmojiPicker((prev) => !prev);
                 }}
-                className={`text-5xl transition-colors duration-150 p-1 -ml-1 rounded hover:bg-[#efedea] ${
+                className={`text-5xl transition-colors duration-150 p-1 -ml-1 rounded hover:bg-[#e5eee7] ${
                   coverGradient ? '-mt-12 ring-2 ring-white rounded bg-white shadow-none' : ''
                 }`}
                 title="更换文档图标"
@@ -1606,14 +1606,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               {showEmojiPicker && !isEditorReadOnly && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute left-0 top-full mt-2 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-2.5 z-50 grid grid-cols-4 gap-1 w-56"
+                  className="absolute left-0 top-full mt-2 bg-white border border-[#dfe7e0] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-2.5 z-50 grid grid-cols-4 gap-1 w-56"
                 >
                   {emojiOptions.map((e) => (
                     <button
                       key={e}
                       type="button"
                       onClick={() => handleEmojiSelect(e)}
-                      className="text-2xl p-2 hover:bg-[#efedea] rounded transition-colors duration-150 flex items-center justify-center"
+                      className="text-2xl p-2 hover:bg-[#e5eee7] rounded transition-colors duration-150 flex items-center justify-center"
                     >
                       {e}
                     </button>
@@ -1626,9 +1626,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             {showCoverPicker && !isEditorReadOnly && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-3 z-50 mb-4 w-80"
+                className="bg-white border border-[#dfe7e0] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-3 z-50 mb-4 w-80"
               >
-                <div className="text-xs font-semibold text-[#787774] uppercase tracking-wider mb-2">
+                <div className="text-xs font-semibold text-[#748079] uppercase tracking-wider mb-2">
                   选择封面
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1638,7 +1638,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                       type="button"
                       onClick={() => handleCoverSelect(c.gradient)}
                       style={{ background: c.gradient }}
-                      className="h-12 rounded border border-black/10 hover:border-[#2383e2] transition-colors duration-150 flex items-end p-1.5"
+                      className="h-12 rounded border border-black/10 hover:border-[#287d67] transition-colors duration-150 flex items-end p-1.5"
                     >
                       <span className="text-[10px] font-medium bg-black/40 text-white px-1.5 py-0.5 rounded backdrop-blur-xs">
                         {c.name}
@@ -1676,10 +1676,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 }
               }}
               placeholder="无标题文档"
-              className="text-3xl sm:text-4xl font-bold text-[#37352f] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2 resize-none overflow-hidden [field-sizing:content]"
+              className="text-3xl sm:text-4xl font-bold text-[#263c35] border-none outline-none focus:ring-0 placeholder:text-[rgba(55,53,47,0.25)] w-full tracking-tight bg-transparent p-0 block leading-tight mb-2 resize-none overflow-hidden [field-sizing:content]"
             />
 
-            <div className="flex items-center gap-2 text-xs text-[#9b9a97] select-none font-normal flex-wrap">
+            <div className="flex items-center gap-2 text-xs text-[#9aa59d] select-none font-normal flex-wrap">
               <span className="flex items-center gap-1.5 text-emerald-600 font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
                 全自动云端同步
@@ -1720,9 +1720,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             left: `${slashMenuPos.left}px`,
             zIndex: 60,
           }}
-          className="w-56 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1.5 overflow-hidden text-xs text-[#37352f]"
+          className="w-56 bg-white border border-[#dfe7e0] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1.5 overflow-hidden text-xs text-[#263c35]"
         >
-          <div className="px-3 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider">
+          <div className="px-3 py-1 text-[10px] font-semibold text-[#9aa59d] uppercase tracking-wider">
             基础块格式
           </div>
           <button
@@ -1730,7 +1730,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => editor.chain().focus().setParagraph().run())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <Type size={14} className="text-[#787774]" />
+            <Type size={14} className="text-[#748079]" />
             <span>普通正文</span>
           </button>
           <button
@@ -1738,7 +1738,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 1 }).run())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <Heading1 size={14} className="text-[#787774]" />
+            <Heading1 size={14} className="text-[#748079]" />
             <span>大标题 (一级)</span>
           </button>
           <button
@@ -1746,7 +1746,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 2 }).run())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <Heading2 size={14} className="text-[#787774]" />
+            <Heading2 size={14} className="text-[#748079]" />
             <span>中标题 (二级)</span>
           </button>
           <button
@@ -1754,7 +1754,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 3 }).run())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <Heading3 size={14} className="text-[#787774]" />
+            <Heading3 size={14} className="text-[#748079]" />
             <span>小标题 (三级)</span>
           </button>
           <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
@@ -1763,7 +1763,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleBulletList().run())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <List size={14} className="text-[#787774]" />
+            <List size={14} className="text-[#748079]" />
             <span>圆点列表</span>
           </button>
           <button
@@ -1771,7 +1771,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleOrderedList().run())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <ListOrdered size={14} className="text-[#787774]" />
+            <ListOrdered size={14} className="text-[#748079]" />
             <span>数字序号列表</span>
           </button>
           <button
@@ -1779,7 +1779,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleBlockquote().run())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <Quote size={14} className="text-[#787774]" />
+            <Quote size={14} className="text-[#748079]" />
             <span>引用块</span>
           </button>
           <button
@@ -1787,7 +1787,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => editor.chain().focus().setHorizontalRule().run())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <Minus size={14} className="text-[#787774]" />
+            <Minus size={14} className="text-[#748079]" />
             <span>水平分割线</span>
           </button>
           <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
@@ -1813,7 +1813,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleCodeBlock().run())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <Code size={14} className="text-[#787774]" />
+            <Code size={14} className="text-[#748079]" />
             <span>程序代码块</span>
           </button>
           <button
@@ -1854,7 +1854,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             onClick={() => executeSlashCommand(() => fileInputRef.current?.click())}
             className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
           >
-            <ImageIcon size={14} className="text-[#787774]" />
+            <ImageIcon size={14} className="text-[#748079]" />
             <span>上传图片</span>
           </button>
         </div>
@@ -2026,24 +2026,24 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             left: `${commentCreatorPos.left}px`,
             zIndex: 60,
           }}
-          className="bg-white border border-[#e9e7e4] rounded-xl shadow-[0_12px_36px_rgba(15,15,15,0.16)] p-3 w-80 animate-in fade-in zoom-in-95 duration-150 select-none text-xs"
+          className="bg-white border border-[#dfe7e0] rounded-xl shadow-[0_12px_36px_rgba(15,15,15,0.16)] p-3 w-80 animate-in fade-in zoom-in-95 duration-150 select-none text-xs"
         >
           <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-1.5 font-semibold text-[#37352f]">
+            <div className="flex items-center gap-1.5 font-semibold text-[#263c35]">
               <MessageSquare size={13} className="text-amber-500" />
               <span>添加划词批注</span>
             </div>
             <button
               type="button"
               onClick={() => setShowCommentCreator(false)}
-              className="text-[#9b9a97] hover:text-[#37352f] p-0.5 rounded"
+              className="text-[#9aa59d] hover:text-[#263c35] p-0.5 rounded"
             >
               <X size={13} />
             </button>
           </div>
 
           {selectedCommentRange?.text && (
-            <div className="text-[11px] text-[#787774] bg-[#f7f6f3] px-2.5 py-1.5 rounded-md truncate border-l-2 border-amber-500 mb-2 italic">
+            <div className="text-[11px] text-[#748079] bg-[#f2f5f0] px-2.5 py-1.5 rounded-md truncate border-l-2 border-amber-500 mb-2 italic">
               “{selectedCommentRange.text}”
             </div>
           )}
@@ -2063,16 +2063,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               }
             }}
             placeholder="写下你的批注与意见 (Ctrl+Enter 发送)..."
-            className="w-full text-xs text-[#37352f] bg-[#f7f6f3] focus:bg-white border border-[#e9e7e4] focus:border-[#2383e2] rounded-md p-2 outline-none resize-none mb-2"
+            className="w-full text-xs text-[#263c35] bg-[#f2f5f0] focus:bg-white border border-[#dfe7e0] focus:border-[#287d67] rounded-md p-2 outline-none resize-none mb-2"
           />
 
           <div className="flex items-center justify-between">
-            <span className="text-[10px] text-[#9b9a97]">Ctrl+Enter 发送</span>
+            <span className="text-[10px] text-[#9aa59d]">Ctrl+Enter 发送</span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setShowCommentCreator(false)}
-                className="px-2.5 py-1 rounded text-xs text-[#787774] hover:bg-[#efedea] transition-colors"
+                className="px-2.5 py-1 rounded text-xs text-[#748079] hover:bg-[#e5eee7] transition-colors"
               >
                 取消
               </button>
@@ -2101,7 +2101,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             left: `${activeCommentPos.left}px`,
             zIndex: 60,
           }}
-          className="bg-white border border-[#e9e7e4] rounded-xl shadow-[0_12px_36px_rgba(15,15,15,0.16)] p-3.5 w-84 max-w-[90vw] animate-in fade-in zoom-in-95 duration-150 text-xs"
+          className="bg-white border border-[#dfe7e0] rounded-xl shadow-[0_12px_36px_rgba(15,15,15,0.16)] p-3.5 w-84 max-w-[90vw] animate-in fade-in zoom-in-95 duration-150 text-xs"
         >
           {(() => {
             const comment = docComments.find(
@@ -2109,7 +2109,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             );
             if (!comment) {
               return (
-                <div className="text-[#9b9a97] py-2 text-center">
+                <div className="text-[#9aa59d] py-2 text-center">
                   <span>批注已移除或暂未同步</span>
                   <button
                     type="button"
@@ -2130,10 +2130,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     <div className="w-5 h-5 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-[10px]">
                       {comment.authorName ? comment.authorName.slice(0, 1).toUpperCase() : 'U'}
                     </div>
-                    <div className="font-semibold text-[#37352f] text-xs">
+                    <div className="font-semibold text-[#263c35] text-xs">
                       {comment.authorName || '匿名作者'}
                     </div>
-                    <span className="text-[10px] text-[#9b9a97]">
+                    <span className="text-[10px] text-[#9aa59d]">
                       {comment.createdAt ? new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                     </span>
                   </div>
@@ -2148,7 +2148,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => setActiveCommentId(null)}
-                      className="text-[#9b9a97] hover:text-[#37352f] p-0.5 rounded"
+                      className="text-[#9aa59d] hover:text-[#263c35] p-0.5 rounded"
                     >
                       <X size={13} />
                     </button>
@@ -2156,7 +2156,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 </div>
 
                 {/* Comment Content */}
-                <div className="text-xs text-[#37352f] leading-relaxed whitespace-pre-wrap pl-7">
+                <div className="text-xs text-[#263c35] leading-relaxed whitespace-pre-wrap pl-7">
                   {comment.content}
                 </div>
 
@@ -2164,12 +2164,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 {comment.replies && comment.replies.length > 0 && (
                   <div className="pl-7 space-y-2 pt-1 border-t border-[#f0eee9]">
                     {comment.replies.map((reply) => (
-                      <div key={reply.id} className="bg-[#f7f6f3] p-2 rounded-md">
+                      <div key={reply.id} className="bg-[#f2f5f0] p-2 rounded-md">
                         <div className="flex items-center justify-between mb-1">
-                          <span className="font-medium text-[#37352f] text-[11px]">
+                          <span className="font-medium text-[#263c35] text-[11px]">
                             {reply.authorName || '协同成员'}
                           </span>
-                          <span className="text-[9px] text-[#9b9a97]">
+                          <span className="text-[9px] text-[#9aa59d]">
                             {reply.createdAt ? new Date(reply.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                           </span>
                         </div>
@@ -2195,13 +2195,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                         }
                       }}
                       placeholder="回复批注..."
-                      className="flex-1 text-xs bg-[#f7f6f3] border border-[#e9e7e4] focus:bg-white focus:border-[#2383e2] rounded px-2 py-1 outline-none"
+                      className="flex-1 text-xs bg-[#f2f5f0] border border-[#dfe7e0] focus:bg-white focus:border-[#287d67] rounded px-2 py-1 outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => void handleAddInlineReply(comment.id)}
                       disabled={!activeReplyText.trim()}
-                      className="p-1.5 bg-[#37352f] text-white rounded hover:bg-black disabled:opacity-30 transition-colors"
+                      className="p-1.5 bg-[#263c35] text-white rounded hover:bg-black disabled:opacity-30 transition-colors"
                       title="发送回复"
                     >
                       <Send size={11} />
@@ -2216,7 +2216,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                       type="button"
                       onClick={() => void handleToggleResolveInline(comment.id)}
                       className={`flex items-center gap-1 hover:underline transition-colors ${
-                        comment.isResolved ? 'text-[#787774]' : 'text-emerald-600 font-medium'
+                        comment.isResolved ? 'text-[#748079]' : 'text-emerald-600 font-medium'
                       }`}
                     >
                       <CheckCircle2 size={12} />

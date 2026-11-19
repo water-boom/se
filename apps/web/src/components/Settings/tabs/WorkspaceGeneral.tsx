@@ -143,8 +143,8 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
     <div className="space-y-6">
       {/* Header Description */}
       <div>
-        <h3 className="text-base font-semibold text-[#37352f]">空间通用属性设置</h3>
-        <p className="text-xs text-[#37352f]/60 mt-1">
+        <h3 className="text-base font-semibold text-[#263c35]">空间通用属性设置</h3>
+        <p className="text-xs text-[#263c35]/60 mt-1">
           配置当前工作空间的公开标识、图标及基本属性，所有变更对空间内全部成员实时同步。
         </p>
       </div>
@@ -167,16 +167,16 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
       <form onSubmit={handleSave} className="space-y-5">
         {/* Workspace Icon / Emoji Picker */}
         <div>
-          <label className="block text-xs font-medium text-[#37352f] mb-2">
+          <label className="block text-xs font-medium text-[#263c35] mb-2">
             空间图标 (Emoji / 标志)
           </label>
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded bg-[#f7f6f3] border border-[#e9e7e4] flex items-center justify-center text-2xl flex-shrink-0 select-none">
+            <div className="w-12 h-12 rounded bg-[#f2f5f0] border border-[#dfe7e0] flex items-center justify-center text-2xl flex-shrink-0 select-none">
               {icon || '🚀'}
             </div>
 
             <div className="flex-1">
-              <div className="text-[11px] text-[#37352f]/60 mb-2">选择常用预设图标：</div>
+              <div className="text-[11px] text-[#263c35]/60 mb-2">选择常用预设图标：</div>
               <div className="flex flex-wrap gap-1.5">
                 {EMOJI_PRESETS.map((emoji) => (
                   <button
@@ -188,8 +188,8 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
                     }}
                     className={`w-7 h-7 rounded flex items-center justify-center text-sm transition-colors ${
                       icon === emoji
-                        ? 'bg-[#efedea] ring-1 ring-[#37352f]/30'
-                        : 'bg-white hover:bg-[#efedea] border border-[#e9e7e4]'
+                        ? 'bg-[#e5eee7] ring-1 ring-[#263c35]/30'
+                        : 'bg-white hover:bg-[#e5eee7] border border-[#dfe7e0]'
                     }`}
                   >
                     {emoji}
@@ -201,7 +201,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
 
           <div className="mt-3 flex items-center gap-2">
             <div className="relative flex-1 max-w-xs">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#37352f]/40">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#263c35]/40">
                 <Smile size={14} />
               </div>
               <input
@@ -210,13 +210,13 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
                 maxLength={10}
                 onChange={(e) => setIcon(e.target.value)}
                 placeholder="或输入自定义 Emoji / 符号..."
-                className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] bg-white placeholder-[#37352f]/40"
+                className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] bg-white placeholder-[#263c35]/40"
               />
             </div>
             <button
               type="button"
               onClick={() => setIcon('🚀')}
-              className="px-2.5 py-1.5 text-xs text-[#37352f]/70 hover:text-[#37352f] hover:bg-[#efedea] rounded border border-[#e9e7e4] transition-colors"
+              className="px-2.5 py-1.5 text-xs text-[#263c35]/70 hover:text-[#263c35] hover:bg-[#e5eee7] rounded border border-[#dfe7e0] transition-colors"
             >
               重置预设
             </button>
@@ -225,11 +225,11 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
 
         {/* Workspace Name */}
         <div>
-          <label className="block text-xs font-medium text-[#37352f] mb-1">
+          <label className="block text-xs font-medium text-[#263c35] mb-1">
             空间名称
           </label>
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#37352f]/40">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#263c35]/40">
               <Building2 size={14} />
             </div>
             <input
@@ -239,7 +239,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
               maxLength={100}
               placeholder="例如：市场运营团队知识库"
               required
-              className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] bg-white placeholder-[#37352f]/40"
+              className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] bg-white placeholder-[#263c35]/40"
             />
           </div>
         </div>
@@ -247,25 +247,25 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
         {/* Workspace Slug (Unique identifier) */}
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="block text-xs font-medium text-[#37352f]">
+            <label className="block text-xs font-medium text-[#263c35]">
               空间唯一标识 (Slug)
             </label>
-            <span className="text-[10px] text-[#37352f]/40">系统唯一物理访问凭证</span>
+            <span className="text-[10px] text-[#263c35]/40">系统唯一物理访问凭证</span>
           </div>
           <div className="relative flex items-center">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#37352f]/40">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#263c35]/40">
               <Hash size={14} />
             </div>
             <input
               type="text"
               value={currentWs.slug}
               readOnly
-              className="w-full pl-9 pr-24 py-1.5 text-xs bg-[#f7f6f3] border border-[#e9e7e4] text-[#37352f]/70 rounded font-mono select-all cursor-default"
+              className="w-full pl-9 pr-24 py-1.5 text-xs bg-[#f2f5f0] border border-[#dfe7e0] text-[#263c35]/70 rounded font-mono select-all cursor-default"
             />
             <button
               type="button"
               onClick={handleCopySlug}
-              className="absolute right-1 px-2 py-0.5 text-xs text-[#37352f]/70 hover:text-[#37352f] hover:bg-white rounded border border-[#e9e7e4] flex items-center gap-1 transition-colors"
+              className="absolute right-1 px-2 py-0.5 text-xs text-[#263c35]/70 hover:text-[#263c35] hover:bg-white rounded border border-[#dfe7e0] flex items-center gap-1 transition-colors"
             >
               {copiedSlug ? (
                 <>
@@ -280,14 +280,14 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
               )}
             </button>
           </div>
-          <p className="text-[11px] text-[#37352f]/40 mt-1">
+          <p className="text-[11px] text-[#263c35]/40 mt-1">
             空间 Slug 注册后作为知识库 URL 与 API 路由唯一路由命名空间，受全局唯一性约束。
           </p>
         </div>
 
         {/* Save Bar */}
-        <div className="flex items-center justify-between pt-4 border-t border-[#e9e7e4]">
-          <div className="text-xs text-[#37352f]/50">
+        <div className="flex items-center justify-between pt-4 border-t border-[#dfe7e0]">
+          <div className="text-xs text-[#263c35]/50">
             {hasChanges ? (
               <span className="text-amber-600 font-medium flex items-center gap-1">
                 <Sparkles size={13} /> 检测到未保存的修改
@@ -299,7 +299,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
           <button
             type="submit"
             disabled={saving || !hasChanges}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2383e2] text-white text-xs font-medium rounded hover:bg-[#1a73e8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#287d67] text-white text-xs font-medium rounded hover:bg-[#1e6754] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             {saving ? (
               <>
@@ -321,7 +321,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
             <h4 className="text-xs font-semibold">危险操作区域 (Danger Zone)</h4>
           </div>
 
-          <p className="text-[11px] text-[#37352f]/80 leading-relaxed">
+          <p className="text-[11px] text-[#263c35]/80 leading-relaxed">
             永久解散注销此工作空间。解散后，该工作空间下的所有文档、目录树结构、历史版本快照、批注与成员协作关系将被
             <span className="text-red-600 font-semibold">永久彻底抹除且不可撤销</span>。请务必确认已提前备份关键知识资产。
           </p>
@@ -332,9 +332,9 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
             </div>
           ) : (
             <div className="space-y-3 pt-1">
-              <div className="text-xs text-[#37352f]">
+              <div className="text-xs text-[#263c35]">
                 为防误触，请输入当前工作空间 Slug 标识符以确认解散：
-                <code className="ml-1 px-1.5 py-0.5 bg-white border border-[#e9e7e4] rounded font-mono text-red-600 font-semibold select-all">
+                <code className="ml-1 px-1.5 py-0.5 bg-white border border-[#dfe7e0] rounded font-mono text-red-600 font-semibold select-all">
                   {currentWs.slug}
                 </code>
               </div>
@@ -352,7 +352,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
                   value={confirmSlugInput}
                   onChange={(e) => setConfirmSlugInput(e.target.value)}
                   placeholder={`在此输入完整 "${currentWs.slug}"`}
-                  className="px-2.5 py-1.5 text-xs bg-white border border-red-300 rounded outline-none focus:border-red-500 font-mono flex-1 text-[#37352f]"
+                  className="px-2.5 py-1.5 text-xs bg-white border border-red-300 rounded outline-none focus:border-red-500 font-mono flex-1 text-[#263c35]"
                 />
                 <button
                   type="button"

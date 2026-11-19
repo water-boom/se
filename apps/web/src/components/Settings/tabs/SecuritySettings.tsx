@@ -84,8 +84,8 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-base font-semibold text-[#37352f]">安全凭证与密码</h3>
-        <p className="text-xs text-[#37352f]/60 mt-1">
+        <h3 className="text-base font-semibold text-[#263c35]">安全凭证与密码</h3>
+        <p className="text-xs text-[#263c35]/60 mt-1">
           定期更新密码有助于保障您的账户和文档资产安全。
         </p>
       </div>
@@ -107,11 +107,11 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Old Password */}
         <div>
-          <label className="block text-xs font-medium text-[#37352f] mb-1">
+          <label className="block text-xs font-medium text-[#263c35] mb-1">
             当前旧密码
           </label>
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#37352f]/40">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#263c35]/40">
               <KeyRound size={14} />
             </div>
             <input
@@ -120,12 +120,12 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
               onChange={(e) => setOldPassword(e.target.value)}
               placeholder="请输入当前正在使用的密码"
               required
-              className="w-full pl-9 pr-10 py-1.5 text-xs border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] placeholder-[#37352f]/40 bg-white"
+              className="w-full pl-9 pr-10 py-1.5 text-xs border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] placeholder-[#263c35]/40 bg-white"
             />
             <button
               type="button"
               onClick={() => setShowOld(!showOld)}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#37352f]/40 hover:text-[#37352f] transition-colors"
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#263c35]/40 hover:text-[#263c35] transition-colors"
             >
               {showOld ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
@@ -134,11 +134,11 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
 
         {/* New Password */}
         <div>
-          <label className="block text-xs font-medium text-[#37352f] mb-1">
+          <label className="block text-xs font-medium text-[#263c35] mb-1">
             新密码
           </label>
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#37352f]/40">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#263c35]/40">
               <KeyRound size={14} />
             </div>
             <input
@@ -148,12 +148,12 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
               placeholder="输入不少于 8 位的新密码"
               required
               minLength={8}
-              className="w-full pl-9 pr-10 py-1.5 text-xs border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] placeholder-[#37352f]/40 bg-white"
+              className="w-full pl-9 pr-10 py-1.5 text-xs border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] placeholder-[#263c35]/40 bg-white"
             />
             <button
               type="button"
               onClick={() => setShowNew(!showNew)}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#37352f]/40 hover:text-[#37352f] transition-colors"
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#263c35]/40 hover:text-[#263c35] transition-colors"
             >
               {showNew ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
@@ -162,11 +162,11 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
 
         {/* Confirm Password */}
         <div>
-          <label className="block text-xs font-medium text-[#37352f] mb-1">
+          <label className="block text-xs font-medium text-[#263c35] mb-1">
             确认新密码
           </label>
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#37352f]/40">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#263c35]/40">
               <KeyRound size={14} />
             </div>
             <input
@@ -176,12 +176,12 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
               placeholder="再次输入新密码以确认"
               required
               minLength={8}
-              className="w-full pl-9 pr-10 py-1.5 text-xs border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] placeholder-[#37352f]/40 bg-white"
+              className="w-full pl-9 pr-10 py-1.5 text-xs border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] placeholder-[#263c35]/40 bg-white"
             />
             <button
               type="button"
               onClick={() => setShowConfirm(!showConfirm)}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#37352f]/40 hover:text-[#37352f] transition-colors"
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#263c35]/40 hover:text-[#263c35] transition-colors"
             >
               {showConfirm ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
@@ -189,17 +189,17 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
         </div>
 
         {/* Password Strength / Rules Feedback */}
-        <div className="p-3 bg-[#f7f6f3] rounded border border-[#e9e7e4] space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#37352f]">
-            <ShieldCheck size={14} className="text-[#2383e2]" />
+        <div className="p-3 bg-[#f2f5f0] rounded border border-[#dfe7e0] space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#263c35]">
+            <ShieldCheck size={14} className="text-[#287d67]" />
             <span>密码安全规格检查：</span>
           </div>
-          <div className="grid grid-cols-1 gap-1 text-xs text-[#37352f]/70">
+          <div className="grid grid-cols-1 gap-1 text-xs text-[#263c35]/70">
             <div className="flex items-center gap-1.5">
               {isLengthValid ? (
                 <CheckCircle2 size={13} className="text-emerald-600 flex-shrink-0" />
               ) : (
-                <XCircle size={13} className="text-[#37352f]/30 flex-shrink-0" />
+                <XCircle size={13} className="text-[#263c35]/30 flex-shrink-0" />
               )}
               <span className={isLengthValid ? 'text-emerald-700 font-medium' : ''}>
                 密码长度达到 8 位以上
@@ -209,7 +209,7 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
               {isDifferentFromOld ? (
                 <CheckCircle2 size={13} className="text-emerald-600 flex-shrink-0" />
               ) : (
-                <XCircle size={13} className="text-[#37352f]/30 flex-shrink-0" />
+                <XCircle size={13} className="text-[#263c35]/30 flex-shrink-0" />
               )}
               <span className={isDifferentFromOld ? 'text-emerald-700 font-medium' : ''}>
                 新密码与旧密码不同
@@ -219,7 +219,7 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
               {isMatchesConfirm ? (
                 <CheckCircle2 size={13} className="text-emerald-600 flex-shrink-0" />
               ) : (
-                <XCircle size={13} className="text-[#37352f]/30 flex-shrink-0" />
+                <XCircle size={13} className="text-[#263c35]/30 flex-shrink-0" />
               )}
               <span className={isMatchesConfirm ? 'text-emerald-700 font-medium' : ''}>
                 两次输入密码完全一致
@@ -229,11 +229,11 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
         </div>
 
         {/* Submit */}
-        <div className="flex items-center justify-end pt-3 border-t border-[#e9e7e4]">
+        <div className="flex items-center justify-end pt-3 border-t border-[#dfe7e0]">
           <button
             type="submit"
             disabled={loading || !oldPassword || !isLengthValid || !isMatchesConfirm || !isDifferentFromOld}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2383e2] text-white text-xs font-medium rounded hover:bg-[#1a73e8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#287d67] text-white text-xs font-medium rounded hover:bg-[#1e6754] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? (
               <>

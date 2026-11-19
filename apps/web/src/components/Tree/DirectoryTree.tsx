@@ -306,17 +306,17 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           }}
           onDoubleClick={(e) => handleStartRename(node, e)}
           style={{ paddingLeft: `${level * 16 + 8}px` }}
-          className={`group flex items-center pr-2 py-1 my-0.5 cursor-pointer rounded text-xs transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-[#2383e2] ${
+          className={`group flex items-center pr-2 py-1 my-0.5 cursor-pointer rounded text-xs transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-[#287d67] ${
             isSelected
-              ? 'bg-[#efedea] text-[#37352f] font-medium'
-              : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
-          } ${isOver && dropPosition === 'inside' ? 'outline outline-1 outline-[#2383e2] bg-[#efedea]' : ''}`}
+              ? 'bg-[#e5eee7] text-[#263c35] font-medium'
+              : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
+          } ${isOver && dropPosition === 'inside' ? 'outline outline-1 outline-[#287d67] bg-[#e5eee7]' : ''}`}
         >
           {/* Collapse/Expand Toggle */}
           <button
             type="button"
             onClick={(e) => toggleExpand(node.id, e)}
-            className={`w-4 h-4 mr-0.5 flex items-center justify-center text-[#9b9a97] hover:text-[#37352f] rounded ${
+            className={`w-4 h-4 mr-0.5 flex items-center justify-center text-[#9aa59d] hover:text-[#263c35] rounded ${
               hasChildren ? 'visible' : 'invisible'
             }`}
           >
@@ -324,17 +324,17 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           </button>
 
           {/* Node Icon */}
-          <span className="mr-1.5 flex items-center justify-center flex-shrink-0 w-4 h-4 text-[#9b9a97] group-hover:text-[#37352f]">
+          <span className="mr-1.5 flex items-center justify-center flex-shrink-0 w-4 h-4 text-[#9aa59d] group-hover:text-[#263c35]">
             {node.icon ? (
               <span className="leading-none text-sm select-none">{node.icon}</span>
             ) : hasChildren ? (
               isExpanded ? (
-                <FolderOpen size={14} className="text-[#787774]" />
+                <FolderOpen size={14} className="text-[#748079]" />
               ) : (
-                <Folder size={14} className="text-[#9b9a97]" />
+                <Folder size={14} className="text-[#9aa59d]" />
               )
             ) : (
-              <FileText size={14} className={isSelected ? 'text-[#37352f]' : 'text-[#9b9a97]'} />
+              <FileText size={14} className={isSelected ? 'text-[#263c35]' : 'text-[#9aa59d]'} />
             )}
           </span>
 
@@ -351,7 +351,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 if (e.key === 'Escape') setRenamingId(null);
               }}
               onBlur={() => handleFinishRename(node.id)}
-              className="flex-1 px-1.5 py-0.5 text-xs bg-white border border-[#2383e2] rounded outline-none text-[#37352f] shadow-2xs min-w-0"
+              className="flex-1 px-1.5 py-0.5 text-xs bg-white border border-[#287d67] rounded outline-none text-[#263c35] shadow-2xs min-w-0"
             />
           ) : (
             <span className="truncate flex-1 text-xs min-w-0">{node.title || '无标题文档'}</span>
@@ -403,7 +403,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 onAddDoc?.(node.id);
                 setExpandedIds((prev) => new Set(prev).add(node.id));
               }}
-              className="p-0.5 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#9b9a97] hover:text-[#37352f]"
+              className="p-0.5 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#9aa59d] hover:text-[#263c35]"
             >
               <Plus size={13} />
             </button>
@@ -411,7 +411,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               type="button"
               title="操作菜单"
               onClick={(e) => handleOpenMenu(node, e)}
-              className="p-0.5 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#9b9a97] hover:text-[#37352f]"
+              className="p-0.5 hover:bg-[rgba(55,53,47,0.08)] rounded text-[#9aa59d] hover:text-[#263c35]"
             >
               <MoreHorizontal size={13} />
             </button>
@@ -420,7 +420,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
         {/* Drop indicator bottom */}
         {isOver && dropPosition === 'bottom' && (
-          <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#2383e2] z-10" />
+          <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#287d67] z-10" />
         )}
 
         {/* Children Render */}
@@ -439,11 +439,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
     <div role="tree" aria-label="知识库目录树" className="flex flex-col space-y-3 py-1">
       {/* 1. Team Knowledge Bases Section */}
       <div role="group" aria-label="团队文档" className="flex flex-col">
-        <div className="flex items-center justify-between px-1.5 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider group">
+        <div className="flex items-center justify-between px-1.5 py-1 text-[10px] font-semibold text-[#9aa59d] uppercase tracking-wider group">
           <button
             type="button"
             onClick={() => setIsTeamSectionOpen((prev) => !prev)}
-            className="flex items-center gap-1 hover:text-[#37352f] transition-colors"
+            className="flex items-center gap-1 hover:text-[#263c35] transition-colors"
           >
             {isTeamSectionOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
             <BookOpen size={11} />
@@ -452,7 +452,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           <button
             type="button"
             onClick={() => onAddDoc?.(null, false)}
-            className="hover:text-[#37352f] text-[#9b9a97] p-0.5 rounded hover:bg-[rgba(55,53,47,0.08)] opacity-70 group-hover:opacity-100 transition-opacity"
+            className="hover:text-[#263c35] text-[#9aa59d] p-0.5 rounded hover:bg-[rgba(55,53,47,0.08)] opacity-70 group-hover:opacity-100 transition-opacity"
             title="新建团队文档"
           >
             <Plus size={13} />
@@ -462,7 +462,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
         {isTeamSectionOpen && (
           <div className="flex flex-col space-y-0.5 mt-0.5">
             {teamNodes.length === 0 ? (
-              <div className="text-[11px] text-[#9b9a97] px-3 py-2 text-center bg-gray-50/50 rounded-md border border-dashed border-gray-200 mx-1">
+              <div className="text-[11px] text-[#9aa59d] px-3 py-2 text-center bg-gray-50/50 rounded-md border border-dashed border-gray-200 mx-1">
                 暂无团队文档
               </div>
             ) : (
@@ -474,11 +474,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
       {/* 2. Private & Drafts Section */}
       <div role="group" aria-label="我的私人草稿" className="flex flex-col">
-        <div className="flex items-center justify-between px-1.5 py-1 text-[10px] font-semibold text-[#9b9a97] uppercase tracking-wider group">
+        <div className="flex items-center justify-between px-1.5 py-1 text-[10px] font-semibold text-[#9aa59d] uppercase tracking-wider group">
           <button
             type="button"
             onClick={() => setIsPrivateSectionOpen((prev) => !prev)}
-            className="flex items-center gap-1 hover:text-[#37352f] transition-colors"
+            className="flex items-center gap-1 hover:text-[#263c35] transition-colors"
           >
             {isPrivateSectionOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
             <Shield size={11} className="text-blue-500" />
@@ -487,7 +487,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           <button
             type="button"
             onClick={() => onAddDoc?.(null, true)}
-            className="hover:text-[#37352f] text-[#9b9a97] p-0.5 rounded hover:bg-[rgba(55,53,47,0.08)] opacity-70 group-hover:opacity-100 transition-opacity"
+            className="hover:text-[#263c35] text-[#9aa59d] p-0.5 rounded hover:bg-[rgba(55,53,47,0.08)] opacity-70 group-hover:opacity-100 transition-opacity"
             title="新建私人草稿 (仅自己可见)"
           >
             <Plus size={13} />
@@ -497,7 +497,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
         {isPrivateSectionOpen && (
           <div className="flex flex-col space-y-0.5 mt-0.5">
             {privateNodes.length === 0 ? (
-              <div className="text-[11px] text-[#9b9a97] px-3 py-1.5 text-center text-gray-400">
+              <div className="text-[11px] text-[#9aa59d] px-3 py-1.5 text-center text-gray-400">
                 暂无私人草稿
               </div>
             ) : (
@@ -516,9 +516,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             top: `${Math.min(window.innerHeight - 200, menuPos.y)}px`,
             left: `${Math.min(window.innerWidth - 180, menuPos.x)}px`,
           }}
-          className="z-50 w-44 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1 text-xs text-[#37352f]"
+          className="z-50 w-44 bg-white border border-[#dfe7e0] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1 text-xs text-[#263c35]"
         >
-          <div className="px-3 py-1.5 border-b border-[#e9e7e4] font-medium text-[#787774] truncate">
+          <div className="px-3 py-1.5 border-b border-[#dfe7e0] font-medium text-[#748079] truncate">
             {activeMenuDoc.title}
           </div>
 
@@ -528,11 +528,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               onToggleFavorite?.(activeMenuDoc.id);
               setMenuDocId(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#efedea] transition-colors duration-150"
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] transition-colors duration-150"
           >
             <Star
               size={14}
-              className={activeMenuDoc.isFavorite ? 'text-amber-500 fill-amber-500' : 'text-[#787774]'}
+              className={activeMenuDoc.isFavorite ? 'text-amber-500 fill-amber-500' : 'text-[#748079]'}
             />
             <span>{activeMenuDoc.isFavorite ? '取消收藏' : '加入收藏夹'}</span>
           </button>
@@ -540,9 +540,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           <button
             type="button"
             onClick={(e) => handleStartRename(activeMenuDoc, e)}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#efedea] transition-colors duration-150"
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] transition-colors duration-150"
           >
-            <Edit2 size={14} className="text-[#787774]" />
+            <Edit2 size={14} className="text-[#748079]" />
             <span>重命名 (Enter)</span>
           </button>
 
@@ -552,9 +552,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               navigator.clipboard?.writeText?.(window.location.href);
               setMenuDocId(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#efedea] transition-colors duration-150"
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] transition-colors duration-150"
           >
-            <Copy size={14} className="text-[#787774]" />
+            <Copy size={14} className="text-[#748079]" />
             <span>复制页面链接</span>
           </button>
 
@@ -565,11 +565,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               onToggleRestricted?.(activeMenuDoc.id);
               setMenuDocId(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#efedea] transition-colors duration-150"
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] transition-colors duration-150"
           >
             <Shield
               size={14}
-              className={activeMenuDoc.isRestricted ? 'text-blue-500' : 'text-[#787774]'}
+              className={activeMenuDoc.isRestricted ? 'text-blue-500' : 'text-[#748079]'}
             />
             <span>{activeMenuDoc.isRestricted ? '转为团队文档' : '设为私人草稿 (仅自己可见)'}</span>
           </button>
@@ -583,7 +583,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                   onToggleLock?.(activeMenuDoc.id);
                   setMenuDocId(null);
                 }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#efedea] text-amber-800 transition-colors duration-150"
+                className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] text-amber-800 transition-colors duration-150"
               >
                 <Unlock size={14} className="text-amber-600" />
                 <span>退出专心编辑模式</span>
@@ -601,14 +601,14 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 onToggleLock?.(activeMenuDoc.id);
                 setMenuDocId(null);
               }}
-              className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#efedea] text-[#37352f] transition-colors duration-150"
+              className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] text-[#263c35] transition-colors duration-150"
             >
-              <Lock size={14} className="text-[#787774]" />
+              <Lock size={14} className="text-[#748079]" />
               <span>开启专心编辑模式</span>
             </button>
           )}
 
-          <div className="my-1 border-t border-[#e9e7e4]" />
+          <div className="my-1 border-t border-[#dfe7e0]" />
 
           <button
             type="button"
@@ -633,7 +633,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               activeMenuDoc.isLocked &&
               activeMenuDoc.lockedBy !== currentUserId &&
               activeMenuDoc.lockedBy !== 'user-current'
-                ? 'opacity-40 cursor-not-allowed text-[#9b9a97]'
+                ? 'opacity-40 cursor-not-allowed text-[#9aa59d]'
                 : 'text-rose-600 hover:bg-rose-50'
             }`}
           >

@@ -90,15 +90,15 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="全局文档搜索"
-        className="w-full max-w-xl bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#e9e7e4] overflow-hidden flex flex-col"
+        className="w-full max-w-xl bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#dfe7e0] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input Bar */}
-        <search className="flex items-center px-4 py-3 border-b border-[#e9e7e4] gap-2">
+        <search className="flex items-center px-4 py-3 border-b border-[#dfe7e0] gap-2">
           <label htmlFor="global-search-input" className="sr-only">
             搜索文档
           </label>
-          <Search size={16} className="text-[#787774]" aria-hidden="true" />
+          <Search size={16} className="text-[#748079]" aria-hidden="true" />
           <input
             id="global-search-input"
             ref={inputRef}
@@ -114,13 +114,13 @@ export const SearchModal: React.FC<SearchModalProps> = ({
               }
             }}
             placeholder="搜索文档标题或正文内容... (Esc 关闭)"
-            className="flex-1 bg-transparent text-sm text-[#37352f] outline-none placeholder-[#9b9a97]"
+            className="flex-1 bg-transparent text-sm text-[#263c35] outline-none placeholder-[#9aa59d]"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭搜索"
-            className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
+            className="p-1 hover:bg-[#e5eee7] rounded text-[#748079] hover:text-[#263c35] transition-colors duration-150"
           >
             <X size={15} aria-hidden="true" />
           </button>
@@ -129,11 +129,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         {/* Results List */}
         <div className="max-h-96 overflow-y-auto p-2">
           {query.trim() === '' ? (
-            <div className="py-12 text-center text-xs text-[#9b9a97]">
+            <div className="py-12 text-center text-xs text-[#9aa59d]">
               输入关键词检索团队知识库全量文档
             </div>
           ) : results.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[#9b9a97]">
+            <div className="py-12 text-center text-xs text-[#9aa59d]">
               未找到与 &quot;{query}&quot; 相关的文档
             </div>
           ) : (
@@ -145,20 +145,20 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                     onSelectDoc(doc.id);
                     onClose();
                   }}
-                  className="flex items-start justify-between p-2 rounded hover:bg-[#efedea] cursor-pointer transition-colors duration-150 group"
+                  className="flex items-start justify-between p-2 rounded hover:bg-[#e5eee7] cursor-pointer transition-colors duration-150 group"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
-                    <FileText size={15} className="text-[#787774] mt-0.5 flex-shrink-0" />
+                    <FileText size={15} className="text-[#748079] mt-0.5 flex-shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-xs font-medium text-[#37352f] truncate">
+                      <div className="text-xs font-medium text-[#263c35] truncate">
                         {doc.title}
                       </div>
-                      <div className="text-[11px] text-[#787774] mt-0.5 line-clamp-1">
+                      <div className="text-[11px] text-[#748079] mt-0.5 line-clamp-1">
                         <HighlightedSnippet text={matchedSnippet} />
                       </div>
                     </div>
                   </div>
-                  <ArrowRight size={13} className="text-[#9b9a97] mt-1" />
+                  <ArrowRight size={13} className="text-[#9aa59d] mt-1" />
                 </div>
               ))}
             </div>
@@ -166,7 +166,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         </div>
 
         {/* Footer Hint */}
-        <div className="px-4 py-2 border-t border-[#e9e7e4] bg-[#f7f6f3] flex items-center justify-between text-[11px] text-[#787774]">
+        <div className="px-4 py-2 border-t border-[#dfe7e0] bg-[#f2f5f0] flex items-center justify-between text-[11px] text-[#748079]">
           <span>提示：按 Enter 直接跳转首条结果</span>
           <span>按 ESC 键退出搜索</span>
         </div>
