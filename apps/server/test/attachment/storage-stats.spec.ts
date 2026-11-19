@@ -153,6 +153,12 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
     expect(stats.topFiles[0].uploaderName).toBe('AdminAlice');
   });
 
+  it('does not leak restricted document filenames or titles through workspace attachment lists', async () => {
+    mockGuard.resolveEffectivePermission.mockResolvedValueOnce('NONE');
+    const files = await service.getWorkspaceAttachments('user-bob', 'ws-100');
+    expect(files.some((file) => file.docId === 'doc-1')).toBe(false);
+  });
+
   it('lists workspace attachments with search filter and metadata', async () => {
     const listAll = await controller.getWorkspaceAttachments({ id: 'user-bob' }, 'ws-100');
     expect(listAll.length).toBe(2);

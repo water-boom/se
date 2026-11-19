@@ -17,7 +17,7 @@ export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
   @Get()
-  @RequireWorkspaceRole(UserRole.VIEWER)
+  @RequireWorkspaceRole(UserRole.ADMIN)
   async getAuditLogs(
     @Param('wsId') wsId: string,
     @Query('docId') docId?: string,

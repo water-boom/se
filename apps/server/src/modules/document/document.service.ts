@@ -138,7 +138,7 @@ export class DocumentService {
           contentAst,
           contentMd,
           currentVersion,
-          isRestricted: false,
+          isRestricted: dto.isRestricted ?? false,
           isLocked: false,
           lockedBy: null,
           isDeleted: false,
@@ -146,6 +146,9 @@ export class DocumentService {
         },
       });
 
+      if (dto.isRestricted) {
+        await tx.documentAcl.create({ data: { docId, userId, permission: 'EDIT' } });
+      }
       await tx.documentVersion.create({
         data: {
           docId,
@@ -612,6 +615,7 @@ export class DocumentService {
       rank: doc.rank,
       title: doc.title,
       contentAst: publicDocumentAst(doc.contentAst),
+      collabRevision: (doc.contentAst as any)?._syncnoteResetId || 'initial',
       contentMd: doc.contentMd,
       currentVersion: doc.currentVersion,
       isRestricted: doc.isRestricted,
@@ -738,7 +742,8 @@ export class DocumentService {
     }
 
     const permission = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-    if (permission !== DocPermission.OWNER && permission !== DocPermission.ADMIN) {
+    if (permission !== DocPermission.OWNER && permission !== DocPermission.ADMIN &&
+        !(doc.createdBy === userId && permission === DocPermission.EDIT)) {
       throw new ForbiddenException('仅管理员或文档所有者可配置权限门控');
     }
 
@@ -752,9 +757,14 @@ export class DocumentService {
         where: { docId },
       });
 
-      if (dto.whitelist && dto.whitelist.length > 0) {
+      const whitelist = [...(dto.whitelist || [])];
+      if (dto.isRestricted && doc.createdBy === userId && permission === DocPermission.EDIT &&
+          !whitelist.some((entry) => entry.userId === userId)) {
+        whitelist.push({ userId, permission: 'EDIT' });
+      }
+      if (whitelist.length > 0) {
         await tx.documentAcl.createMany({
-          data: dto.whitelist.map((w) => ({
+          data: whitelist.map((w) => ({
             docId,
             userId: w.userId,
             permission: w.permission,

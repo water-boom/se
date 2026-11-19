@@ -9,12 +9,12 @@ export interface ProfileSettingsProps {
 }
 
 const AVATAR_PRESETS = [
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=alex',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=felix',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=sarah',
-  'https://api.dicebear.com/7.x/bottts/svg?seed=techie',
-  'https://api.dicebear.com/7.x/lorelei/svg?seed=clever',
-  'https://api.dicebear.com/7.x/notionists/svg?seed=writer',
+  '/avatars/blue.svg',
+  '/avatars/green.svg',
+  '/avatars/purple.svg',
+  '/avatars/orange.svg',
+  '/avatars/pink.svg',
+  '/avatars/slate.svg',
 ];
 
 export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
@@ -92,7 +92,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
   const previewAvatar =
     avatarUrl.trim() ||
-    `https://api.dicebear.com/7.x/avataaars/svg?seed=${username.trim() || 'user'}`;
+    '/avatars/blue.svg';
 
   return (
     <div className="space-y-6">
@@ -131,7 +131,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 className="w-14 h-14 rounded-full border border-[#e9e7e4] object-cover bg-[#f7f6f3]"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src =
-                    'https://api.dicebear.com/7.x/avataaars/svg?seed=fallback';
+                    '/avatars/blue.svg';
                 }}
               />
             </div>

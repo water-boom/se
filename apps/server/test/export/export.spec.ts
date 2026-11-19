@@ -1,3 +1,4 @@
+import JSZip = require('jszip');
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
@@ -657,7 +658,7 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
       expect(pdfHeader).toContain('%PDF-1.4');
 
       const pdfContent = result.buffer.toString('utf-8');
-      expect(pdfContent).toContain('16 TL');
+      expect(pdfContent).toContain('/FontFile3'); // A real embedded font, including CJK glyphs.
 
       const pdfTrailer = result.buffer.slice(-30).toString('utf-8');
       expect(pdfTrailer).toContain('%%EOF');
@@ -680,7 +681,8 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
       expect(result.buffer[2]).toBe(0x03);
       expect(result.buffer[3]).toBe(0x04);
 
-      const docxStr = result.buffer.toString('utf-8');
+      const zip = await JSZip.loadAsync(result.buffer);
+      const docxStr = await zip.file('word/document.xml')!.async('string');
       expect(docxStr).toContain('w:sectPr');
       expect(docxStr).toContain('xml:space="preserve"');
     });
@@ -789,7 +791,8 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
       );
       expect(mockHeaders['content-type']).toBe('text/markdown; charset=utf-8');
       expect(mockHeaders['content-disposition']).toContain('attachment; filename=');
-      expect(mockHeaders['content-disposition']).toContain('高可用协同架构技术白皮书.md');
+      expect(decodeURIComponent(mockHeaders['content-disposition'])).toContain('高可用协同架构技术白皮书.md');
+      expect(() => require('node:http').validateHeaderValue('Content-Disposition', mockHeaders['content-disposition'])).not.toThrow();
       expect(sentBuffer).toBeDefined();
       expect(sentBuffer.toString('utf-8')).toContain('# 高可用协同架构技术白皮书');
     });

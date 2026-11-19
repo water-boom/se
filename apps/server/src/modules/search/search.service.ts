@@ -253,10 +253,10 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
     // 3. 构建 Meilisearch 动态安全过滤表达式
     // 规则：
     // - 强制过滤当前 workspaceId 且未软删除 isDeleted = false
-    // - 若为空间 OWNER / ADMIN，可检索全空间受限与非受限页面
+    // - 若为空间 OWNER，可检索全空间受限与非受限页面
     // - 若为普通成员，受控隔离文档（isRestricted = true）仅在请求者 ID 处于白名单时方可返回
     const isPrivileged =
-      membership.role === UserRole.OWNER || membership.role === UserRole.ADMIN;
+      membership.role === UserRole.OWNER;
 
     const safeWsId = wsId.replace(/"/g, '\\"');
     const safeUserId = userId.replace(/"/g, '\\"');
@@ -274,6 +274,9 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       searchResult = await this.meiliSearchService.search(keyword, {
         filter,
         attributesToHighlight: ['title', 'contentMd'],
+        attributesToCrop: ['contentMd'],
+        cropLength: 30,
+        cropMarker: '…',
         highlightPreTag: '<em>',
         highlightPostTag: '</em>',
         limit,

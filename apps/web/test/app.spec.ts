@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as Y from 'yjs';
 import { UserRole, DocumentTreeNode } from '@syncnote/shared';
 import App from '../src/App';
@@ -8,6 +8,11 @@ import { SubpageGallery } from '../src/components/Editor/SubpageGallery';
 import { WorkspaceDashboard } from '../src/components/Dashboard/WorkspaceDashboard';
 import { kbStore, KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 import { apiClient } from '../src/services/apiClient';
+
+// Legacy store scenarios intentionally exercise the explicit offline experience.
+// Never send unit-test mutations to whichever server happens to be running.
+beforeEach(() => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))));
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () => {
   it('exports valid React components and shared types', () => {
@@ -678,11 +683,11 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     expect(privateDraft.isRestricted).toBe(true);
 
     // 3. Toggle restriction back and forth
-    kbStore.toggleRestricted(privateDraft.id);
+    await kbStore.toggleRestricted(privateDraft.id);
     const toggled = kbStore.findDoc(privateDraft.id);
     expect(toggled?.isRestricted).toBe(false);
 
-    kbStore.toggleRestricted(privateDraft.id);
+    await kbStore.toggleRestricted(privateDraft.id);
     const reToggled = kbStore.findDoc(privateDraft.id);
     expect(reToggled?.isRestricted).toBe(true);
 

@@ -171,6 +171,7 @@ export interface UpdateMemberRoleDto {
 // ------------------------------------------------------------------------------
 
 export interface CreateDocumentDto {
+  isRestricted?: boolean;
   workspaceId: string;
   parentId?: string | null;
   title?: string;
@@ -212,6 +213,8 @@ export interface DocumentTreeNode {
 }
 
 export interface DocumentDetailResponse {
+  /** Changes only when history is restored, invalidating stale local CRDT drafts. */
+  collabRevision?: string;
   id: string;
   workspaceId: string;
   parentId: string | null;

@@ -221,7 +221,8 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       }),
       statObject: jest.fn(async (fileKey: string) => {
         if (s3Storage.has(fileKey)) {
-          return { size: 1024, lastModified: new Date() };
+          const att = [...attachmentDb.values()].find((a: any) => a.fileKey === fileKey);
+          return { size: Number(att?.fileSize || 1024), lastModified: new Date() };
         }
         return null;
       }),
@@ -456,6 +457,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       const initialKey = initialUpload.fileKey;
 
       // 2. Client finishes direct upload and confirms
+      s3Storage.add(initialUpload.fileKey);
       await attachmentService.confirmUpload('user-editor', {
         attachmentId: initialUpload.attachmentId,
       });
@@ -499,6 +501,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         docId: 'doc-1',
       };
       const ws1Res = await attachmentService.presignUpload('user-editor', ws1Dto);
+      s3Storage.add(ws1Res.fileKey);
       await attachmentService.confirmUpload('user-editor', { attachmentId: ws1Res.attachmentId });
 
       // ws-2 upload identical file
@@ -518,6 +521,16 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
   });
 
   describe('4. Upload Confirmation POST /api/v1/attachments/confirm', () => {
+    it('rejects confirmation before bytes exist in storage or when the stored size is wrong', async () => {
+      const upload = await attachmentService.presignUpload('user-editor', {
+        filename: 'incomplete.txt', fileSize: 100, mimeType: 'text/plain', fileSha256: 'missing-hash', docId: 'doc-1',
+      });
+      await expect(attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId }))
+        .rejects.toThrow('尚未上传完成');
+      mockMinio.statObject.mockResolvedValueOnce({ size: 101 });
+      await expect(attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId }))
+        .rejects.toThrow('实际文件大小');
+    });
     it('throws 404 when attachmentId does not exist', async () => {
       await expect(
         attachmentService.confirmUpload('user-editor', { attachmentId: 'att-nonexistent' }),
@@ -547,6 +560,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         docId: 'doc-1',
       });
 
+      s3Storage.add(upload.fileKey);
       const confirmed = await attachmentService.confirmUpload('user-editor', {
         attachmentId: upload.attachmentId,
       });
@@ -572,6 +586,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         fileSha256: 'sha-list-1',
         docId: 'doc-1',
       });
+      s3Storage.add(up1.fileKey);
       await attachmentService.confirmUpload('user-editor', { attachmentId: up1.attachmentId });
 
       // 2. Pending attachment (not confirmed)
@@ -613,6 +628,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         fileSha256: 'downloadsha',
         docId: 'doc-1',
       });
+      s3Storage.add(upload.fileKey);
       await attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId });
 
       const downloadRes = await attachmentService.getDownloadUrl('user-editor', upload.attachmentId);
@@ -630,6 +646,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         fileSha256: 'sharedguidesha',
         docId: 'doc-1',
       });
+      s3Storage.add(upload.fileKey);
       await attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId });
 
       const res = await attachmentService.getDownloadUrl('guest_user', upload.attachmentId, {
@@ -650,6 +667,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         fileSha256: 'protectedsha',
         docId: 'doc-1',
       });
+      s3Storage.add(upload.fileKey);
       await attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId });
 
       await expect(
@@ -667,6 +685,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         fileSha256: sha,
         docId: 'doc-1',
       });
+      s3Storage.add(up1.fileKey);
       await attachmentService.confirmUpload('user-editor', { attachmentId: up1.attachmentId });
 
       // Second attachment (deduplicated)
@@ -704,6 +723,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         fileSha256: 'wsguidesha',
         workspaceId: 'ws-1',
       });
+      s3Storage.add(wsUpload.fileKey);
       await attachmentService.confirmUpload('user-editor', { attachmentId: wsUpload.attachmentId });
 
       // Non-member access throws Forbidden
@@ -739,6 +759,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       expect(presignRes.attachmentId).toBeDefined();
 
       // API-57: Confirm Upload
+      s3Storage.add(presignRes.fileKey);
       const confirmRes = await attachmentController.confirmUpload('user-editor', {
         attachmentId: presignRes.attachmentId,
       });
@@ -859,6 +880,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       const initialAuditCount = auditLogDb.length;
 
       // First confirmation
+      s3Storage.add(upload.fileKey);
       const res1 = await attachmentService.confirmUpload('user-editor', {
         attachmentId: upload.attachmentId,
       });
@@ -866,6 +888,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       expect(auditLogDb.length).toBe(initialAuditCount + 1);
 
       // Second confirmation (network retry / idempotency test)
+      s3Storage.add(upload.fileKey);
       const res2 = await attachmentService.confirmUpload('user-editor', {
         attachmentId: upload.attachmentId,
       });

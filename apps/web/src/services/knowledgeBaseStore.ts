@@ -579,6 +579,7 @@ export class KnowledgeBaseStore {
   // --- Document Tree APIs ---
   public getTree(): ExtendedDocNode[] {
     const syncLockToNodes = (nodes: ExtendedDocNode[]) => {
+      nodes.sort((left, right) => left.rank < right.rank ? -1 : left.rank > right.rank ? 1 : 0);
       for (const node of nodes) {
         const state = this.locks[node.id];
         if (state) {
@@ -689,6 +690,7 @@ export class KnowledgeBaseStore {
         workspaceId: wsId,
         parentId,
         title: title || '新建无标题页面',
+        ...(isRestricted ? { isRestricted: true } : {}),
       });
     } catch (err: any) {
       if (!isOfflineOrUnavailableError(err)) {
@@ -791,10 +793,17 @@ export class KnowledgeBaseStore {
     });
   }
 
-  public toggleRestricted(id: string): void {
+  public async toggleRestricted(id: string): Promise<void> {
     const node = this.findDoc(id);
     if (node) {
-      node.isRestricted = !node.isRestricted;
+      const desired = !node.isRestricted;
+      try {
+        const result = await apiClient.setDocumentAcls(id, { isRestricted: desired, whitelist: [] });
+        node.isRestricted = result.isRestricted;
+      } catch (error) {
+        if (!isOfflineOrUnavailableError(error)) throw error;
+        node.isRestricted = desired;
+      }
       node.updatedAt = new Date().toISOString();
       this.notify();
     }
@@ -820,8 +829,8 @@ export class KnowledgeBaseStore {
 
     const moved = await apiClient.moveDocument(docId, {
       targetParentId,
-      prevDocId: prevDocId || null,
-      nextDocId: nextDocId || null,
+      prevRank: prevDocId ? this.findDoc(prevDocId)?.rank : undefined,
+      nextRank: nextDocId ? this.findDoc(nextDocId)?.rank : undefined,
     });
     if ((this.activeWorkspaceId || this.workspaces[0]?.id) !== moved.workspaceId) return;
     const currentNode = this.findDoc(docId);
@@ -1020,6 +1029,16 @@ export class KnowledgeBaseStore {
   }
 
   // --- Distributed Lock APIs ---
+  public applyLockEvent(docId: string, event: { type: string; lockedBy?: string; username?: string }): void {
+    const locked = event.type === 'DOC_LOCKED';
+    this.locks[docId] = { docId, isLocked: locked, lockedBy: locked ? event.lockedBy || null : null,
+      lockedByName: locked ? event.username || '其他成员' : null,
+      expiresAt: null };
+    const node = this.findDoc(docId);
+    if (node) { node.isLocked = locked; node.lockedBy = this.locks[docId].lockedBy; }
+    this.notify();
+  }
+
   public getLockState(docId: string): LockState {
     if (!this.locks[docId]) {
       const doc = this.findDoc(docId);
@@ -1348,7 +1367,7 @@ export class KnowledgeBaseStore {
           userId: `user-${Date.now()}`,
           email,
           username: email.split('@')[0],
-          avatarUrl: `https://api.dicebear.com/7.x/avataaars/svg?seed=${email}`,
+          avatarUrl: '/avatars/blue.svg',
           role,
           joinedAt: new Date().toISOString(),
         };

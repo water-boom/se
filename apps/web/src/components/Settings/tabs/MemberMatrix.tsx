@@ -240,13 +240,13 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                   <img
                     src={
                       m.avatarUrl ||
-                      `https://api.dicebear.com/7.x/avataaars/svg?seed=${m.username || 'user'}`
+                      '/avatars/blue.svg'
                     }
                     alt={m.username}
                     className="w-8 h-8 rounded-full object-cover border border-[#e9e7e4] bg-[#f7f6f3] flex-shrink-0"
                     onError={(e) => {
                       (e.target as HTMLImageElement).src =
-                        'https://api.dicebear.com/7.x/avataaars/svg?seed=fallback';
+                        '/avatars/blue.svg';
                     }}
                   />
                   <div className="min-w-0">

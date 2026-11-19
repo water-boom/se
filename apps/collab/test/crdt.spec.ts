@@ -22,6 +22,7 @@ describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)',
     setPrismaClient({
       $transaction: async (cb: any) =>
         cb({
+          $queryRaw: async () => [{ content_ast: {}, is_deleted: false }],
           document: {
             update: async () => {},
           },

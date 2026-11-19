@@ -19,6 +19,7 @@ import { SearchModule } from './modules/search/search.module';
 import { CommentModule } from './modules/comment/comment.module';
 import { ExportModule } from './modules/export/export.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { AuditInterceptor } from './modules/audit/audit.interceptor';
 import { TransformInterceptor, GlobalExceptionFilter } from './common';
 
 @Module({
@@ -46,6 +47,7 @@ import { TransformInterceptor, GlobalExceptionFilter } from './common';
   controllers: [AppController],
   providers: [
     AppService,
+    { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
     {
       provide: APP_INTERCEPTOR,
       useClass: TransformInterceptor,

@@ -40,6 +40,7 @@ describe('SyncNote Full-Pipeline End-to-End Smoke & Acceptance (Task-24)', () =>
   const redisMap = new Map<string, string>();
 
   const mockPrisma: any = {
+    $queryRaw: jest.fn(async () => []),
     $connect: jest.fn(),
     $disconnect: jest.fn(),
     user: {
