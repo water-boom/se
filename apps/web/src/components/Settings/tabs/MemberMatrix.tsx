@@ -124,10 +124,10 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h3 className="text-base font-semibold text-[#37352f]">
+        <h3 className="text-base font-semibold text-[#263c35]">
           空间成员与权限矩阵 (RBAC)
         </h3>
-        <p className="text-xs text-[#37352f]/60 mt-1">
+        <p className="text-xs text-[#263c35]/60 mt-1">
           管理工作空间成员席位与基于角色的访问权限控制（所有者、管理员、可编辑与只读）。
         </p>
       </div>
@@ -148,8 +148,8 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
 
       {/* Role Notice if Viewer/Editor */}
       {!canManageMembers && (
-        <div className="flex items-center gap-2 px-3.5 py-2 bg-[#f7f6f3] border border-[#e9e7e4] text-[#37352f] text-xs rounded">
-          <ShieldAlert size={14} className="text-[#2383e2] flex-shrink-0" />
+        <div className="flex items-center gap-2 px-3.5 py-2 bg-[#f2f5f0] border border-[#dfe7e0] text-[#263c35] text-xs rounded">
+          <ShieldAlert size={14} className="text-[#287d67] flex-shrink-0" />
           <span>
             您当前角色为 <strong>{userRole}</strong>，成员邀请与角色变更需管理员或所有者权限。
           </span>
@@ -160,10 +160,10 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
       {canManageMembers && (
         <form
           onSubmit={handleInvite}
-          className="bg-[#f7f6f3] p-3.5 rounded border border-[#e9e7e4] space-y-3"
+          className="bg-[#f2f5f0] p-3.5 rounded border border-[#dfe7e0] space-y-3"
         >
-          <div className="text-xs font-semibold text-[#37352f] flex items-center gap-1.5">
-            <UserPlus size={14} className="text-[#37352f]" />
+          <div className="text-xs font-semibold text-[#263c35] flex items-center gap-1.5">
+            <UserPlus size={14} className="text-[#263c35]" />
             <span>邀请新成员加入当前空间</span>
           </div>
 
@@ -171,7 +171,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
             <div className="relative flex-1">
               <Mail
                 size={14}
-                className="absolute left-3 top-2 text-[#37352f]/40 pointer-events-none"
+                className="absolute left-3 top-2 text-[#263c35]/40 pointer-events-none"
               />
               <input
                 type="email"
@@ -179,14 +179,14 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 placeholder="输入被邀请人账号邮箱 (如 colleague@syncnote.test)..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] placeholder-[#37352f]/40"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] placeholder-[#263c35]/40"
               />
             </div>
 
             <select
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as UserRole)}
-              className="px-2.5 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] font-medium"
+              className="px-2.5 py-1.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] font-medium"
             >
               <option value={UserRole.ADMIN}>管理员 (Admin)</option>
               <option value={UserRole.EDITOR}>可编辑 (Editor)</option>
@@ -196,7 +196,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
             <button
               type="submit"
               disabled={inviting || !inviteEmail.trim()}
-              className="flex items-center justify-center gap-1 px-3 py-1.5 bg-[#2383e2] text-white rounded text-xs font-medium hover:bg-[#1a73e8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              className="flex items-center justify-center gap-1 px-3 py-1.5 bg-[#287d67] text-white rounded text-xs font-medium hover:bg-[#1e6754] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               {inviting ? (
                 <>
@@ -214,19 +214,19 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
       {/* Member List */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <h4 className="text-xs font-semibold text-[#37352f]/70 uppercase tracking-wider flex items-center gap-1.5">
-            <Users size={13} className="text-[#37352f]/50" />
+          <h4 className="text-xs font-semibold text-[#263c35]/70 uppercase tracking-wider flex items-center gap-1.5">
+            <Users size={13} className="text-[#263c35]/50" />
             <span>现有空间成员 ({members.length})</span>
           </h4>
           {loading && (
-            <div className="flex items-center gap-1 text-[11px] text-[#37352f]/40">
+            <div className="flex items-center gap-1 text-[11px] text-[#263c35]/40">
               <Loader2 size={12} className="animate-spin" />
               <span>同步中...</span>
             </div>
           )}
         </div>
 
-        <div className="divide-y divide-[#e9e7e4] border border-[#e9e7e4] rounded overflow-hidden bg-white">
+        <div className="divide-y divide-[#dfe7e0] border border-[#dfe7e0] rounded overflow-hidden bg-white">
           {members.map((m) => {
             const isOwner = m.role === UserRole.OWNER;
             const isMe = currentUser && m.userId === currentUser.id;
@@ -234,7 +234,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
             return (
               <div
                 key={m.id}
-                className="p-3 flex items-center justify-between text-xs hover:bg-[#efedea] transition-colors"
+                className="p-3 flex items-center justify-between text-xs hover:bg-[#e5eee7] transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <img
@@ -243,17 +243,17 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                       '/avatars/blue.svg'
                     }
                     alt={m.username}
-                    className="w-8 h-8 rounded-full object-cover border border-[#e9e7e4] bg-[#f7f6f3] flex-shrink-0"
+                    className="w-8 h-8 rounded-full object-cover border border-[#dfe7e0] bg-[#f2f5f0] flex-shrink-0"
                     onError={(e) => {
                       (e.target as HTMLImageElement).src =
                         '/avatars/blue.svg';
                     }}
                   />
                   <div className="min-w-0">
-                    <div className="font-medium text-[#37352f] flex items-center gap-2">
+                    <div className="font-medium text-[#263c35] flex items-center gap-2">
                       <span className="truncate">{m.username}</span>
                       {isMe && (
-                        <span className="px-1.5 py-0.2 bg-[#efedea] text-[#37352f] border border-[#e9e7e4] rounded text-[10px] font-medium">
+                        <span className="px-1.5 py-0.2 bg-[#e5eee7] text-[#263c35] border border-[#dfe7e0] rounded text-[10px] font-medium">
                           我
                         </span>
                       )}
@@ -264,13 +264,13 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                         </span>
                       )}
                     </div>
-                    <div className="text-[#37352f]/50 text-[11px] truncate">{m.email}</div>
+                    <div className="text-[#263c35]/50 text-[11px] truncate">{m.email}</div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 ml-4 flex-shrink-0">
                   {isOwner ? (
-                    <span className="px-2 py-0.5 text-[11px] font-medium text-[#37352f]/60 bg-[#f7f6f3] border border-[#e9e7e4] rounded">
+                    <span className="px-2 py-0.5 text-[11px] font-medium text-[#263c35]/60 bg-[#f2f5f0] border border-[#dfe7e0] rounded">
                       最高所有者
                     </span>
                   ) : canManageMembers ? (
@@ -279,14 +279,14 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                       onChange={(e) =>
                         handleRoleChange(m.id, e.target.value as UserRole)
                       }
-                      className="px-2 py-0.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] font-medium"
+                      className="px-2 py-0.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] font-medium"
                     >
                       <option value={UserRole.ADMIN}>管理员 (Admin)</option>
                       <option value={UserRole.EDITOR}>可编辑 (Editor)</option>
                       <option value={UserRole.VIEWER}>仅只读 (Viewer)</option>
                     </select>
                   ) : (
-                    <span className="px-2 py-0.5 text-[11px] font-medium text-[#37352f]/70 bg-[#f7f6f3] border border-[#e9e7e4] rounded">
+                    <span className="px-2 py-0.5 text-[11px] font-medium text-[#263c35]/70 bg-[#f2f5f0] border border-[#dfe7e0] rounded">
                       {m.role === UserRole.ADMIN
                         ? '管理员'
                         : m.role === UserRole.EDITOR
@@ -299,7 +299,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                     <button
                       type="button"
                       onClick={() => handleRemove(m.id, m.username || m.email)}
-                      className="p-1 hover:bg-[#efedea] rounded text-[#37352f]/40 hover:text-red-600 transition-colors"
+                      className="p-1 hover:bg-[#e5eee7] rounded text-[#263c35]/40 hover:text-red-600 transition-colors"
                       title="移出工作空间"
                     >
                       <Trash2 size={13} />

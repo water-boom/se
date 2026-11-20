@@ -97,8 +97,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-base font-semibold text-[#37352f]">个人基本资料</h3>
-        <p className="text-xs text-[#37352f]/60 mt-1">
+        <h3 className="text-base font-semibold text-[#263c35]">个人基本资料</h3>
+        <p className="text-xs text-[#263c35]/60 mt-1">
           更新您的公开显示名称与团队协作头像，更改将即时同步至所有工作空间。
         </p>
       </div>
@@ -120,7 +120,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
       <form onSubmit={handleSave} className="space-y-5">
         {/* Avatar Section */}
         <div>
-          <label className="block text-xs font-medium text-[#37352f] mb-2">
+          <label className="block text-xs font-medium text-[#263c35] mb-2">
             用户头像
           </label>
           <div className="flex items-center gap-4">
@@ -128,7 +128,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               <img
                 src={previewAvatar}
                 alt="头像预览"
-                className="w-14 h-14 rounded-full border border-[#e9e7e4] object-cover bg-[#f7f6f3]"
+                className="w-14 h-14 rounded-full border border-[#dfe7e0] object-cover bg-[#f2f5f0]"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src =
                     '/avatars/blue.svg';
@@ -137,7 +137,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             </div>
 
             <div className="flex-1">
-              <div className="text-[11px] text-[#37352f]/60 mb-2">推荐预设头像：</div>
+              <div className="text-[11px] text-[#263c35]/60 mb-2">推荐预设头像：</div>
               <div className="flex flex-wrap gap-2">
                 {AVATAR_PRESETS.map((preset, idx) => (
                   <button
@@ -149,8 +149,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                     }}
                     className={`w-7 h-7 rounded-full border overflow-hidden transition-colors ${
                       avatarUrl === preset
-                        ? 'border-[#2383e2] ring-2 ring-[#2383e2]/20'
-                        : 'border-transparent hover:border-[#e9e7e4]'
+                        ? 'border-[#287d67] ring-2 ring-[#287d67]/20'
+                        : 'border-transparent hover:border-[#dfe7e0]'
                     }`}
                   >
                     <img src={preset} alt={`预设 ${idx + 1}`} className="w-full h-full object-cover" />
@@ -162,7 +162,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
           <div className="mt-3">
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#37352f]/40">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#263c35]/40">
                 <ImageIcon size={14} />
               </div>
               <input
@@ -170,13 +170,13 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 value={avatarUrl}
                 onChange={(e) => setAvatarUrl(e.target.value)}
                 placeholder="或输入自定义网络头像图片 URL (https://...)"
-                className="w-full pl-9 pr-14 py-1.5 text-xs border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] placeholder-[#37352f]/40 bg-white"
+                className="w-full pl-9 pr-14 py-1.5 text-xs border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] placeholder-[#263c35]/40 bg-white"
               />
               {avatarUrl && (
                 <button
                   type="button"
                   onClick={() => setAvatarUrl('')}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-xs text-[#37352f]/40 hover:text-red-500 transition-colors"
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-xs text-[#263c35]/40 hover:text-red-500 transition-colors"
                   title="清除头像"
                 >
                   清除
@@ -188,11 +188,11 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
         {/* Username */}
         <div>
-          <label className="block text-xs font-medium text-[#37352f] mb-1">
+          <label className="block text-xs font-medium text-[#263c35] mb-1">
             显示名称 (Username)
           </label>
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#37352f]/40">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#263c35]/40">
               <User size={14} />
             </div>
             <input
@@ -202,35 +202,35 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               maxLength={50}
               placeholder="请输入您的昵称或名字"
               required
-              className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f] placeholder-[#37352f]/40 bg-white"
+              className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] placeholder-[#263c35]/40 bg-white"
             />
           </div>
         </div>
 
         {/* Email (Read-Only) */}
         <div>
-          <label className="block text-xs font-medium text-[#37352f] mb-1">
+          <label className="block text-xs font-medium text-[#263c35] mb-1">
             注册邮箱 (只读)
           </label>
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#37352f]/40">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#263c35]/40">
               <Mail size={14} />
             </div>
             <input
               type="email"
               value={currentUser?.email || ''}
               disabled
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#f7f6f3] border border-[#e9e7e4] text-[#37352f]/50 rounded cursor-not-allowed select-none"
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#f2f5f0] border border-[#dfe7e0] text-[#263c35]/50 rounded cursor-not-allowed select-none"
             />
           </div>
-          <p className="text-[11px] text-[#37352f]/40 mt-1">
+          <p className="text-[11px] text-[#263c35]/40 mt-1">
             主登录邮箱作为租户唯一标识，暂不支持自主变更。
           </p>
         </div>
 
         {/* Submit */}
-        <div className="flex items-center justify-between pt-4 border-t border-[#e9e7e4]">
-          <div className="text-xs text-[#37352f]/50">
+        <div className="flex items-center justify-between pt-4 border-t border-[#dfe7e0]">
+          <div className="text-xs text-[#263c35]/50">
             {hasChanges ? (
               <span className="text-amber-600 font-medium flex items-center gap-1">
                 <Sparkles size={13} /> 检测到未保存的修改
@@ -242,7 +242,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           <button
             type="submit"
             disabled={loading || !hasChanges}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2383e2] text-white text-xs font-medium rounded hover:bg-[#1a73e8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#287d67] text-white text-xs font-medium rounded hover:bg-[#1e6754] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? (
               <>

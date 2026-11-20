@@ -81,21 +81,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-modal-title"
-        className="w-full max-w-4xl h-[640px] max-h-[90vh] bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#e9e7e4] overflow-hidden flex flex-col md:flex-row select-none"
+        className="w-full max-w-4xl h-[640px] max-h-[90vh] bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#dfe7e0] overflow-hidden flex flex-col md:flex-row select-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left Sidebar Navigation */}
-        <div role="tablist" aria-label="设置导航" className="w-full md:w-64 bg-[#f7f6f3] border-b md:border-b-0 md:border-r border-[#e9e7e4] flex flex-col justify-between flex-shrink-0">
-          <div className="p-4 space-y-6 overflow-y-auto">
+        <div role="tablist" aria-label="设置导航" className="sn-settings-nav w-full md:w-64 bg-[#f2f5f0] border-b md:border-b-0 md:border-r border-[#dfe7e0] flex flex-col justify-between flex-shrink-0">
+          <div className="sn-settings-links p-4 space-y-6 overflow-y-auto">
             {/* Modal Title */}
-            <div className="flex items-center gap-2 px-2 pt-1 text-[#37352f]">
-              <SettingsIcon size={16} className="text-[#787774]" aria-hidden="true" />
+            <div className="sn-settings-title flex items-center gap-2 px-2 pt-1 text-[#263c35]">
+              <SettingsIcon size={16} className="text-[#748079]" aria-hidden="true" />
               <h2 id="settings-modal-title" className="font-semibold text-sm tracking-tight">系统与空间设置</h2>
             </div>
 
             {/* Domain 1: 个人账户域 */}
-            <div className="space-y-0.5">
-              <div className="px-2 text-[11px] font-semibold text-[#787774] uppercase tracking-wider mb-1">
+            <div className="sn-settings-group space-y-0.5">
+              <div className="sn-settings-group-label px-2 text-[11px] font-semibold text-[#748079] uppercase tracking-wider mb-1">
                 个人中心
               </div>
               <button
@@ -105,8 +105,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setActiveTab('profile')}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors duration-150 ${
                   activeTab === 'profile'
-                    ? 'bg-[#efedea] text-[#37352f] font-semibold'
-                    : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
+                    ? 'bg-[#e5eee7] text-[#263c35] font-semibold'
+                    : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
                 }`}
               >
                 <User size={14} />
@@ -118,8 +118,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setActiveTab('security')}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors duration-150 ${
                   activeTab === 'security'
-                    ? 'bg-[#efedea] text-[#37352f] font-semibold'
-                    : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
+                    ? 'bg-[#e5eee7] text-[#263c35] font-semibold'
+                    : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
                 }`}
               >
                 <Shield size={14} />
@@ -128,11 +128,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {/* Domain 2: 空间管理域 */}
-            <div className="space-y-0.5">
-              <div className="px-2 flex items-center justify-between text-[11px] font-semibold text-[#787774] uppercase tracking-wider mb-1">
+            <div className="sn-settings-group space-y-0.5">
+              <div className="sn-settings-group-label px-2 flex items-center justify-between text-[11px] font-semibold text-[#748079] uppercase tracking-wider mb-1">
                 <span>空间管理</span>
                 {activeWorkspace && (
-                  <span className="text-[10px] text-[#9b9a97] font-mono lowercase truncate max-w-[80px]">
+                  <span className="text-[10px] text-[#9aa59d] font-mono lowercase truncate max-w-[80px]">
                     {activeWorkspace.slug}
                   </span>
                 )}
@@ -140,11 +140,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Active Workspace Mini Card */}
               {activeWorkspace && (
-                <div className="mx-1 mb-2 px-2.5 py-1.5 bg-white rounded border border-[#e9e7e4] flex items-center gap-2">
-                  <div className="w-5 h-5 rounded bg-[#f7f6f3] border border-[#e9e7e4] flex items-center justify-center text-xs flex-shrink-0">
+                <div className="sn-settings-workspace mx-1 mb-2 px-2.5 py-1.5 bg-white rounded border border-[#dfe7e0] flex items-center gap-2">
+                  <div className="w-5 h-5 rounded bg-[#f2f5f0] border border-[#dfe7e0] flex items-center justify-center text-xs flex-shrink-0">
                     {activeWorkspace.icon || '🏢'}
                   </div>
-                  <div className="truncate text-xs font-medium text-[#37352f]">
+                  <div className="truncate text-xs font-medium text-[#263c35]">
                     {activeWorkspace.name}
                   </div>
                 </div>
@@ -155,8 +155,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setActiveTab('general')}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors duration-150 ${
                   activeTab === 'general'
-                    ? 'bg-[#efedea] text-[#37352f] font-semibold'
-                    : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
+                    ? 'bg-[#e5eee7] text-[#263c35] font-semibold'
+                    : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
                 }`}
               >
                 <Sliders size={14} />
@@ -168,8 +168,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setActiveTab('members')}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors duration-150 ${
                   activeTab === 'members'
-                    ? 'bg-[#efedea] text-[#37352f] font-semibold'
-                    : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
+                    ? 'bg-[#e5eee7] text-[#263c35] font-semibold'
+                    : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
                 }`}
               >
                 <Users size={14} />
@@ -181,8 +181,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setActiveTab('audit')}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors duration-150 ${
                   activeTab === 'audit'
-                    ? 'bg-[#efedea] text-[#37352f] font-semibold'
-                    : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
+                    ? 'bg-[#e5eee7] text-[#263c35] font-semibold'
+                    : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
                 }`}
               >
                 <ScrollText size={14} />
@@ -194,8 +194,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setActiveTab('storage')}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors duration-150 ${
                   activeTab === 'storage'
-                    ? 'bg-[#efedea] text-[#37352f] font-semibold'
-                    : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
+                    ? 'bg-[#e5eee7] text-[#263c35] font-semibold'
+                    : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
                 }`}
               >
                 <HardDrive size={14} />
@@ -205,12 +205,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Footer inside sidebar */}
-          <div className="p-3 border-t border-[#e9e7e4] text-[11px] text-[#787774] flex items-center justify-between">
+          <div className="sn-settings-footer p-3 border-t border-[#dfe7e0] text-[11px] text-[#748079] flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Building size={12} />
               <span>SyncNote 设置中心</span>
             </div>
-            <kbd className="px-1.5 py-0.5 bg-white border border-[#e9e7e4] rounded text-[10px] text-[#787774] font-mono">
+            <kbd className="px-1.5 py-0.5 bg-white border border-[#dfe7e0] rounded text-[10px] text-[#748079] font-mono">
               ESC
             </kbd>
           </div>
@@ -219,7 +219,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Right Main Content Area */}
         <div className="flex-1 flex flex-col min-w-0 bg-white">
           {/* Header Bar */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-[#e9e7e4] flex-shrink-0">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-[#dfe7e0] flex-shrink-0">
             <div className="text-xs font-medium text-gray-400 flex items-center gap-1.5">
               <span>系统设置</span>
               <span>/</span>
@@ -241,7 +241,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-[#787774] hover:text-[#37352f] hover:bg-[#efedea] rounded transition-colors duration-150"
+              className="p-1.5 text-[#748079] hover:text-[#263c35] hover:bg-[#e5eee7] rounded transition-colors duration-150"
               title="关闭 (Esc)"
             >
               <X size={16} />

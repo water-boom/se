@@ -33,6 +33,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { ApiRequestError } from './services/apiClient';
 import { UserProfile } from '@syncnote/shared';
 import { PublicSharePage } from './components/PublicSharePage';
+import { BrandMark } from './components/BrandMark';
 
 export default function App() {
   const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
@@ -65,7 +66,7 @@ function AuthenticatedApp() {
       无法连接后端服务（PostgreSQL/Redis 未就绪）。{' '}
       <button className="text-blue-600 mr-3 underline" onClick={() => { setAuthState('checking'); setRetry((n) => n + 1); }}>重试连接</button>
       <button
-        className="text-white bg-[#2383e2] px-3 py-1.5 rounded text-xs font-medium hover:bg-blue-600 transition-colors"
+        className="text-white bg-[#287d67] px-3 py-1.5 rounded text-xs font-medium hover:bg-blue-600 transition-colors"
         onClick={() => authenticate({
           id: 'user-demo',
           username: '体验用户',
@@ -125,6 +126,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
   // Modern Web Guidance: SPA View Transitions for Document Navigation
   const navigateToDoc = (id: string) => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) setIsSidebarOpen(false);
     if (typeof document !== 'undefined' && 'startViewTransition' in document) {
       (document as any).startViewTransition(() => {
         setSelectedDocId(id);
@@ -363,7 +365,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     }
   };
 
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
 
   // Keyboard shortcuts (Cmd/Ctrl + \ to toggle sidebar, Cmd/Ctrl + K for search)
   useEffect(() => {
@@ -382,38 +384,44 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   }, []);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-white text-[#37352f] select-none">
+    <div className="sn-shell flex h-screen w-screen overflow-hidden bg-white text-[#263c35] select-none">
       {/* Modern Web Guidance: Skip Link for Keyboard & Screen Reader Accessibility */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:bg-[#2383e2] focus:text-white focus:rounded focus:shadow-md focus:text-xs focus:font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#2383e2]"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:bg-[#287d67] focus:text-white focus:rounded focus:shadow-md focus:text-xs focus:font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#287d67]"
       >
         跳至正文内容 (Skip to main content)
       </a>
 
-      {/* Left Sidebar (Notion Paper #f7f6f3) */}
+      {/* Left Sidebar (Notion Paper #f2f5f0) */}
+      {isSidebarOpen && <button className="sn-sidebar-backdrop" aria-label="关闭侧边栏" onClick={() => setIsSidebarOpen(false)} />}
       <aside
-        className={`relative transition-[width] duration-200 ease-in-out bg-[#f7f6f3] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
-          isSidebarOpen ? 'w-[268px] sm:w-[280px] border-r border-[#e9e7e4]' : 'w-0 border-r-0'
+        aria-hidden={!isSidebarOpen}
+        {...(!isSidebarOpen ? { inert: '' } : {})}
+        className={`sn-sidebar relative transition-[width] duration-200 ease-in-out bg-[#f2f5f0] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
+          isSidebarOpen ? 'w-[268px] sm:w-[280px] border-r border-[#dfe7e0]' : 'w-0 border-r-0'
         }`}
       >
-        <div className="w-[268px] sm:w-[280px] h-full flex flex-col justify-between min-h-0 select-none">
+        <div className="sn-sidebar-inner w-[268px] sm:w-[280px] h-full flex flex-col justify-between min-h-0 select-none">
           <div className="flex flex-col min-h-0 flex-1">
+            <button className="sn-sidebar-brand" onClick={() => { setSelectedDocId(''); if (window.innerWidth < 1024) setIsSidebarOpen(false); }} aria-label="SyncNote 空间主页">
+              <BrandMark /><span>SyncNote<span className="sn-brand-caption">团队知识工作空间</span></span><span className="sn-brand-dot" />
+            </button>
             {/* Workspace Switcher Header */}
-            <div className="relative border-b border-[#e9e7e4]">
+            <div className="sn-workspace-switcher relative border-b border-[#dfe7e0]">
               <div className="flex items-center justify-between px-3 py-2.5">
                 <button
                   type="button"
                   onClick={() => setWsDropdownOpen((prev) => !prev)}
-                  className="flex items-center gap-2 px-1.5 py-1 -ml-1 rounded hover:bg-[#efedea] transition-colors duration-150 flex-1 min-w-0 text-left"
+                  className="flex items-center gap-2 px-1.5 py-1 -ml-1 rounded hover:bg-[#e5eee7] transition-colors duration-150 flex-1 min-w-0 text-left"
                 >
-                  <div className="w-5 h-5 rounded bg-[#37352f] flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
+                  <div className="w-5 h-5 rounded bg-[#263c35] flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
                     {activeWorkspace?.icon || 'SN'}
                   </div>
                   <div className="truncate min-w-0">
-                    <div className="text-xs font-semibold text-[#37352f] truncate flex items-center gap-1">
+                    <div className="text-xs font-semibold text-[#263c35] truncate flex items-center gap-1">
                       <span>{activeWorkspace?.name || 'SyncNote 团队空间'}</span>
-                      <ChevronDown size={11} className="text-[#9b9a97]" />
+                      <ChevronDown size={11} className="text-[#9aa59d]" />
                     </div>
                   </div>
                 </button>
@@ -423,7 +431,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     type="button"
                     onClick={() => handleAddDoc(null)}
                     disabled={isCreatingDoc}
-                    className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] disabled:opacity-40 transition-colors duration-150"
+                    className="p-1 hover:bg-[#e5eee7] rounded text-[#748079] hover:text-[#263c35] disabled:opacity-40 transition-colors duration-150"
                     title="新建根页面"
                   >
                     <Plus size={15} />
@@ -431,7 +439,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                   <button
                     type="button"
                     onClick={() => setIsSidebarOpen(false)}
-                    className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
+                    className="p-1 hover:bg-[#e5eee7] rounded text-[#748079] hover:text-[#263c35] transition-colors duration-150"
                     title="收起侧边栏 (Ctrl+\)"
                   >
                     <PanelLeftClose size={15} />
@@ -441,8 +449,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
             {/* Workspace Dropdown Menu */}
             {wsDropdownOpen && (
-              <div className="absolute left-2 right-2 top-full mt-1 bg-white border border-[#e9e7e4] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1 z-40 text-xs text-[#37352f]">
-                <div className="px-3 py-1 text-[10px] font-semibold text-[#787774] uppercase tracking-wider">
+              <div className="absolute left-2 right-2 top-full mt-1 bg-white border border-[#dfe7e0] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1 z-40 text-xs text-[#263c35]">
+                <div className="px-3 py-1 text-[10px] font-semibold text-[#748079] uppercase tracking-wider">
                   切换工作空间
                 </div>
                 {allWorkspaces.map((ws) => (
@@ -450,17 +458,17 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     key={ws.id}
                     type="button"
                     onClick={() => handleSelectWorkspace(ws.id)}
-                    className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-[#efedea] transition-colors duration-150"
+                    className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-[#e5eee7] transition-colors duration-150"
                   >
                     <div className="flex items-center gap-2 truncate">
                       <span>{ws.icon || '📁'}</span>
                       <span className="truncate">{ws.name}</span>
                     </div>
-                    {ws.id === activeWorkspace?.id && <Check size={14} className="text-[#2383e2] flex-shrink-0" />}
+                    {ws.id === activeWorkspace?.id && <Check size={14} className="text-[#287d67] flex-shrink-0" />}
                   </button>
                 ))}
 
-                <div className="my-1 border-t border-[#e9e7e4]" />
+                <div className="my-1 border-t border-[#dfe7e0]" />
 
                 <button
                   type="button"
@@ -468,7 +476,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     setWsDropdownOpen(false);
                     setNewWsPromptOpen(true);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-[#2383e2] hover:bg-[#efedea] flex items-center gap-2 font-medium transition-colors duration-150"
+                  className="w-full px-3 py-1.5 text-left text-[#287d67] hover:bg-[#e5eee7] flex items-center gap-2 font-medium transition-colors duration-150"
                 >
                   <FolderPlus size={14} />
                   <span>新建工作空间</span>
@@ -481,9 +489,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     setSettingsTab('members');
                     setSettingsOpen(true);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-[#37352f] hover:bg-[#efedea] flex items-center gap-2 transition-colors duration-150"
+                  className="w-full px-3 py-1.5 text-left text-[#263c35] hover:bg-[#e5eee7] flex items-center gap-2 transition-colors duration-150"
                 >
-                  <Users size={14} className="text-[#787774]" />
+                  <Users size={14} className="text-[#748079]" />
                   <span>成员与权限设置</span>
                 </button>
 
@@ -494,9 +502,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     setSettingsTab('general');
                     setSettingsOpen(true);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-[#37352f] hover:bg-[#efedea] flex items-center gap-2 transition-colors duration-150"
+                  className="w-full px-3 py-1.5 text-left text-[#263c35] hover:bg-[#e5eee7] flex items-center gap-2 transition-colors duration-150"
                 >
-                  <Settings size={14} className="text-[#787774]" />
+                  <Settings size={14} className="text-[#748079]" />
                   <span>工作空间属性设置</span>
                 </button>
               </div>
@@ -504,30 +512,30 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           </div>
 
           {/* Quick Home & Search Entries */}
-          <div className="px-3 pt-2 pb-1 space-y-1">
+          <div className="sn-sidebar-shortcuts px-3 pt-2 pb-1 space-y-1">
             <button
               type="button"
-              onClick={() => setSelectedDocId('')}
-              className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded transition-colors duration-150 ${
+              onClick={() => { setSelectedDocId(''); if (window.innerWidth < 1024) setIsSidebarOpen(false); }}
+              className={`sn-home-link ${!selectedDocId ? 'is-active' : ''} w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded transition-colors duration-150 ${
                 !selectedDocId
-                  ? 'bg-[#efedea] text-[#37352f] font-semibold'
-                  : 'text-[#37352f] hover:bg-[#efedea]'
+                  ? 'bg-[#e5eee7] text-[#263c35] font-semibold'
+                  : 'text-[#263c35] hover:bg-[#e5eee7]'
               }`}
             >
-              <LayoutDashboard size={14} className={!selectedDocId ? 'text-[#2383e2]' : 'text-[#787774]'} />
+              <LayoutDashboard size={14} className={!selectedDocId ? 'text-[#287d67]' : 'text-[#748079]'} />
               <span>空间主页</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-[#787774] bg-transparent hover:bg-[#efedea] border border-[#e9e7e4] rounded hover:text-[#37352f] transition-colors duration-150"
+              className="sn-sidebar-search w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-[#748079] bg-transparent hover:bg-[#e5eee7] border border-[#dfe7e0] rounded hover:text-[#263c35] transition-colors duration-150"
             >
               <div className="flex items-center gap-2 truncate">
-                <Search size={13} className="text-[#9b9a97]" />
+                <Search size={13} className="text-[#9aa59d]" />
                 <span>搜索知识库</span>
               </div>
-              <kbd className="px-1.5 py-0.2 text-[10px] bg-white text-[#787774] rounded border border-[#e9e7e4] font-mono shadow-none">
+              <kbd className="px-1.5 py-0.2 text-[10px] bg-white text-[#748079] rounded border border-[#dfe7e0] font-mono shadow-none">
                 Ctrl K
               </kbd>
             </button>
@@ -536,7 +544,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           {/* Favorites Partition */}
           {favorites.length > 0 && (
             <div className="px-2 pt-2 pb-1">
-              <div className="text-[10px] font-semibold text-[#787774] uppercase tracking-wider px-2 py-1 flex items-center gap-1">
+              <div className="text-[10px] font-semibold text-[#748079] uppercase tracking-wider px-2 py-1 flex items-center gap-1">
                 <Star size={10} className="text-amber-500 fill-amber-500" />
                 <span>收藏夹 ({favorites.length})</span>
               </div>
@@ -548,8 +556,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     onClick={() => navigateToDoc(fav.id)}
                     className={`w-full text-left px-2 py-1 text-xs rounded flex items-center gap-1.5 truncate transition-colors duration-150 ${
                       selectedDocId === fav.id
-                        ? 'bg-[#efedea] text-[#37352f] font-medium'
-                        : 'text-[#787774] hover:bg-[#efedea] hover:text-[#37352f]'
+                        ? 'bg-[#e5eee7] text-[#263c35] font-medium'
+                        : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
                     }`}
                   >
                     {fav.icon ? (
@@ -585,41 +593,41 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         </div>
 
         {/* Footer Area: Trash & Profile */}
-        <div className="p-2 border-t border-[#e9e7e4] bg-[#f7f6f3] space-y-1">
+        <div className="p-2 border-t border-[#dfe7e0] bg-[#f2f5f0] space-y-1">
           {/* Trash Can Entry with Orphan Rescue */}
           <button
             type="button"
             onClick={() => setTrashOpen(true)}
-            className="w-full px-2.5 py-1.5 text-xs text-[#787774] hover:bg-[#efedea] hover:text-[#37352f] rounded flex items-center justify-between transition-colors duration-150"
+            className="w-full px-2.5 py-1.5 text-xs text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35] rounded flex items-center justify-between transition-colors duration-150"
           >
             <div className="flex items-center gap-2">
-              <Trash2 size={13} className="text-[#9b9a97]" />
+              <Trash2 size={13} className="text-[#9aa59d]" />
               <span>回收站</span>
             </div>
             {trashCount > 0 && (
-              <span className="px-1.5 py-0.2 bg-[#efedea] text-[#787774] font-medium rounded font-mono text-[10px]">
+              <span className="px-1.5 py-0.2 bg-[#e5eee7] text-[#748079] font-medium rounded font-mono text-[10px]">
                 {trashCount}
               </span>
             )}
           </button>
 
           {/* User Profile Footer */}
-          <div className="p-2 flex items-center justify-between text-xs text-[#787774] border-t border-[#e9e7e4] pt-2">
+          <div className="sn-sidebar-profile p-2 flex items-center justify-between text-xs text-[#748079] border-t border-[#dfe7e0] pt-2">
             <button
               type="button"
               onClick={() => {
                 setSettingsTab('profile');
                 setSettingsOpen(true);
               }}
-              className="flex items-center gap-2 min-w-0 hover:bg-[#efedea] rounded px-1.5 py-1 transition-colors duration-150 text-left cursor-pointer"
+              className="flex items-center gap-2 min-w-0 hover:bg-[#e5eee7] rounded px-1.5 py-1 transition-colors duration-150 text-left cursor-pointer"
               title="个人中心与账号设置"
             >
               <img
                 src={currentUser.avatar}
                 alt={currentUser.name}
-                className="w-5 h-5 rounded-full object-cover flex-shrink-0 border border-[#e9e7e4]"
+                className="w-5 h-5 rounded-full object-cover flex-shrink-0 border border-[#dfe7e0]"
               />
-              <span className="truncate font-medium text-[#37352f]">{currentUser.name}</span>
+              <span className="truncate font-medium text-[#263c35]">{currentUser.name}</span>
             </button>
             <button
               type="button"
@@ -627,12 +635,12 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                 setSettingsTab('general');
                 setSettingsOpen(true);
               }}
-              className="p-1 hover:bg-[#efedea] rounded text-[#787774] hover:text-[#37352f] transition-colors duration-150"
+              className="p-1 hover:bg-[#e5eee7] rounded text-[#748079] hover:text-[#263c35] transition-colors duration-150"
               title="系统与空间设置中心"
             >
               <Settings size={13} />
             </button>
-            <button type="button" onClick={onLogout} className="text-xs text-[#787774] hover:text-[#37352f]" title="退出当前账号">退出</button>
+            <button type="button" onClick={onLogout} className="text-xs text-[#748079] hover:text-[#263c35]" title="退出当前账号">退出</button>
           </div>
         </div>
         </div>
@@ -643,11 +651,11 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         <button
           type="button"
           onClick={() => setIsSidebarOpen(true)}
-          className="fixed top-2 left-3 z-40 px-2 py-1.5 rounded-md bg-white/95 hover:bg-[#efefed] text-[#787774] hover:text-[#37352f] transition-all shadow-xs border border-[rgba(55,53,47,0.14)] flex items-center gap-1.5 text-xs font-medium group select-none backdrop-blur-xs"
+          className="sn-sidebar-reopen fixed top-2 left-3 z-40 px-2 py-1.5 rounded-md bg-white/95 hover:bg-[#efefed] text-[#748079] hover:text-[#263c35] transition-all shadow-xs border border-[rgba(55,53,47,0.14)] flex items-center gap-1.5 text-xs font-medium group select-none backdrop-blur-xs"
           title="展开侧边栏 (Ctrl+\)"
         >
-          <PanelLeftOpen size={15} className="text-[#787774] group-hover:text-[#37352f]" />
-          <span className="hidden sm:inline text-[11px] text-[#787774] group-hover:text-[#37352f]">展开侧边栏</span>
+          <PanelLeftOpen size={15} className="text-[#748079] group-hover:text-[#263c35]" />
+          <span className="hidden sm:inline text-[11px] text-[#748079] group-hover:text-[#263c35]">展开侧边栏</span>
         </button>
       )}
 
@@ -761,43 +769,43 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
           <form
             onSubmit={handleCreateWorkspace}
-            className="w-full max-w-sm bg-white rounded border border-[#e9e7e4] shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-6 space-y-4"
+            className="w-full max-w-sm bg-white rounded border border-[#dfe7e0] shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-6 space-y-4"
           >
-            <h3 className="text-sm font-semibold text-[#37352f]">新建团队工作空间</h3>
+            <h3 className="text-sm font-semibold text-[#263c35]">新建团队工作空间</h3>
             <div>
-              <label className="block text-xs font-medium text-[#787774] mb-1">空间名称</label>
+              <label className="block text-xs font-medium text-[#748079] mb-1">空间名称</label>
               <input
                 type="text"
                 required
                 value={newWsName}
                 onChange={(e) => setNewWsName(e.target.value)}
                 placeholder="例如：市场运营知识库"
-                className="w-full px-3 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] text-[#37352f]"
+                className="w-full px-3 py-1.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#787774] mb-1">空间网址标识 (英文简称，用于链接)</label>
+              <label className="block text-xs font-medium text-[#748079] mb-1">空间网址标识 (英文简称，用于链接)</label>
               <input
                 type="text"
                 required
                 value={newWsSlug}
                 onChange={(e) => setNewWsSlug(e.target.value)}
                 placeholder="例如：marketing 或 team"
-                className="w-full px-3 py-1.5 text-xs bg-white border border-[#e9e7e4] rounded outline-none focus:border-[#2383e2] font-mono text-[#37352f]"
+                className="w-full px-3 py-1.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] font-mono text-[#263c35]"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setNewWsPromptOpen(false)}
-                className="px-3 py-1.5 text-xs text-[#787774] hover:bg-[#efedea] hover:text-[#37352f] rounded transition-colors duration-150"
+                className="px-3 py-1.5 text-xs text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35] rounded transition-colors duration-150"
               >
                 取消
               </button>
               <button
                 type="submit"
                 disabled={isCreatingWorkspace}
-                className="px-4 py-1.5 bg-[#2383e2] text-white rounded text-xs font-medium hover:bg-[#1a73e8] disabled:opacity-40 transition-colors duration-150"
+                className="px-4 py-1.5 bg-[#287d67] text-white rounded text-xs font-medium hover:bg-[#1e6754] disabled:opacity-40 transition-colors duration-150"
               >
                 {isCreatingWorkspace ? '创建中…' : '确认创建'}
               </button>
