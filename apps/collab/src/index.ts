@@ -1,6 +1,9 @@
 import { Server, Hocuspocus } from '@hocuspocus/server';
 import { DocPermission } from '@syncnote/shared';
 import dotenv from 'dotenv';
+import { Redis } from 'ioredis';
+import { CollaborationControl } from './control.js';
+import * as Y from 'yjs';
 import {
   checkDocAccess,
   createJwtToken,
@@ -56,22 +59,37 @@ export async function validateActiveShareConnections(instance: Pick<Hocuspocus, 
 
 export function createCollabServer(
   customPort?: number,
-  store: Pick<PersistenceManager, 'loadDocument' | 'saveDocument'> = persistenceManager,
+  store: Pick<PersistenceManager, 'loadDocument' | 'saveDocument'> & Partial<Pick<PersistenceManager, 'bindDocument'>> = persistenceManager,
 ) {
   let shareValidationTimer: ReturnType<typeof setInterval> | undefined;
   let checkingShares = false;
-  return Server.configure({
+  let control: CollaborationControl | undefined;
+  let controlRedis: Redis | undefined;
+  let subscriber: Redis | undefined;
+  const savedVectors = new Map<string, number[]>();
+  const instance = Server.configure({
     port: customPort ?? port,
     timeout: 30000,
     debounce: 2000,
     async onListen(data) {
+      if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+        controlRedis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+        subscriber = controlRedis.duplicate();
+        controlRedis.on('error', (err) => console.error('Collaboration control unavailable:', err.message));
+        subscriber.on('error', (err) => console.error('Collaboration subscriber unavailable:', err.message));
+        control = new CollaborationControl(controlRedis, prisma);
+        await subscriber.subscribe('channel:doc:lock', 'channel:doc:unlock', 'channel:doc:reset');
+        subscriber.on('message', (channel, payload) => {
+          void control!.handleEvent(data.instance, channel, payload).catch(console.error);
+        });
+      }
       shareValidationTimer = setInterval(() => {
         if (checkingShares) return;
         checkingShares = true;
-        void validateActiveShareConnections(data.instance)
+        void (control ? control.reconcile(data.instance) : validateActiveShareConnections(data.instance))
           .catch((error) => console.error('Failed to check active share connections:', error))
           .finally(() => { checkingShares = false; });
-      }, 5000);
+      }, 1000);
       shareValidationTimer.unref();
       const wsServer = (data.instance as any).server?.webSocketServer;
       if (wsServer) {
@@ -113,6 +131,8 @@ export function createCollabServer(
     },
     async onDestroy() {
       if (shareValidationTimer) clearInterval(shareValidationTimer);
+      subscriber?.disconnect();
+      controlRedis?.disconnect();
     },
     async onConnect(data) {
       const token = data.requestParameters.get('token');
@@ -139,7 +159,13 @@ export function createCollabServer(
       }
     },
     async onAuthenticate(data) {
-      const token = data.token || data.requestParameters.get('token');
+      let token = data.token || data.requestParameters.get('token');
+      let requestedRevision: string | undefined;
+      if (token?.startsWith('{')) {
+        const credential = JSON.parse(token);
+        token = credential.accessToken;
+        requestedRevision = credential.revision;
+      }
       const docId = data.documentName || data.requestParameters.get('docId');
 
       if (!token) {
@@ -153,6 +179,12 @@ export function createCollabServer(
 
       const { sharePayload, userId, user } = extractAuthContext(payload);
       if (!docId) throw { code: 4403, reason: 'Forbidden: Missing document' };
+      if (requestedRevision !== undefined || control) {
+        const current = await prisma.document.findUnique({ where: { id: docId }, select: { contentAst: true } });
+        if (((current?.contentAst as any)?._syncnoteResetId || 'initial') !== (requestedRevision || 'initial')) {
+          throw { code: 4409, reason: 'DOCUMENT_RESTORED' };
+        }
+      }
       const permission = await checkDocAccess(docId, userId, sharePayload);
 
       if (permission === DocPermission.NONE) {
@@ -163,6 +195,7 @@ export function createCollabServer(
       data.context.permission = permission || DocPermission.READ;
       data.context.sharePayload = sharePayload;
       data.context.sessionPayload = sharePayload ? undefined : payload;
+      if (control) data.connection.readOnly = await control.isReadOnly(docId, userId, permission);
 
       if (data.context.permission === DocPermission.READ) {
         data.connection.readOnly = true;
@@ -174,6 +207,9 @@ export function createCollabServer(
       };
     },
     async beforeHandleMessage(data) {
+      if (control && !await control.refreshConnection(data.documentName, data.connection)) {
+        throw { code: 4403, reason: 'Document access revoked' };
+      }
       const sharePayload = data.context.sharePayload;
       const sessionPayload = data.context.sessionPayload;
       if (sessionPayload && !await isSessionActive(sessionPayload)) {
@@ -184,18 +220,37 @@ export function createCollabServer(
       }
     },
     async onLoadDocument(data) {
-      return store.loadDocument(data.documentName);
+      const loaded = await store.loadDocument(data.documentName);
+      store.bindDocument?.(data.document, loaded);
+      savedVectors.set(data.documentName, Array.from(Y.encodeStateVector(loaded)));
+      return loaded;
     },
+    async connected(data) {
+      const stateVector = savedVectors.get(data.documentName);
+      if (stateVector) data.connectionInstance.sendStateless(JSON.stringify({ type: 'DOCUMENT_SAVED', stateVector }));
+    },
+    async beforeUnloadDocument(data) { savedVectors.delete(data.documentName); },
     async onStoreDocument(data) {
+      if (data.instance && data.instance.documents.get(data.documentName) !== data.document) return;
+      const stateVector = Array.from(Y.encodeStateVector(data.document));
       try {
         await store.saveDocument(data.documentName, data.document);
       } catch (error) {
         data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_FAILED' }));
         throw error;
       }
+      if (data.instance && data.instance.documents.get(data.documentName) !== data.document) return;
+      savedVectors.set(data.documentName, stateVector);
       data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_RECOVERED' }));
+      data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVED', stateVector }));
     },
   });
+  const unload = instance.unloadDocument.bind(instance);
+  instance.unloadDocument = async (document) => {
+    if (instance.documents.get(document.name) !== document) { document.destroy(); return; }
+    await unload(document);
+  };
+  return instance;
 }
 
 export const server = createCollabServer();

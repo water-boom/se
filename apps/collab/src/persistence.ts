@@ -10,6 +10,11 @@ export class PersistenceManager {
   private redisClient: Redis | null = null;
   private debounceMs: number;
   private saves = new Map<string, Promise<void>>();
+  private revisions = new WeakMap<Y.Doc, string | null>();
+
+  public bindDocument(target: Y.Doc, loaded: Y.Doc): void {
+    this.revisions.set(target, this.revisions.get(loaded) ?? null);
+  }
 
   constructor(options?: { debounceMs?: number; redisUrl?: string }) {
     this.debounceMs = options?.debounceMs ?? 2000;
@@ -69,12 +74,15 @@ export class PersistenceManager {
       }
       const ydoc = new Y.Doc();
       Y.applyUpdate(ydoc, Buffer.from(state, 'base64'));
+      this.revisions.set(ydoc, ast?._syncnoteResetId ?? null);
       return ydoc;
     }
     if ((!ast?.content || ast.content.length === 0) && record.contentMd) {
       throw new Error('Document has Markdown content but no recoverable AST');
     }
-    return proseMirrorAstToYDoc(ast);
+    const ydoc = proseMirrorAstToYDoc(ast);
+    this.revisions.set(ydoc, ast?._syncnoteResetId ?? null);
+    return ydoc;
   }
 
   public async saveDocument(docId: string, ydoc: Y.Doc): Promise<void> {
@@ -84,6 +92,14 @@ export class PersistenceManager {
     const previous = this.saves.get(docId) || Promise.resolve();
     const save = previous.catch(() => {}).then(async () => {
       await (prisma as any).$transaction(async (tx: any) => {
+        // Serialize saves with REST restores on the same row. A queued save from
+        // the previous room must never overwrite a newly restored revision.
+        const rows = await tx.$queryRaw`SELECT content_ast, is_deleted FROM document WHERE id = ${docId} FOR UPDATE`;
+        const current = rows[0];
+        if (!current || current.is_deleted) throw new Error('Document not found or deleted');
+        const revision = current.content_ast?._syncnoteResetId ?? null;
+        if (revision !== (this.revisions.get(ydoc) ?? null)) return;
+        if (revision) (contentAst as any)._syncnoteResetId = revision;
         await tx.document.update({
           where: { id: docId },
           data: {

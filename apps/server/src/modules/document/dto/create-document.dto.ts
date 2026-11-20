@@ -1,7 +1,11 @@
-import { IsNotEmpty, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CreateDocumentDto } from '@syncnote/shared';
 
 export class CreateDocumentRequestDto implements CreateDocumentDto {
+  @IsOptional()
+  @IsBoolean()
+  isRestricted?: boolean;
+
   @IsNotEmpty({ message: '工作空间 ID 不能为空' })
   @IsString({ message: '工作空间 ID 必须为字符串' })
   workspaceId: string;

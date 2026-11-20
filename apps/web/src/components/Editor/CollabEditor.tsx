@@ -2,7 +2,9 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
-import TiptapImage from '@tiptap/extension-image';
+import CollaborationCaret from '@tiptap/extension-collaboration-caret';
+import { IndexeddbPersistence } from 'y-indexeddb';
+import { AttachmentImage } from './AttachmentImage';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import {
@@ -35,7 +37,7 @@ import {
 } from 'lucide-react';
 import { CommentDto } from '@syncnote/shared';
 import { kbStore, LockState, BreadcrumbItem } from '../../services/knowledgeBaseStore';
-import { apiClient } from '../../services/apiClient';
+import { apiClient, ApiRequestError } from '../../services/apiClient';
 import { SubpageGallery } from './SubpageGallery';
 import { FormulaExtension } from './FormulaExtension';
 import { CalloutExtension, CalloutType } from './CalloutExtension';
@@ -221,11 +223,24 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onSelectDoc,
   onNavigateHome,
 }) => {
-  const [internalYdoc] = useState(() => externalDoc || new Y.Doc());
+  const [internalYdoc, setInternalYdoc] = useState(() => externalDoc || new Y.Doc());
+  const [serverReadOnly, setServerReadOnly] = useState(false);
+  const localDraft = useRef<IndexeddbPersistence | null>(null);
   const [activeUsers, setActiveUsers] = useState<CollabUser[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [isSynced, setIsSynced] = useState<boolean>(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const savedVector = useRef<number[] | null>(null);
+  useEffect(() => {
+    savedVector.current = null;
+    const changed = () => {
+      const local = Y.encodeStateVector(internalYdoc), ack = savedVector.current;
+      setIsSaving(!ack || local.length !== ack.length || local.some((byte, index) => byte !== ack[index]));
+    };
+    internalYdoc.on('update', changed);
+    return () => internalYdoc.off('update', changed);
+  }, [internalYdoc]);
   const [localTitle, setLocalTitle] = useState(title);
   const titleFocused = useRef(false);
   const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -479,18 +494,51 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       return;
     }
 
-    const p = new HocuspocusProvider({
+    let stopped = false;
+    let p: HocuspocusProvider | undefined;
+    let cache: IndexeddbPersistence | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const boot = () => { void apiClient.getDocument(docId).then(async (record) => {
+      if (stopped) return;
+      const revision = record.collabRevision || 'initial';
+      if (typeof indexedDB !== 'undefined') {
+        cache = new IndexeddbPersistence(`syncnote-draft:${currentUser.id || 'user'}:${docId}:${revision}`, internalYdoc);
+        localDraft.current = cache;
+        await cache.whenSynced;
+        if (stopped) return;
+      }
+      p = new HocuspocusProvider({
       url: serverUrl,
       name: docId,
-      token,
+      token: JSON.stringify({ accessToken: token, revision }),
       document: internalYdoc,
+      onAuthenticated: ({ scope }) => setServerReadOnly(scope === 'readonly'),
+      onAuthenticationFailed: ({ reason }) => {
+        setIsSynced(false);
+        if (reason === 'DOCUMENT_RESTORED') {
+          p?.destroy();
+          if (cache) void cache.clearData().then(() => { if (!stopped) setInternalYdoc(new Y.Doc()); });
+          else if (!stopped) setInternalYdoc(new Y.Doc());
+        }
+      },
       onConnect: () => setIsConnected(true),
       onDisconnect: () => { setIsConnected(false); setIsSynced(false); },
       onClose: () => { setIsConnected(false); setIsSynced(false); },
-    });
-    setProvider(p);
+      });
+      if (!stopped) { setProvider(p); setSaveFailed(false); }
+    }).catch((error) => {
+      if (stopped) return;
+      setIsSynced(false); setSaveFailed(true);
+      if (error instanceof ApiRequestError && error.status < 500) return;
+      void cache?.destroy(); cache = undefined;
+      retryTimer = setTimeout(boot, 2000);
+    }); };
+    boot();
     return () => {
-      p.destroy();
+      stopped = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      p?.destroy();
+      void cache?.destroy();
     };
   }, [docId, token, serverUrl, internalYdoc, externalProvider]);
 
@@ -503,6 +551,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         const message = JSON.parse(payload);
         if (message.type === 'DOCUMENT_SAVE_FAILED') setSaveFailed(true);
         if (message.type === 'DOCUMENT_SAVE_RECOVERED') setSaveFailed(false);
+        if (message.type === 'DOCUMENT_SAVED' && Array.isArray(message.stateVector)) {
+          savedVector.current = message.stateVector;
+          const local = Y.encodeStateVector(internalYdoc);
+          setIsSaving(local.length !== message.stateVector.length || local.some((byte, index) => byte !== message.stateVector[index]));
+        }
+        if (message.type === 'DOC_LOCKED' || message.type === 'DOC_UNLOCKED') kbStore.applyLockEvent(docId, message);
+        if (message.type === 'DOCUMENT_ACCESS') setServerReadOnly(message.readOnly);
+        if (message.type === 'VERSION_RESTORED_RESET') {
+          setIsSynced(false);
+          provider.destroy();
+          if (localDraft.current) void localDraft.current.clearData().then(() => setInternalYdoc(new Y.Doc()));
+          else setInternalYdoc(new Y.Doc());
+        }
       } catch { /* Ignore unrelated stateless messages. */ }
     };
     setIsSynced(provider.isSynced);
@@ -548,7 +609,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       lockState.lockedBy === 'user-current' ||
       (apiClient.getCurrentUser()?.id && lockState.lockedBy === apiClient.getCurrentUser()?.id));
   const isLockedByOther = lockState.isLocked && !isLockedByMe;
-  const isEditorReadOnly = forceReadOnly || isLockedByOther || (provider ? !isSynced : false);
+  const isEditorReadOnly = forceReadOnly || serverReadOnly || isLockedByOther || (token ? !isSynced : false);
 
   // Floating Bubble selection toolbar coordinates
   const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null);
@@ -586,8 +647,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       Collaboration.configure({
         document: internalYdoc,
       }),
+      ...(provider ? [CollaborationCaret.configure({ provider, user: currentUser })] : []),
       FormulaExtension,
-      TiptapImage.configure({
+      AttachmentImage.configure({
         inline: false,
         allowBase64: true,
       }),
@@ -646,9 +708,33 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       }
       setShowSlashMenu(false);
     },
-  });
+  }, [internalYdoc, provider]);
 
   // Keep editor editable state in sync
+  useEffect(() => {
+    if (!editor || !isSynced) return;
+    let stopped = false;
+    const refresh = async () => {
+      const images: Array<{ pos: number; id: string }> = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'image' && node.attrs.attachmentId) images.push({ pos, id: node.attrs.attachmentId });
+      });
+      for (const image of images) {
+        try {
+          const result = await apiClient.getAttachmentDownloadUrl(image.id);
+          if (stopped || editor.isDestroyed) return;
+          const node = editor.state.doc.nodeAt(image.pos);
+          if (node?.attrs.attachmentId === image.id && node.attrs.src !== result.downloadUrl) {
+            editor.view.dispatch(editor.state.tr.setNodeMarkup(image.pos, undefined, { ...node.attrs, src: result.downloadUrl }));
+          }
+        } catch { /* Preserve the existing preview when storage is temporarily unavailable. */ }
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), 8 * 60 * 1000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [editor, docId, isSynced]);
+
   useEffect(() => {
     if (editor) {
       editor.setEditable(!isEditorReadOnly);
@@ -743,7 +829,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     setUploadError(null);
     try {
       const res = await apiClient.uploadImagePipeline(file, wsId, docId, customName);
-      editor.chain().focus().setImage({ src: res.fileUrl, alt: res.filename }).run();
+      editor.chain().focus().insertContent({ type: 'image', attrs: {
+        src: res.fileUrl, alt: res.filename, attachmentId: res.attachmentId,
+      } }).run();
     } catch (err: any) {
       console.error('图片上传失败:', err);
       setUploadError(err?.message || '图片上传失败，请重试');
@@ -972,18 +1060,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             </ol>
           </nav>
 
-          <div className="hidden sm:flex items-center gap-1.5 ml-2 text-[11px] flex-shrink-0 whitespace-nowrap">
+          <div className="hidden xl:flex items-center gap-1.5 ml-2 text-[11px] flex-shrink-0 whitespace-nowrap">
             <span
               className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                 isConnected ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-[#9b9a97]'
               }`}
             />
             <span className="text-[#9b9a97] whitespace-nowrap">
-              {isSynced && isConnected
-                ? '已自动保存到云端 ✓'
+              {saveFailed ? '保存失败，请保留页面'
+                : isSynced && isConnected
+                ? isSaving ? '正在保存到服务器…' : '已保存到服务器 ✓'
                 : isConnected
                 ? '正在云端同步...'
-                : !provider
+                : !provider && !token
                 ? '本地编辑中 (离线保存)'
                 : '未连接云端 (只读)'}
             </span>

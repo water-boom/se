@@ -15,6 +15,7 @@ import {
 } from '@syncnote/shared';
 import { myersDiff } from './myers-diff';
 import { publicDocumentAst } from '../../common/public-document-ast';
+import { randomUUID } from 'crypto';
 
 @Injectable()
 export class VersionService {
@@ -53,32 +54,20 @@ export class VersionService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    const nextVersionNum = doc.currentVersion + 1;
-
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { username: true },
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { username: true } });
+    const snapshot = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM document WHERE id = ${docId} FOR UPDATE`;
+      const current = await tx.document.findUnique({ where: { id: docId } });
+      if (!current || current.isDeleted) throw new NotFoundException('文档不存在');
+      const nextVersionNum = current.currentVersion + 1;
+      const created = await tx.documentVersion.create({ data: {
+        docId, versionNum: nextVersionNum, title: current.title,
+        contentAst: (current.contentAst as any) || { type: 'doc', content: [] },
+        contentMd: current.contentMd || '', changeNote: dto.changeNote || null, authorId: userId,
+      } });
+      await tx.document.update({ where: { id: docId }, data: { currentVersion: nextVersionNum } });
+      return created;
     });
-
-    const [snapshot] = await this.prisma.$transaction([
-      this.prisma.documentVersion.create({
-        data: {
-          docId,
-          versionNum: nextVersionNum,
-          title: doc.title,
-          contentAst: (doc.contentAst as any) || { type: 'doc', content: [] },
-          contentMd: doc.contentMd || '',
-          changeNote: dto.changeNote || null,
-          authorId: userId,
-        },
-      }),
-      this.prisma.document.update({
-        where: { id: docId },
-        data: {
-          currentVersion: nextVersionNum,
-        },
-      }),
-    ]);
 
     return {
       id: snapshot.id,
@@ -240,31 +229,22 @@ export class VersionService {
       throw new NotFoundException('历史版本不存在');
     }
 
-    // 1. 前向单调递增生成新版本号 V_{n+1}
-    const nextVersionNum = doc.currentVersion + 1;
-
-    // 2. 事务：覆写主表最新正文 + 插入全新快照 (保持历史完整单调)
-    await this.prisma.$transaction([
-      this.prisma.document.update({
-        where: { id: docId },
-        data: {
-          contentAst: snapshot.contentAst as any,
-          contentMd: snapshot.contentMd,
-          currentVersion: nextVersionNum,
-        },
-      }),
-      this.prisma.documentVersion.create({
-        data: {
-          docId,
-          versionNum: nextVersionNum,
-          title: doc.title,
-          contentAst: snapshot.contentAst as any,
-          contentMd: snapshot.contentMd,
-          changeNote: `回滚自历史版本 V${snapshot.versionNum}`,
-          authorId: userId,
-        },
-      }),
-    ]);
+    const nextVersionNum = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM document WHERE id = ${docId} FOR UPDATE`;
+      const current = await tx.document.findUnique({ where: { id: docId } });
+      if (!current || current.isDeleted) throw new NotFoundException('文档不存在');
+      if (current.isLocked && current.lockedBy !== userId) throw new ForbiddenException('文档处于锁定状态，禁止回滚');
+      const versionNum = current.currentVersion + 1;
+      const restoredAst = { ...(snapshot.contentAst as Record<string, any>), _syncnoteResetId: randomUUID() };
+      await tx.document.update({ where: { id: docId }, data: {
+        contentAst: restoredAst, contentMd: snapshot.contentMd, currentVersion: versionNum,
+      } });
+      await tx.documentVersion.create({ data: {
+        docId, versionNum, title: current.title, contentAst: snapshot.contentAst as any,
+        contentMd: snapshot.contentMd, changeNote: `回滚自历史版本 V${snapshot.versionNum}`, authorId: userId,
+      } });
+      return versionNum;
+    });
 
     // 3. 广播 VERSION_RESTORED_RESET 信令通知网关与客户端重建 Y.Doc
     await this.redis.publish(

@@ -24,6 +24,9 @@ import {
   PresignUploadDto,
   PresignUploadResponse,
   ConfirmUploadDto,
+  SetAclDto,
+  AclItemDto,
+  CreateDocumentDto,
 } from '@syncnote/shared';
 
 export const API_BASE_URL =
@@ -233,13 +236,7 @@ export class ApiClient {
     return this.request<DocumentDetailResponse>(`/documents/${docId}`);
   }
 
-  async createDocument(data: {
-    workspaceId: string;
-    parentId?: string | null;
-    title?: string;
-    icon?: string | null;
-    cover?: string | null;
-  }): Promise<DocumentDetailResponse> {
+  async createDocument(data: CreateDocumentDto): Promise<DocumentDetailResponse> {
     return this.request<DocumentDetailResponse>('/documents', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -267,8 +264,8 @@ export class ApiClient {
     docId: string,
     data: {
       targetParentId: string | null;
-      prevDocId?: string | null;
-      nextDocId?: string | null;
+      prevRank?: string;
+      nextRank?: string;
     },
   ): Promise<DocumentDetailResponse> {
     return this.request<DocumentDetailResponse>(`/documents/${docId}/move`, {
@@ -278,6 +275,10 @@ export class ApiClient {
   }
 
   // --- Trash ---
+  async setDocumentAcls(docId: string, data: SetAclDto): Promise<{ isRestricted: boolean; whitelist: AclItemDto[] }> {
+    return this.request(`/documents/${docId}/acls`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
   async softDeleteDocument(docId: string): Promise<{ success: boolean; docId: string }> {
     return this.request<{ success: boolean; docId: string }>(`/documents/${docId}`, {
       method: 'DELETE',

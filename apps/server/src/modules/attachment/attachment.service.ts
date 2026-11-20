@@ -36,6 +36,10 @@ export class AttachmentService {
     private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
+  private async canReadAttachment(att: { docId?: string | null }, userId: string): Promise<boolean> {
+    return !att.docId || await this.permissionGuard.resolveEffectivePermission(att.docId, { userId }) !== DocPermission.NONE;
+  }
+
   /**
    * 1. 申请预签名直传接口 (API-56)
    * 支持 SHA-256 秒传检测 (Deduplication) 与 100MB 尺寸硬限
@@ -140,6 +144,7 @@ export class AttachmentService {
 
     let confirmedAttachment: any = null;
     for (const existing of existingList) {
+      if (!await this.canReadAttachment(existing, userId)) continue;
       const isConfirmed = await this.isAttachmentConfirmed(
         existing.id,
         existing.fileKey,
@@ -250,6 +255,11 @@ export class AttachmentService {
 
     const currentStatus = await this.redis.get(`attachment:status:${att.id}`);
     if (currentStatus !== 'CONFIRMED') {
+      const stat = await this.minioService.statObject(att.fileKey);
+      if (!stat) throw new BadRequestException('附件尚未上传完成，请先完成直传');
+      if (stat.size !== Number(att.fileSize) || stat.size > MAX_FILE_SIZE) {
+        throw new BadRequestException('实际文件大小与申报大小不一致或超过 100MB');
+      }
       await this.redis.set(`attachment:status:${att.id}`, 'CONFIRMED');
 
       await this.recordAuditLog(
@@ -350,6 +360,7 @@ export class AttachmentService {
 
     const confirmed: any[] = [];
     for (const att of attachments) {
+      if (!await this.canReadAttachment(att, userId)) continue;
       const isConfirmed = await this.isAttachmentConfirmed(
         att.id,
         att.fileKey,
@@ -359,10 +370,8 @@ export class AttachmentService {
       }
     }
 
-    const totalBytes = confirmed.reduce(
-      (acc, att) => acc + Number(att.fileSize),
-      0,
-    );
+    const objects = new Map(confirmed.map((att) => [att.fileKey, Number(att.fileSize)]));
+    const totalBytes = [...objects.values()].reduce((acc, size) => acc + size, 0);
     const totalFiles = confirmed.length;
     // 默认配额 1GB (1073741824 bytes)
     const quotaBytes = 1024 * 1024 * 1024;
@@ -428,6 +437,7 @@ export class AttachmentService {
 
     const confirmedList: AttachmentDto[] = [];
     for (const att of attachments) {
+      if (!await this.canReadAttachment(att, userId)) continue;
       const isConfirmed = await this.isAttachmentConfirmed(
         att.id,
         att.fileKey,

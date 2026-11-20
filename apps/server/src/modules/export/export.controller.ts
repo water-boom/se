@@ -33,7 +33,7 @@ export class ExportController {
     res.setHeader('Content-Type', result.contentType);
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="${result.filename}"; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
+      `attachment; filename="${result.filename.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(result.filename).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16))}`,
     );
 
     res.send(result.buffer);

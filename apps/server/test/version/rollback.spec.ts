@@ -54,7 +54,9 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
     };
 
     mockPrisma = {
+      $queryRaw: jest.fn(async () => []),
       $transaction: jest.fn(async (promises: any[]) => {
+        if (typeof promises === 'function') return (promises as any)(mockPrisma);
         return Promise.all(promises);
       }),
       document: {

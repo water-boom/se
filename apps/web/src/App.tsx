@@ -70,7 +70,7 @@ function AuthenticatedApp() {
           id: 'user-demo',
           username: '体验用户',
           email: 'demo@syncnote.app',
-          avatarUrl: 'https://api.dicebear.com/7.x/avataaars/svg?seed=demo',
+          avatarUrl: '/avatars/blue.svg',
           createdAt: new Date().toISOString(),
         })}
       >
@@ -97,7 +97,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       id: user?.id || 'user-current',
       name: user?.username || 'Alex (我)',
       color: '#2563eb',
-      avatar: user?.avatarUrl || 'https://api.dicebear.com/7.x/avataaars/svg?seed=alex',
+      avatar: user?.avatarUrl || '/avatars/blue.svg',
     };
   });
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -207,7 +207,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           id: user.id,
           name: user.username,
           color: '#2563eb',
-          avatar: user.avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.username}`,
+          avatar: user.avatarUrl || '/avatars/blue.svg',
         });
       }
     });
@@ -290,9 +290,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     }
   };
 
-  const handleToggleRestricted = (docId: string) => {
-    kbStore.toggleRestricted(docId);
-    refreshTree();
+  const handleToggleRestricted = async (docId: string) => {
+    try { await kbStore.toggleRestricted(docId); refreshTree(); }
+    catch (error) { alert(`权限设置失败：${error instanceof Error ? error.message : '请稍后重试'}`); }
   };
 
   const handleRenameDoc = async (docId: string, newTitle: string): Promise<boolean> => {
@@ -727,7 +727,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             id: user.id,
             name: user.username,
             color: '#2563eb',
-            avatar: user.avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.username}`,
+            avatar: user.avatarUrl || '/avatars/blue.svg',
           });
         }}
         onWorkspaceUpdated={(ws) => {

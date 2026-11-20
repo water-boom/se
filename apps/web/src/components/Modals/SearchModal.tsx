@@ -3,6 +3,11 @@ import { Search, FileText, ArrowRight, X } from 'lucide-react';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 
+export function HighlightedSnippet({ text }: { text: string }) {
+  return <>{text.split(/(<em>.*?<\/em>)/gi).map((part, index) =>
+    /^<em>/i.test(part) ? <mark key={index} className="bg-yellow-100 text-inherit">{part.slice(4, -5)}</mark> : part)}</>;
+}
+
 export interface SearchModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -35,13 +40,13 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     }
 
     const localResults = kbStore.search(trimmed);
-    setResults(localResults);
+    setResults(apiClient.getToken() ? [] : localResults);
 
     const activeWs = kbStore.getActiveWorkspace();
     if (activeWs?.id) {
       apiClient.search(activeWs.id, trimmed).then((backendItems) => {
         if (isCancelled) return;
-        if (backendItems && backendItems.length > 0) {
+        if (backendItems) {
           const remoteResults: { doc: ExtendedDocNode; matchedSnippet: string }[] = backendItems.map((item: any) => {
             const foundLocal = kbStore.findDoc(item.docId);
             return {
@@ -58,18 +63,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 createdAt: '',
                 updatedAt: '',
               } as ExtendedDocNode),
-              matchedSnippet: item.matchedSnippet || item.title,
+              matchedSnippet: item.highlightedContent || item.highlightedTitle || item.title,
             };
           });
 
-          // Merge unique by doc.id
-          const seen = new Set(remoteResults.map((r) => r.doc.id));
-          for (const lr of localResults) {
-            if (!seen.has(lr.doc.id)) {
-              remoteResults.push(lr);
-              seen.add(lr.doc.id);
-            }
-          }
           setResults(remoteResults);
         }
       }).catch(() => {
@@ -157,7 +154,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                         {doc.title}
                       </div>
                       <div className="text-[11px] text-[#787774] mt-0.5 line-clamp-1">
-                        {matchedSnippet}
+                        <HighlightedSnippet text={matchedSnippet} />
                       </div>
                     </div>
                   </div>

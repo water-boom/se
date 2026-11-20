@@ -46,7 +46,7 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
                 id: 'user-demo',
                 username: '体验用户',
                 email: 'demo@syncnote.app',
-                avatarUrl: 'https://api.dicebear.com/7.x/avataaars/svg?seed=demo',
+                avatarUrl: '/avatars/blue.svg',
                 createdAt: new Date().toISOString(),
               };
               onAuthenticated(demoUser);

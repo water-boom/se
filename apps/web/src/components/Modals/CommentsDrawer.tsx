@@ -151,7 +151,7 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <img
-                      src={cmt.authorAvatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=user'}
+                      src={cmt.authorAvatar || '/avatars/blue.svg'}
                       alt={cmt.authorName}
                       className="w-5 h-5 rounded-full object-cover"
                     />
@@ -195,7 +195,7 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
                       <div key={reply.id} className="text-[11px] space-y-1">
                         <div className="flex items-center gap-1.5 text-[#37352f]/70 font-medium">
                           <img
-                            src={reply.authorAvatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=user'}
+                            src={reply.authorAvatar || '/avatars/blue.svg'}
                             alt={reply.authorName}
                             className="w-4 h-4 rounded-full"
                           />

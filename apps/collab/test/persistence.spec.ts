@@ -114,6 +114,7 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
       const mockPrisma = {
         $transaction: async (cb: any) => {
           return cb({
+            $queryRaw: async () => [{ content_ast: {}, is_deleted: false }],
             document: {
               update: async (args: any) => {
                 updatedDocs.push(args);
@@ -193,11 +194,24 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
   });
 
   describe('Persisted document restoration', () => {
+    it('does not let a queued pre-restore save overwrite the restored revision', async () => {
+      const update = vi.fn();
+      setPrismaClient({ $transaction: async (cb: any) => cb({
+        $queryRaw: async () => [{ content_ast: { _syncnoteResetId: 'new-revision' }, is_deleted: false }],
+        document: { update },
+      }) });
+      const manager = new PersistenceManager();
+      manager.setRedisClient(null);
+      await manager.saveDocument('doc-1', new Y.Doc());
+      expect(update).not.toHaveBeenCalled();
+      manager.cleanup();
+    });
     it('restores the Yjs identity and merges an offline update without duplicating text', async () => {
       let stored: any;
       setPrismaClient({
         document: { findUnique: async () => ({ ...stored, isDeleted: false }) },
         $transaction: async (cb: any) => cb({
+          $queryRaw: async () => [{ content_ast: stored?.contentAst || {}, is_deleted: false }],
           document: { update: async ({ data }: any) => { stored = data; } },
         }),
       });
@@ -256,7 +270,7 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
       const written: string[] = [];
       let finishFirst!: () => void;
       const firstWrite = new Promise<void>((resolve) => { finishFirst = resolve; });
-      setPrismaClient({ $transaction: async (cb: any) => cb({ document: {
+      setPrismaClient({ $transaction: async (cb: any) => cb({ $queryRaw: async () => [{ content_ast: {}, is_deleted: false }], document: {
         update: async ({ data }: any) => {
           if (data.contentMd === 'first') await firstWrite;
           written.push(data.contentMd);

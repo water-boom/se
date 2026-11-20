@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { DocumentDetailResponse, PublicShareMetadata } from '@syncnote/shared';
-import { getShareMetadata, openShare } from '../services/publicShare';
+import { CommentDto, DocumentDetailResponse, PublicShareMetadata } from '@syncnote/shared';
+import { addShareComment, getShareComments, getShareMetadata, openShare, refreshShareImages, shareHeaders } from '../services/publicShare';
+import { API_BASE_URL } from '../services/apiClient';
+import { ReadOnlyDocument } from './Editor/ReadOnlyDocument';
 import { FormulaText } from './Editor/FormulaText';
 
 export function PublicSharePage({ token }: { token: string }) {
@@ -9,6 +11,40 @@ export function PublicSharePage({ token }: { token: string }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
+  const [comments, setComments] = useState<CommentDto[]>([]);
+  const [comment, setComment] = useState('');
+
+  useEffect(() => {
+    if (!doc) return;
+    let active = true;
+    void getShareComments(token, doc.id).then(list => { if (active) setComments(list); }).catch(() => {});
+    if (doc.contentAst?.content?.some((node: any) => node.type === 'image')) {
+      void refreshShareImages(token, doc.contentAst).then(ast => {
+        if (active) setDoc(current => current ? { ...current, contentAst: ast } : current);
+      }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [doc?.id, token]);
+
+  const submitComment = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!doc || !comment.trim() || busy) return;
+    setBusy(true);
+    try { await addShareComment(token, doc.id, comment.trim()); setComment(''); setComments(await getShareComments(token, doc.id)); }
+    catch (err) { setError(err instanceof Error ? err.message : '评论失败'); }
+    finally { setBusy(false); }
+  };
+
+  const exportFile = async (format: string) => {
+    if (!doc) return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/documents/${encodeURIComponent(doc.id)}/export?format=${format}`, { headers: shareHeaders(token) });
+      if (!response.ok) throw new Error('导出失败或分享权限已失效');
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a'); link.href = url; link.download = `${doc.title}.${format === 'markdown' ? 'md' : format}`;
+      link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { setError(err instanceof Error ? err.message : '导出失败'); }
+  };
 
   useEffect(() => {
     let active = true;
@@ -44,7 +80,19 @@ export function PublicSharePage({ token }: { token: string }) {
         <input aria-label="分享密码" id="public-share-password" name="public-share-password" autoComplete="current-password" spellCheck={false} className="rounded border border-gray-300 px-3 py-2" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         <button disabled={busy} className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">验证并查看</button>
       </form>}
-      {doc && <article className="whitespace-pre-wrap break-words text-sm leading-7 text-gray-800" onContextMenu={metadata?.allowExport ? undefined : (event) => event.preventDefault()}><FormulaText text={doc.contentMd || '此文档暂无正文。'} /></article>}
+      {doc && <>
+        {metadata?.allowExport && <div className="mb-5 flex gap-3">{['markdown', 'html', 'pdf', 'docx'].map(format =>
+          <button key={format} className="rounded border px-3 py-1 text-xs" onClick={() => void exportFile(format)}>导出 {format === 'docx' ? 'Word' : format.toUpperCase()}</button>)}</div>}
+        <article className="break-words text-sm leading-7 text-gray-800" onCopy={metadata?.allowExport ? undefined : event => event.preventDefault()} onContextMenu={metadata?.allowExport ? undefined : (event) => event.preventDefault()}>
+          {doc.contentAst?.content?.length ? <ReadOnlyDocument ast={doc.contentAst} /> : <FormulaText text={doc.contentMd || '此文档暂无正文。'} />}
+        </article>
+        {metadata?.permission === 'COMMENT' && <section className="mt-8 border-t pt-5" aria-label="分享讨论">
+          <h2 className="mb-3 font-semibold">讨论</h2>
+          {comments.map(item => <p key={item.id} className="mb-3"><strong>{item.authorName}：</strong>{item.content}</p>)}
+          <form onSubmit={submitComment}><textarea aria-label="评论内容" value={comment} onChange={event => setComment(event.target.value)} required maxLength={10000} className="w-full rounded border p-2" />
+            <button disabled={busy || !comment.trim()} className="mt-2 rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">发表评论</button></form>
+        </section>}
+      </>}
     </div>
   </main>;
 }

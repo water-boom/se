@@ -516,14 +516,14 @@ describe('Task-22: Meilisearch Chinese Full-Text Search & ACL Security Filtering
       expect(docIds).not.toContain('doc-trash-1');
     });
 
-    it('Space ADMIN should also search and retrieve restricted documents', async () => {
+    it('Space ADMIN cannot bypass an independent document whitelist', async () => {
       const results = await searchController.search('ws-1', 'user-admin', {
         q: '分布式',
       });
 
       const docIds = results.map((r) => r.docId);
-      expect(docIds).toContain('doc-restricted-1');
-      expect(docIds).toContain('doc-child-restricted');
+      expect(docIds).not.toContain('doc-restricted-1');
+      expect(docIds).not.toContain('doc-child-restricted');
       expect(docIds).not.toContain('doc-trash-1');
     });
 

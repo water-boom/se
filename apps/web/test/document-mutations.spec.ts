@@ -17,6 +17,20 @@ function setup() {
 }
 
 describe('Document mutation acknowledgements', () => {
+  it('translates sibling IDs into the rank parameters accepted by the server', async () => {
+    const store = setup();
+    const move = vi.spyOn(apiClient, 'moveDocument').mockResolvedValue({ id: 'root', workspaceId: 'ws-1', parentId: null,
+      treePath: '/root/', rank: 'c', updatedAt: 'now' } as any);
+    await store.moveDoc('root', null, 'other');
+    expect(move).toHaveBeenCalledWith('root', { targetParentId: null, prevRank: 'b', nextRank: undefined });
+  });
+
+  it('keeps a page public if the server rejects its privacy change', async () => {
+    const store = setup();
+    vi.spyOn(apiClient, 'setDocumentAcls').mockRejectedValue(new Error('没有管理权限'));
+    await expect(store.toggleRestricted('root')).rejects.toThrow('没有管理权限');
+    expect(store.findDoc('root')?.isRestricted).toBe(false);
+  });
   it('does not remove a document if deletion fails', async () => {
     const store = setup();
     vi.spyOn(apiClient, 'softDeleteDocument').mockRejectedValue(new Error('拒绝删除'));
