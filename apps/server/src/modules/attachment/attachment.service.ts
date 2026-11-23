@@ -23,7 +23,9 @@ import { RedisService } from '../../redis/redis.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { MinioService } from './minio.service';
 
-const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100MB limit
+const MAX_ATTACHMENT_SIZE_BYTES = 100 * 1024 * 1024;
+const PRESIGNED_URL_EXPIRES_S = 600;
+const DEFAULT_WORKSPACE_QUOTA_BYTES = 1024 * 1024 * 1024;
 
 @Injectable()
 export class AttachmentService {
@@ -40,10 +42,7 @@ export class AttachmentService {
     return !att.docId || await this.permissionGuard.resolveEffectivePermission(att.docId, { userId }) !== DocPermission.NONE;
   }
 
-  /**
-   * 1. 申请预签名直传接口 (API-56)
-   * 支持 SHA-256 秒传检测 (Deduplication) 与 100MB 尺寸硬限
-   */
+  /** 申请附件直传预签名 URL。已存在相同哈希文件时秒传复用。 */
   async presignUpload(
     userId: string,
     dto: PresignUploadDto,
@@ -63,7 +62,7 @@ export class AttachmentService {
       throw new BadRequestException('文件大小必须为有效正整数');
     }
 
-    if (dto.fileSize > MAX_FILE_SIZE) {
+    if (dto.fileSize > MAX_ATTACHMENT_SIZE_BYTES) {
       throw new BadRequestException('文件大小超过 100MB 限制');
     }
 
@@ -75,8 +74,7 @@ export class AttachmentService {
       throw new BadRequestException('fileSha256 必须为有效字符串且不超过 64 字符');
     }
 
-    // 确定工作空间与文档权限
-    let workspaceId = dto.workspaceId;
+        let workspaceId = dto.workspaceId;
 
     if (dto.docId) {
       const doc = await this.prisma.document.findUnique({
@@ -156,7 +154,7 @@ export class AttachmentService {
     }
 
     if (confirmedAttachment) {
-      // 命中秒传：直接复用 fileKey 创建新的附件引用记录并标记确认
+      // 命中已有文件哈希，复用存储键
       const newAttachment = await this.prisma.attachment.create({
         data: {
           workspaceId,
@@ -193,12 +191,12 @@ export class AttachmentService {
       };
     }
 
-    // 未命中秒传：生成唯一 fileKey 与 10 分钟临时 PUT 预签名直传 URL
+    // 未命中秒传，生成预签名直传 URL
     const ext = path.extname(dto.filename);
     const base = path.basename(dto.filename, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
     const fileKey = `workspaces/${workspaceId}/attachments/${Date.now()}-${randomUUID().slice(0, 8)}-${base}${ext}`;
 
-    const uploadUrl = await this.minioService.getPresignedPutUrl(fileKey, 600);
+    const uploadUrl = await this.minioService.getPresignedPutUrl(fileKey, PRESIGNED_URL_EXPIRES_S);
 
     const newAttachment = await this.prisma.attachment.create({
       data: {
@@ -213,12 +211,12 @@ export class AttachmentService {
       },
     });
 
-    // 预签名上传中，设置 Redis 10 分钟临时状态 PENDING
+    // 设置临时上传状态，超时自动过期
     await this.redis.set(
       `attachment:status:${newAttachment.id}`,
       'PENDING',
       'EX',
-      600,
+      PRESIGNED_URL_EXPIRES_S,
     );
 
     return {
@@ -229,10 +227,7 @@ export class AttachmentService {
     };
   }
 
-  /**
-   * 2. 上传确认接口 (API-57)
-   * 校验归属人并持久化确认状态（幂等）
-   */
+  /** 确认附件已直传完成并持久化状态。 */
   async confirmUpload(
     userId: string,
     dto: ConfirmUploadDto,
@@ -257,7 +252,7 @@ export class AttachmentService {
     if (currentStatus !== 'CONFIRMED') {
       const stat = await this.minioService.statObject(att.fileKey);
       if (!stat) throw new BadRequestException('附件尚未上传完成，请先完成直传');
-      if (stat.size !== Number(att.fileSize) || stat.size > MAX_FILE_SIZE) {
+      if (stat.size !== Number(att.fileSize) || stat.size > MAX_ATTACHMENT_SIZE_BYTES) {
         throw new BadRequestException('实际文件大小与申报大小不一致或超过 100MB');
       }
       await this.redis.set(`attachment:status:${att.id}`, 'CONFIRMED');
@@ -280,9 +275,7 @@ export class AttachmentService {
     return this.toDto(att);
   }
 
-  /**
-   * 3. 文档附件列表查询接口 (API-55)
-   */
+  /** 查询指定文档关联的附件列表。 */
   async getAttachmentsByDoc(
     userId: string,
     docId: string,
@@ -329,9 +322,7 @@ export class AttachmentService {
     return confirmedList;
   }
 
-  /**
-   * 3.1 工作空间累计附件存储占用与大文件统计
-   */
+  /** 统计工作空间累计附件存储占用与大文件指标。 */
   async getWorkspaceStorageStats(
     userId: string,
     workspaceId: string,
@@ -373,8 +364,7 @@ export class AttachmentService {
     const objects = new Map(confirmed.map((att) => [att.fileKey, Number(att.fileSize)]));
     const totalBytes = [...objects.values()].reduce((acc, size) => acc + size, 0);
     const totalFiles = confirmed.length;
-    // 默认配额 1GB (1073741824 bytes)
-    const quotaBytes = 1024 * 1024 * 1024;
+    const quotaBytes = DEFAULT_WORKSPACE_QUOTA_BYTES;
     const usedPercentage =
       quotaBytes > 0
         ? Math.min(100, Math.round((totalBytes / quotaBytes) * 10000) / 100)
@@ -391,9 +381,7 @@ export class AttachmentService {
     };
   }
 
-  /**
-   * 3.2 获取工作空间所有附件列表（支持名称模糊搜索与分页）
-   */
+  /** 查询工作空间所有附件列表，支持文件名过滤与分页。 */
   async getWorkspaceAttachments(
     userId: string,
     workspaceId: string,
@@ -450,9 +438,7 @@ export class AttachmentService {
     return confirmedList;
   }
 
-  /**
-   * 4. 获取附件临时安全下载地址 (API-58)
-   */
+  /** 生成附件的安全下载预签名 URL。 */
   async getDownloadUrl(
     userId: string,
     attId: string,
@@ -504,7 +490,7 @@ export class AttachmentService {
 
     const downloadUrl = await this.minioService.getPresignedGetUrl(
       att.fileKey,
-      600,
+      PRESIGNED_URL_EXPIRES_S,
     );
 
     return {
@@ -513,9 +499,7 @@ export class AttachmentService {
     };
   }
 
-  /**
-   * 5. 删除关联附件接口 (API-59)
-   */
+  /** 删除附件记录。无其他引用时级联物理删除对象存储文件。 */
   async deleteAttachment(
     userId: string,
     attId: string,
@@ -564,14 +548,12 @@ export class AttachmentService {
       throw new ForbiddenException('无权删除此附件');
     }
 
-    // 删除数据库元数据记录并清除 Redis 状态
-    await this.prisma.attachment.delete({
+        await this.prisma.attachment.delete({
       where: { id: attId },
     });
     await this.redis.del(`attachment:status:${attId}`);
 
-    // 记录删除附件审计日志
-    await this.recordAuditLog(
+        await this.recordAuditLog(
       att.workspaceId,
       att.docId,
       userId,
@@ -584,7 +566,7 @@ export class AttachmentService {
       },
     );
 
-    // 秒传去重引用安全检查：如果工作空间中没有任何其他附件引用相同 fileKey，才物理删除 S3 对象
+    // 无其他附件引用同一文件时物理删除对象存储
     const remainingRefCount = await this.prisma.attachment.count({
       where: { fileKey: att.fileKey },
     });
@@ -611,7 +593,7 @@ export class AttachmentService {
       return false;
     }
 
-    // 缓存冷启动或 Redis 重启兜底：若 S3 对象真实存在，补齐状态并判定已确认
+    // 缓存缺失时校验存储桶实际对象，补齐确认状态
     if (fileKey) {
       const stat = await this.minioService.statObject(fileKey);
       if (stat) {

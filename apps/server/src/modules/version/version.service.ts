@@ -38,9 +38,7 @@ export class VersionService {
     }
   }
 
-  /**
-   * 手动里程碑快照打点 (API-39)
-   */
+  /** 手动创建文档版本快照。 */
   async createSnapshot(
     docId: string,
     userId: string,
@@ -81,9 +79,7 @@ export class VersionService {
     };
   }
 
-  /**
-   * 获取版本历史列表 (API-40)
-   */
+  /** 获取文档的历史版本列表。 */
   async getVersions(docId: string, userId: string): Promise<DocumentVersionSummary[]> {
     await this.authorize(docId, userId);
     const doc = await this.prisma.document.findUnique({
@@ -115,9 +111,7 @@ export class VersionService {
     }));
   }
 
-  /**
-   * 获取特定历史版本详情 (API-41)
-   */
+  /** 获取指定历史版本的快照详情。 */
   async getVersionDetail(
     docId: string,
     vId: string,
@@ -155,9 +149,7 @@ export class VersionService {
     };
   }
 
-  /**
-   * 双版本 Myers Diff 差异计算 (API-42)
-   */
+  /** 计算两历史版本间的 Myers Diff 文本差异。 */
   async diffVersions(
     docId: string,
     baseVersionNum: number,
@@ -196,10 +188,7 @@ export class VersionService {
     };
   }
 
-  /**
-   * 历史版本前向追加恢复 (API-43, COMP-03)
-   * 恢复历史版本时单调递增生成 V_{n+1}，覆写最新正文，严禁物理删除中间快照
-   */
+  /** 前向追加恢复历史版本。单调递增生成新版本快照，保留中间历史记录。 */
   async restoreVersion(
     docId: string,
     vId: string,
@@ -246,7 +235,7 @@ export class VersionService {
       return versionNum;
     });
 
-    // 3. 广播 VERSION_RESTORED_RESET 信令通知网关与客户端重建 Y.Doc
+    // 广播重置信令通知网关与客户端重载协同文档
     await this.redis.publish(
       'channel:doc:reset',
       JSON.stringify({

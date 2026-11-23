@@ -16,10 +16,7 @@ export class CommentService {
     private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
-  /**
-   * API-44: POST /api/v1/documents/:docId/comments
-   * 发起全文评论或划词批注
-   */
+  /** 发起全文评论或划词批注。 */
   async createComment(
     docId: string,
     user: any,
@@ -45,7 +42,7 @@ export class CommentService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    // 若通过受控外链访问，必须具备 COMMENT 或 EDIT 权限
+    // 外链只读模式拒绝写入评论
     if (user?.isShareGuest || sharePayload) {
       const sharePerm = sharePayload?.permission;
       if (sharePerm !== 'COMMENT' && sharePerm !== 'EDIT') {
@@ -53,8 +50,7 @@ export class CommentService {
       }
     }
 
-    // 若提供 parentId，校验父级评论存在且属于同一文档
-    if (dto.parentId) {
+        if (dto.parentId) {
       const parent = await this.prisma.comment.findUnique({
         where: { id: dto.parentId },
       });
@@ -63,7 +59,7 @@ export class CommentService {
       }
     }
 
-    // 针对匿名外链访客，确保 user 表中存在对应记录以满足外键约束
+    // 确保匿名访客在外键约束表中具备记录
     const authorId = (userId || `guest_${sharePayload?.shareToken || 'anon'}`).slice(0, 36);
     if (user?.isShareGuest || !userId) {
       const guestEmail = `guest_${authorId.replace(/[^a-zA-Z0-9_-]/g, '')}@syncnote.share`;
@@ -110,10 +106,7 @@ export class CommentService {
     };
   }
 
-  /**
-   * API-45: GET /api/v1/documents/:docId/comments
-   * 获取文档全量批注与楼中楼回复树
-   */
+  /** 获取文档全量批注与树形回复列表。 */
   async getCommentsByDoc(docId: string, user: any): Promise<CommentDto[]> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
@@ -177,10 +170,7 @@ export class CommentService {
     return roots;
   }
 
-  /**
-   * API-46: PATCH /api/v1/comments/:cId/resolve
-   * 切换批注已解决状态
-   */
+  /** 切换批注已解决状态。 */
   async resolveComment(
     cId: string,
     user: any,
@@ -219,7 +209,7 @@ export class CommentService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    // 若通过受控外链访问，必须具备 COMMENT 或 EDIT 权限
+    // 外链只读模式拒绝写入评论
     if (user?.isShareGuest || sharePayload) {
       const sharePerm = sharePayload?.permission;
       if (sharePerm !== 'COMMENT' && sharePerm !== 'EDIT') {
@@ -256,10 +246,7 @@ export class CommentService {
     };
   }
 
-  /**
-   * API-47: DELETE /api/v1/comments/:cId
-   * 删除评论（仅限评论作者本人、文档编辑者或空间管理员可删除；级联清理其子回复）
-   */
+  /** 删除评论并级联清理其子回复。仅限作者、文档编辑者或管理员。 */
   async deleteComment(cId: string, user: any): Promise<{ success: boolean }> {
     const comment = await this.prisma.comment.findUnique({
       where: { id: cId },
@@ -302,8 +289,7 @@ export class CommentService {
       }
     }
 
-    // 递归收集所有子孙回复并级联清理
-    const getDescendants = async (parentIds: string[]): Promise<string[]> => {
+        const getDescendants = async (parentIds: string[]): Promise<string[]> => {
       const children = await this.prisma.comment.findMany({
         where: { parentId: { in: parentIds } },
         select: { id: true },

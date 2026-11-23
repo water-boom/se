@@ -212,25 +212,19 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 全文分词检索接口 (API-60 GET /api/v1/workspaces/:wsId/search)
-   * 包含：
-   * 1. 空间成员资格校验
-   * 2. Meilisearch 引擎侧基于 ACL 的动态安全过滤
-   * 3. 主数据库（Prisma）二次防脏读与实时权限校验
+   * 工作空间全文检索。结合搜索引擎分词索引与主库实时权限二次过滤。
    */
   async search(
     wsId: string,
     userId: string,
     query: SearchQueryRequestDto,
   ): Promise<SearchResultItem[]> {
-    // 1. 入参校验
     const keyword = query.q ? query.q.trim() : '';
     if (!keyword) {
       throw new BadRequestException('检索关键词不能为空');
     }
     const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 100) : 20;
 
-    // 2. 空间与成员校验
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: wsId },
     });
@@ -250,11 +244,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('您不是该工作空间的成员，无权检索文档');
     }
 
-    // 3. 构建 Meilisearch 动态安全过滤表达式
-    // 规则：
-    // - 强制过滤当前 workspaceId 且未软删除 isDeleted = false
-    // - 若为空间 OWNER，可检索全空间受限与非受限页面
-    // - 若为普通成员，受控隔离文档（isRestricted = true）仅在请求者 ID 处于白名单时方可返回
+    // 普通成员仅能检索公开文档或被授予白名单的受限文档
     const isPrivileged =
       membership.role === UserRole.OWNER;
 
@@ -268,7 +258,6 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       filter = `workspaceId = "${safeWsId}" AND isDeleted = false AND (isRestricted = false OR allowedUserIds = "${safeUserId}")`;
     }
 
-    // 4. 执行 Meilisearch 全文分词检索
     let searchResult: { hits: any[] };
     try {
       searchResult = await this.meiliSearchService.search(keyword, {
@@ -283,7 +272,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       });
     } catch (err) {
       this.logger.error(`Meilisearch query failed: ${(err as any)?.message}`);
-      // 容错处理：若检索引擎发生偶发通信异常，返回空列表而非使接口崩溃
+      // 检索引擎故障时降级返回空列表，避免阻断只读调用链路
       return [];
     }
 
@@ -292,9 +281,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       return [];
     }
 
-    // 5. 主库防脏读二次校验（Secondary Database Validation）
-    // 从搜索引擎拿到匹配的 docId 列表后，结合主数据库校验文档最新删除状态与有效读取权限，
-    // 过滤掉引擎与数据库间的异步延迟脏数据。
+    // 结合主库实时状态校验，过滤搜索引擎异步索引延迟导致的脏数据
     const docIds = hits
       .map((h: any) => h.id || h.docId)
       .filter((id: any) => typeof id === 'string');
@@ -314,23 +301,21 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       const docId = hit.id || hit.docId;
       const dbDoc = dbDocMap.get(docId);
       if (!dbDoc) {
-        // 主库中已软删除、不存在或已迁移至其他空间，防脏读过滤
+        // 过滤主库已删除或失效记录
         continue;
       }
 
-      // 实时计算当前用户的三级有效权限（针对普通成员执行主库防脏读权限过滤）
       if (!isPrivileged) {
         const perm = await this.permissionGuard.resolveEffectivePermission(
           dbDoc,
           { userId },
         );
         if (perm === DocPermission.NONE || (perm as string) === 'NONE') {
-          // 权限已在主库中被实时吊销或被祖先受限阻断，防脏读过滤
+          // 过滤主库权限已被实时吊销的文档
           continue;
         }
       }
 
-      // 组装高亮返回结果
       const highlightedTitle = hit._formatted?.title || hit.title || dbDoc.title;
       const highlightedContent =
         hit._formatted?.contentMd ?? hit.contentMd ?? dbDoc.contentMd ?? '';

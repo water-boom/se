@@ -5,6 +5,9 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import { DocPermission, UserRole } from '@syncnote/shared';
 
+const MS_PER_SECOND = 1000;
+const DEFAULT_ACCESS_TOKEN_TTL_S = 7200;
+
 export interface DecodedJwtPayload {
   sub?: string;
   email?: string;
@@ -38,7 +41,7 @@ export async function isSessionActive(payload: DecodedJwtPayload): Promise<boole
   if (payload.tokenType === 'share') return true;
   if (customSessionChecker) return customSessionChecker(payload);
   if (payload.tokenType !== 'access') return false;
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(Date.now() / MS_PER_SECOND);
   if (!payload.sub || !payload.exp || payload.exp <= now || (!payload.sid && !payload.iat) ||
       (payload.sessionExp && payload.sessionExp <= now)) return false;
   const key = payload.sid || `legacy:${payload.sub}:${payload.iat}:${payload.exp}`;
@@ -62,8 +65,8 @@ export function createJwtToken(
   const header = { alg: 'HS256', typ: 'JWT' };
   const fullPayload = {
     tokenType: payload.tokenType || 'access',
-    iat: Math.floor(Date.now() / 1000),
-    exp: Math.floor(Date.now() / 1000) + 7200,
+    iat: Math.floor(Date.now() / MS_PER_SECOND),
+    exp: Math.floor(Date.now() / MS_PER_SECOND) + DEFAULT_ACCESS_TOKEN_TTL_S,
     email: payload.email || 'user@syncnote.test',
     username: payload.username || 'TestUser',
     ...payload,
@@ -95,7 +98,7 @@ export function verifyJwtToken(token: string, secret?: string): DecodedJwtPayloa
 
     const payloadStr = Buffer.from(payloadB64, 'base64url').toString('utf8');
     const payload = JSON.parse(payloadStr) as DecodedJwtPayload;
-    if (payload.exp && Math.floor(Date.now() / 1000) >= payload.exp) {
+    if (payload.exp && Math.floor(Date.now() / MS_PER_SECOND) >= payload.exp) {
       return null;
     }
     return payload;
@@ -125,7 +128,7 @@ export async function checkDocAccess(
     return await customPermissionChecker(docId, userId, sharePayload);
   }
 
-  // 1. 第一优先级：受控外链分享凭证（登录用户与匿名访客一视同仁，严禁 !userId 阻断）
+  // 外链凭据在登录与未登录时均生效，以支持匿名访客协同
   if (sharePayload) {
     if (sharePayload.docId !== docId || !sharePayload.shareToken ||
         (sharePayload.exp && Date.now() >= sharePayload.exp * 1000)) return DocPermission.NONE;

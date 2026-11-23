@@ -1,13 +1,6 @@
 /**
- * ==============================================================================
- * SyncNote 全局共享类型与 DTO 契约 (@syncnote/shared)
- * ==============================================================================
+ * 跨前后端共享的基础枚举、数据模型接口与 DTO 契约。
  */
-
-// ------------------------------------------------------------------------------
-// 1. 通用枚举 (Enums)
-// ------------------------------------------------------------------------------
-
 export enum UserRole {
   OWNER = 'OWNER',
   ADMIN = 'ADMIN',
@@ -50,10 +43,6 @@ export enum AuditAction {
   ATTACHMENT_DELETE = 'ATTACHMENT_DELETE',
 }
 
-// ------------------------------------------------------------------------------
-// 2. 通用响应信封与分页模型 (API Envelope & Pagination)
-// ------------------------------------------------------------------------------
-
 export interface ApiResponse<T = any> {
   code: number;
   message: string;
@@ -72,10 +61,6 @@ export interface PaginatedResult<T> {
   page: number;
   limit: number;
 }
-
-// ------------------------------------------------------------------------------
-// 3. 认证模块 DTO (Auth)
-// ------------------------------------------------------------------------------
 
 export interface RegisterDto {
   email: string;
@@ -121,11 +106,6 @@ export interface UpdatePasswordDto {
   newPassword: string;
 }
 
-
-// ------------------------------------------------------------------------------
-// 4. 工作空间模块 DTO (Workspace)
-// ------------------------------------------------------------------------------
-
 export interface CreateWorkspaceDto {
   name: string;
   slug: string;
@@ -165,10 +145,6 @@ export interface AddMemberDto {
 export interface UpdateMemberRoleDto {
   role: UserRole;
 }
-
-// ------------------------------------------------------------------------------
-// 5. 页面与目录树模块 DTO (Document & Tree)
-// ------------------------------------------------------------------------------
 
 export interface CreateDocumentDto {
   isRestricted?: boolean;
@@ -236,10 +212,6 @@ export interface DocumentDetailResponse {
   updatedAt: string;
 }
 
-// ------------------------------------------------------------------------------
-// 6. 排他锁模块 DTO (Document Lock)
-// ------------------------------------------------------------------------------
-
 export interface LockDocumentResponse {
   docId: string;
   isLocked: boolean;
@@ -252,10 +224,6 @@ export interface LockHeartbeatResponse {
   success: boolean;
   expiresInSeconds: number;
 }
-
-// ------------------------------------------------------------------------------
-// 7. 版本控制与审计模块 DTO (Version & Audit)
-// ------------------------------------------------------------------------------
 
 export interface CreateVersionSnapshotDto {
   changeNote?: string;
@@ -299,10 +267,6 @@ export interface AuditLogDto {
   ipAddress: string | null;
   createdAt: string;
 }
-
-// ------------------------------------------------------------------------------
-// 8. 标签与收藏夹模块 DTO (Tags & Favorites)
-// ------------------------------------------------------------------------------
 
 export interface CreateTagDto {
   name: string;
@@ -352,10 +316,6 @@ export interface TrashItemDto {
   updatedAt: string;
 }
 
-// ------------------------------------------------------------------------------
-// 9. 评论批注模块 DTO (Comment)
-// ------------------------------------------------------------------------------
-
 export interface CreateCommentDto {
   content: string;
   parentId?: string | null;
@@ -376,10 +336,6 @@ export interface CommentDto {
   createdAt: string;
   updatedAt: string;
 }
-
-// ------------------------------------------------------------------------------
-// 10. 权限与受控外链模块 DTO (ACL & Share)
-// ------------------------------------------------------------------------------
 
 export interface SetAclDto {
   isRestricted: boolean;
@@ -433,10 +389,6 @@ export interface ShareAuthResponse {
   permission: SharePermission;
   allowExport: boolean;
 }
-
-// ------------------------------------------------------------------------------
-// 11. 存储与检索模块 DTO (Storage & Search)
-// ------------------------------------------------------------------------------
 
 export interface PresignUploadDto {
   filename: string;
@@ -496,10 +448,6 @@ export interface SearchResultItem {
   highlightedContent: string;
   updatedAt: string;
 }
-
-// ------------------------------------------------------------------------------
-// 12. WebSocket 控制信令报文定义 (WebSocket Custom Event Payloads)
-// ------------------------------------------------------------------------------
 
 export interface WsDocLockedEvent {
   type: 'DOC_LOCKED';

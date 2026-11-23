@@ -135,18 +135,14 @@ export class SyncNoteClient {
     return (await response.text()) as unknown as T;
   }
 
-  /**
-   * 1. list_workspaces: retrieve accessible workspaces
-   */
+  /** 查询当前授权用户可访问的工作区列表。 */
   public async listWorkspaces(): Promise<WorkspaceSummary[]> {
     return this.request<WorkspaceSummary[]>('/workspaces', {
       method: 'GET',
     });
   }
 
-  /**
-   * 2. get_page_tree: get document hierarchy for workspace
-   */
+  /** 获取指定工作区的文档层级树。 */
   public async getPageTree(workspaceId: string): Promise<DocumentTreeNode[]> {
     if (!workspaceId) {
       throw new Error('workspaceId is required');
@@ -156,9 +152,7 @@ export class SyncNoteClient {
     });
   }
 
-  /**
-   * 3. read_document: get document content and metadata
-   */
+  /** 读取文档详情与富文本内容。 */
   public async readDocument(documentId: string): Promise<DocumentDetailResponse> {
     if (!documentId) {
       throw new Error('documentId is required');
@@ -168,9 +162,7 @@ export class SyncNoteClient {
     });
   }
 
-  /**
-   * 4. acquire_lease_lock: acquire 60s distributed Redis lock
-   */
+  /** 申请文档排他租约锁。 */
   public async acquireLeaseLock(documentId: string): Promise<LockDocumentResponse> {
     if (!documentId) {
       throw new Error('documentId is required');
@@ -180,9 +172,7 @@ export class SyncNoteClient {
     });
   }
 
-  /**
-   * 5. release_lease_lock: release document lock
-   */
+  /** 释放文档排他租约锁。 */
   public async releaseLeaseLock(documentId: string): Promise<{ success: boolean }> {
     if (!documentId) {
       throw new Error('documentId is required');
@@ -192,9 +182,7 @@ export class SyncNoteClient {
     });
   }
 
-  /**
-   * 6. search_workspace: query workspace with keyword/filter
-   */
+  /** 在工作区范围内执行全文检索。 */
   public async searchWorkspace(
     workspaceId: string,
     query: string,

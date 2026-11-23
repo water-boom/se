@@ -6,9 +6,7 @@ import type { SyncNoteClient } from './client.js';
  * Register core SyncNote tools to an MCP server instance.
  */
 export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient): void {
-  /**
-   * 1. list_workspaces: retrieve accessible workspaces
-   */
+  /** 查询当前授权用户可访问的工作区列表。 */
   server.tool(
     'list_workspaces',
     'Retrieve accessible workspaces for the authenticated user in SyncNote',
@@ -38,9 +36,7 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     },
   );
 
-  /**
-   * 2. get_page_tree: get document hierarchy
-   */
+  /** 获取指定工作区的文档层级树。 */
   server.tool(
     'get_page_tree',
     'Get the document hierarchy / page tree structure for a given workspace',
@@ -72,9 +68,7 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     },
   );
 
-  /**
-   * 3. read_document: get document content and metadata
-   */
+  /** 读取文档详情与富文本内容。 */
   server.tool(
     'read_document',
     'Get document content (Markdown and AST) and metadata for a document',
@@ -106,9 +100,7 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     },
   );
 
-  /**
-   * 4. acquire_lease_lock: acquire 60s distributed Redis lock
-   */
+  /** 申请文档排他租约锁。 */
   server.tool(
     'acquire_lease_lock',
     'Acquire a 60-second distributed Redis lease lock on a document for exclusive editing',
@@ -140,9 +132,7 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     },
   );
 
-  /**
-   * 5. release_lease_lock: release document lock
-   */
+  /** 释放文档排他租约锁。 */
   server.tool(
     'release_lease_lock',
     'Release a 60-second distributed document lease lock',
@@ -174,9 +164,7 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     },
   );
 
-  /**
-   * 6. search_workspace: query workspace with keyword/filter
-   */
+  /** 在工作区范围内执行全文检索。 */
   server.tool(
     'search_workspace',
     'Search workspace documents by keyword query with full-text search and ACL filtering',

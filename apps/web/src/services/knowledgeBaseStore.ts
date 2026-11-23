@@ -200,12 +200,10 @@ export class KnowledgeBaseStore {
 
   private async initialize(generation: number): Promise<void> {
     try {
-      // 1. Ensure authentication with real backend
-      await apiClient.ensureAuth();
+            await apiClient.ensureAuth();
       if (generation !== this.sessionGeneration) return;
 
-      // 2. Fetch or create workspaces
-      let wsList = await apiClient.listWorkspaces();
+            let wsList = await apiClient.listWorkspaces();
       if (generation !== this.sessionGeneration) return;
       if (!wsList || wsList.length === 0) {
         const defaultWs = await apiClient.createWorkspace(
@@ -310,8 +308,7 @@ export class KnowledgeBaseStore {
     const generation = this.sessionGeneration;
     const isCurrent = () => generation === this.sessionGeneration && this.activeWorkspaceId === wsId;
     try {
-      // 1. Load tree
-      let rawTree = await apiClient.getTree(wsId);
+            let rawTree = await apiClient.getTree(wsId);
       if (!isCurrent()) return;
       if (!rawTree || rawTree.length === 0) {
         // Create initial welcome documents
@@ -348,8 +345,7 @@ export class KnowledgeBaseStore {
       };
       initLocks(this.tree);
 
-      // 2. Load favorites
-      try {
+            try {
         const favs = await apiClient.getFavorites(wsId);
         if (!isCurrent()) return;
         const favMap = new Set(favs.map((f) => f.docId));
@@ -363,8 +359,7 @@ export class KnowledgeBaseStore {
         // keep local
       }
 
-      // 3. Load tags
-      try {
+            try {
         const tags = await apiClient.getTags(wsId);
         if (!isCurrent()) return;
         if (tags && tags.length > 0) {
@@ -374,8 +369,7 @@ export class KnowledgeBaseStore {
         // keep local
       }
 
-      // 4. Load trash
-      try {
+            try {
         const trashList = await apiClient.getTrashList(wsId);
         if (!isCurrent()) return;
         this.trash = trashList.map((t) => ({
@@ -390,8 +384,7 @@ export class KnowledgeBaseStore {
         // keep local
       }
 
-      // 5. Load members
-      try {
+            try {
         const members = await apiClient.listMembers(wsId);
         if (!isCurrent()) return;
         this.members[wsId] = members;
@@ -418,8 +411,7 @@ export class KnowledgeBaseStore {
     return res;
   }
 
-  // --- Workspace APIs ---
-  public getWorkspaces(): WorkspaceSummary[] {
+    public getWorkspaces(): WorkspaceSummary[] {
     return this.workspaces;
   }
 
@@ -576,8 +568,7 @@ export class KnowledgeBaseStore {
     }
   }
 
-  // --- Document Tree APIs ---
-  public getTree(): ExtendedDocNode[] {
+    public getTree(): ExtendedDocNode[] {
     const syncLockToNodes = (nodes: ExtendedDocNode[]) => {
       nodes.sort((left, right) => left.rank < right.rank ? -1 : left.rank > right.rank ? 1 : 0);
       for (const node of nodes) {
@@ -728,7 +719,7 @@ export class KnowledgeBaseStore {
       updatedAt: created.updatedAt,
     };
 
-    // A response for a previous workspace must not contaminate the current tree.
+    // 校验工作空间匹配，防止异步请求竞态污染当前视图
     if ((this.activeWorkspaceId || this.workspaces[0]?.id) !== wsId || this.findDoc(created.id)) return newNode;
     if (!created.parentId) {
       this.tree.push(newNode);
@@ -895,8 +886,7 @@ export class KnowledgeBaseStore {
 
   }
 
-  // --- Trash APIs ---
-  public getTrash(): TrashItem[] {
+    public getTrash(): TrashItem[] {
     return this.trash;
   }
 
@@ -938,8 +928,7 @@ export class KnowledgeBaseStore {
     this.notify();
   }
 
-  // --- Favorites APIs ---
-  public getFavorites(): ExtendedDocNode[] {
+    public getFavorites(): ExtendedDocNode[] {
     return this.favorites;
   }
 
@@ -972,8 +961,7 @@ export class KnowledgeBaseStore {
     this.notify();
   }
 
-  // --- Tags APIs ---
-  public getTags(): TagItem[] {
+    public getTags(): TagItem[] {
     return this.tags;
   }
 
@@ -1028,8 +1016,7 @@ export class KnowledgeBaseStore {
     });
   }
 
-  // --- Distributed Lock APIs ---
-  public applyLockEvent(docId: string, event: { type: string; lockedBy?: string; username?: string }): void {
+    public applyLockEvent(docId: string, event: { type: string; lockedBy?: string; username?: string }): void {
     const locked = event.type === 'DOC_LOCKED';
     this.locks[docId] = { docId, isLocked: locked, lockedBy: locked ? event.lockedBy || null : null,
       lockedByName: locked ? event.username || '其他成员' : null,
@@ -1106,8 +1093,7 @@ export class KnowledgeBaseStore {
     }
   }
 
-  // --- Versions APIs ---
-  public getVersions(docId: string): DocumentVersionDetail[] {
+    public getVersions(docId: string): DocumentVersionDetail[] {
     return this.versions[docId] || [];
   }
 
@@ -1138,8 +1124,7 @@ export class KnowledgeBaseStore {
     return apiClient.restoreVersion(docId, versionId);
   }
 
-  // --- Comments APIs ---
-  public getComments(docId: string): CommentDto[] {
+    public getComments(docId: string): CommentDto[] {
     return this.comments[docId] || [];
   }
 
@@ -1229,8 +1214,7 @@ export class KnowledgeBaseStore {
     }
   }
 
-  // --- Shares APIs ---
-  public getShares(docId: string): DocShareItem[] {
+    public getShares(docId: string): DocShareItem[] {
     return this.shares[docId] || [];
   }
 
@@ -1300,8 +1284,7 @@ export class KnowledgeBaseStore {
     this.notify();
   }
 
-  // --- Search APIs ---
-  public search(query: string): { doc: ExtendedDocNode; matchedSnippet: string }[] {
+    public search(query: string): { doc: ExtendedDocNode; matchedSnippet: string }[] {
     if (!query.trim()) return [];
     const q = query.toLowerCase();
     const results: { doc: ExtendedDocNode; matchedSnippet: string }[] = [];
@@ -1331,8 +1314,7 @@ export class KnowledgeBaseStore {
     return this.search(query).map((r) => r.doc);
   }
 
-  // --- Members APIs ---
-  public getMembers(wsId?: string): WorkspaceMemberDto[] {
+    public getMembers(wsId?: string): WorkspaceMemberDto[] {
     const targetWsId = wsId || this.activeWorkspaceId || 'ws-default';
     return this.members[targetWsId] || [];
   }

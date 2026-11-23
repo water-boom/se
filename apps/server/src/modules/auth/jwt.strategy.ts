@@ -5,6 +5,8 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 
+const MS_PER_SECOND = 1000;
+
 export interface JwtPayload {
   sub?: string;
   email?: string;
@@ -75,7 +77,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('无效的凭证类型');
     }
     if (!payload.sub || !payload.exp || (!payload.sid && !payload.iat) ||
-        (payload.sessionExp && payload.sessionExp <= Math.floor(Date.now() / 1000))) {
+        (payload.sessionExp && payload.sessionExp <= Math.floor(Date.now() / MS_PER_SECOND))) {
       throw new UnauthorizedException('无效或已过期的会话');
     }
     try {

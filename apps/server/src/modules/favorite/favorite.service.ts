@@ -18,10 +18,7 @@ export class FavoriteService {
     private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
-  /**
-   * 1. 获取当前用户在当前空间的收藏列表 (API-31 GET /api/v1/workspaces/:wsId/favorites)
-   * 按 rank ASC 排序。
-   */
+  /** 查询用户在工作空间内的收藏列表，按 rank 排序。 */
   async getFavorites(wsId: string, userId: string): Promise<FavoriteItemDto[]> {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: wsId },
@@ -72,10 +69,7 @@ export class FavoriteService {
     }));
   }
 
-  /**
-   * 2. 收藏文档 (API-32 POST /api/v1/documents/:docId/favorite)
-   * 初始 Base-36 rank，防重复收藏。
-   */
+  /** 收藏文档并分配排序权重。 */
   async addFavorite(docId: string, userId: string): Promise<FavoriteItemDto> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
@@ -140,9 +134,7 @@ export class FavoriteService {
     };
   }
 
-  /**
-   * 3. 取消收藏 (API-33 DELETE /api/v1/documents/:docId/favorite)
-   */
+  /** 取消收藏文档。 */
   async removeFavorite(docId: string, userId: string): Promise<{ success: boolean; docId: string }> {
     const fav = await this.prisma.userFavorite.findUnique({
       where: {
@@ -165,9 +157,7 @@ export class FavoriteService {
     return { success: true, docId };
   }
 
-  /**
-   * 4. 更新收藏夹内拖拽排序 (API-34 PATCH /api/v1/workspaces/:wsId/favorites/reorder)
-   */
+  /** 更新收藏夹内文档排序权重。 */
   async reorderFavorites(
     wsId: string,
     userId: string,

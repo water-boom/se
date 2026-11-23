@@ -14,6 +14,8 @@ import {
   UserRole,
 } from '@syncnote/shared';
 
+const DOCUMENT_LEASE_TTL_S = 60;
+
 @Injectable()
 export class LockService {
   constructor(
@@ -30,9 +32,7 @@ export class LockService {
     }
   }
 
-  /**
-   * 申请文档独占排他锁 (SET NX EX 60)
-   */
+  /** 申请文档独占租约排他锁。 */
   async acquireLock(docId: string, userId: string): Promise<LockDocumentResponse> {
     await this.authorize(docId, userId);
     const doc = await this.prisma.document.findUnique({
@@ -43,7 +43,7 @@ export class LockService {
     }
 
     const lockKey = `lock:doc:${docId}`;
-    const acquired = await this.redis.set(lockKey, userId, 'EX', 60, 'NX');
+    const acquired = await this.redis.set(lockKey, userId, 'EX', DOCUMENT_LEASE_TTL_S, 'NX');
     if (!acquired) {
       throw new ConflictException('当前文档已被他人锁定');
     }
@@ -57,7 +57,7 @@ export class LockService {
         },
       });
     } catch (err) {
-      // 回滚 Redis 租约锁，防止死锁
+      // 数据库写入失败时回滚 Redis 锁，防止死锁
       await this.redis.del(lockKey);
       throw err;
     }
@@ -86,9 +86,7 @@ export class LockService {
     };
   }
 
-  /**
-   * 持锁人 20s 心跳续期 (重置为 60s)
-   */
+  /** 续期文档租约锁 TTL。 */
   async heartbeat(docId: string, userId: string): Promise<LockHeartbeatResponse> {
     await this.authorize(docId, userId);
     const lockKey = `lock:doc:${docId}`;
@@ -102,17 +100,15 @@ export class LockService {
       throw new ForbiddenException('非当前持锁人，无法续期');
     }
 
-    await this.redis.expire(lockKey, 60);
+    await this.redis.expire(lockKey, DOCUMENT_LEASE_TTL_S);
 
     return {
       success: true,
-      expiresInSeconds: 60,
+      expiresInSeconds: DOCUMENT_LEASE_TTL_S,
     };
   }
 
-  /**
-   * 持锁人主动释放文档锁
-   */
+  /** 释放文档租约排他锁。 */
   async unlock(docId: string, userId: string): Promise<boolean> {
     await this.authorize(docId, userId);
     const doc = await this.prisma.document.findUnique({
@@ -154,9 +150,7 @@ export class LockService {
     return true;
   }
 
-  /**
-   * 管理员强制解锁
-   */
+  /** 管理员强制解除文档排他锁。 */
   async forceUnlock(docId: string, userId: string): Promise<boolean> {
     await this.authorize(docId, userId, false);
     const doc = await this.prisma.document.findUnique({
@@ -201,9 +195,7 @@ export class LockService {
     return true;
   }
 
-  /**
-   * 超时自愈检测：当 Redis TTL 到期自然销毁时，重置数据库 is_locked 状态并广播
-   */
+  /** 检查锁过期状态并自愈重置数据库锁定标记。 */
   async autoHealExpiredLock(docId: string): Promise<boolean> {
     const lockKey = `lock:doc:${docId}`;
     const currentHolder = await this.redis.get(lockKey);

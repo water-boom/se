@@ -92,8 +92,7 @@ export class PersistenceManager {
     const previous = this.saves.get(docId) || Promise.resolve();
     const save = previous.catch(() => {}).then(async () => {
       await (prisma as any).$transaction(async (tx: any) => {
-        // Serialize saves with REST restores on the same row. A queued save from
-        // the previous room must never overwrite a newly restored revision.
+        // 串行化落盘队列，避免已退出的协同房间覆盖新恢复的版本快照
         const rows = await tx.$queryRaw`SELECT content_ast, is_deleted FROM document WHERE id = ${docId} FOR UPDATE`;
         const current = rows[0];
         if (!current || current.is_deleted) throw new Error('Document not found or deleted');

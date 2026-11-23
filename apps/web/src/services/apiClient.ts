@@ -33,13 +33,13 @@ export const API_BASE_URL =
   (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL) ||
   'http://localhost:3000/api/v1';
 
+export const STORAGE_ACCESS_TOKEN_KEY = 'syncnote_access_token';
+
 export class ApiRequestError extends Error {
   constructor(message: string, public readonly status: number) { super(message); }
 }
 
-/**
- * Calculate SHA-256 hex string for a given File or Blob
- */
+/** 计算文件或 Blob 对象的 SHA-256 哈希。 */
 export async function computeFileSha256(file: Blob): Promise<string> {
   const buffer = await file.arrayBuffer();
   const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
@@ -53,7 +53,7 @@ export class ApiClient {
 
   constructor() {
     if (typeof window !== 'undefined' && window.localStorage) {
-      this.token = localStorage.getItem('syncnote_access_token');
+      this.token = localStorage.getItem(STORAGE_ACCESS_TOKEN_KEY);
     }
   }
 
@@ -66,9 +66,9 @@ export class ApiClient {
     this.token = token;
     if (typeof window !== 'undefined' && window.localStorage) {
       if (token) {
-        localStorage.setItem('syncnote_access_token', token);
+        localStorage.setItem(STORAGE_ACCESS_TOKEN_KEY, token);
       } else {
-        localStorage.removeItem('syncnote_access_token');
+        localStorage.removeItem(STORAGE_ACCESS_TOKEN_KEY);
       }
     }
   }
@@ -120,8 +120,7 @@ export class ApiClient {
     return (await response.text()) as unknown as T;
   }
 
-  // --- Auth ---
-  async ensureAuth(): Promise<{ user: UserProfile; token: string }> {
+    async ensureAuth(): Promise<{ user: UserProfile; token: string }> {
     if (!this.token) throw new ApiRequestError('请先登录', 401);
     if (this.currentUser) return { user: this.currentUser, token: this.token };
     try {
@@ -178,8 +177,7 @@ export class ApiClient {
     this.clearSession();
   }
 
-  // --- Workspaces ---
-  async listWorkspaces(): Promise<WorkspaceSummary[]> {
+    async listWorkspaces(): Promise<WorkspaceSummary[]> {
     return this.request<WorkspaceSummary[]>('/workspaces');
   }
 
@@ -227,8 +225,7 @@ export class ApiClient {
     });
   }
 
-  // --- Documents Tree ---
-  async getTree(wsId: string): Promise<DocumentTreeNode[]> {
+    async getTree(wsId: string): Promise<DocumentTreeNode[]> {
     return this.request<DocumentTreeNode[]>(`/workspaces/${wsId}/tree`);
   }
 
@@ -274,8 +271,7 @@ export class ApiClient {
     });
   }
 
-  // --- Trash ---
-  async setDocumentAcls(docId: string, data: SetAclDto): Promise<{ isRestricted: boolean; whitelist: AclItemDto[] }> {
+    async setDocumentAcls(docId: string, data: SetAclDto): Promise<{ isRestricted: boolean; whitelist: AclItemDto[] }> {
     return this.request(`/documents/${docId}/acls`, { method: 'POST', body: JSON.stringify(data) });
   }
 
@@ -307,8 +303,7 @@ export class ApiClient {
     });
   }
 
-  // --- Tags ---
-  async getTags(wsId: string): Promise<TagDto[]> {
+    async getTags(wsId: string): Promise<TagDto[]> {
     return this.request<TagDto[]>(`/workspaces/${wsId}/tags`);
   }
 
@@ -338,8 +333,7 @@ export class ApiClient {
     });
   }
 
-  // --- Favorites ---
-  async getFavorites(wsId: string): Promise<FavoriteItemDto[]> {
+    async getFavorites(wsId: string): Promise<FavoriteItemDto[]> {
     return this.request<FavoriteItemDto[]>(`/workspaces/${wsId}/favorites`);
   }
 
@@ -355,8 +349,7 @@ export class ApiClient {
     });
   }
 
-  // --- Locks ---
-  async acquireLock(docId: string): Promise<LockDocumentResponse> {
+    async acquireLock(docId: string): Promise<LockDocumentResponse> {
     return this.request<LockDocumentResponse>(
       `/documents/${docId}/lock`,
       { method: 'POST' },
@@ -382,8 +375,7 @@ export class ApiClient {
     });
   }
 
-  // --- Versions ---
-  async getVersions(docId: string): Promise<DocumentVersionSummary[]> {
+    async getVersions(docId: string): Promise<DocumentVersionSummary[]> {
     return this.request<DocumentVersionSummary[]>(`/documents/${docId}/versions`);
   }
 
@@ -408,8 +400,7 @@ export class ApiClient {
     });
   }
 
-  // --- Comments ---
-  async getComments(docId: string): Promise<CommentDto[]> {
+    async getComments(docId: string): Promise<CommentDto[]> {
     return this.request<CommentDto[]>(`/documents/${docId}/comments`);
   }
 
@@ -442,8 +433,7 @@ export class ApiClient {
     });
   }
 
-  // --- Shares ---
-  async getShares(docId: string): Promise<ShareItemDto[]> {
+    async getShares(docId: string): Promise<ShareItemDto[]> {
     return this.request<ShareItemDto[]>(`/documents/${docId}/shares`);
   }
 
@@ -463,8 +453,7 @@ export class ApiClient {
     });
   }
 
-  // --- Search & Export ---
-  async search(wsId: string, query: string): Promise<any[]> {
+    async search(wsId: string, query: string): Promise<any[]> {
     return this.request<any[]>(`/workspaces/${wsId}/search?q=${encodeURIComponent(query)}`);
   }
 
@@ -483,8 +472,7 @@ export class ApiClient {
     return await res.blob();
   }
 
-  // --- Audit Logs ---
-  async getAuditLogs(
+    async getAuditLogs(
     wsId: string,
     query?: {
       docId?: string;
@@ -502,8 +490,7 @@ export class ApiClient {
     return this.request<AuditLogDto[]>(`/workspaces/${wsId}/audit-logs${qs}`);
   }
 
-  // --- Storage & Attachments ---
-  async getWorkspaceStorageStats(wsId: string): Promise<WorkspaceStorageStatsDto> {
+    async getWorkspaceStorageStats(wsId: string): Promise<WorkspaceStorageStatsDto> {
     return this.request<WorkspaceStorageStatsDto>(`/workspaces/${wsId}/attachments/stats`);
   }
 
@@ -547,13 +534,7 @@ export class ApiClient {
     });
   }
 
-  /**
-   * Complete image upload pipeline:
-   * 1. Compute SHA-256
-   * 2. Presign / deduplication check
-   * 3. S3 PUT direct upload if not already existed
-   * 4. Confirm upload
-   */
+  /** 执行图片直传管道：计算哈希、秒传检测、预签名上传与服务端确认。 */
   async uploadImagePipeline(
     file: File | Blob,
     workspaceId?: string,

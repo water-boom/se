@@ -74,7 +74,7 @@ export class CollaborationControl {
     const document = instance.documents.get(event.docId);
     if (!document) return;
     if (channel === "channel:doc:reset") {
-      // Never merge a restored snapshot into the previous CRDT history.
+      // 快照恢复创建独立分支，避免与历史 CRDT 产生状态向量冲突
       document.broadcastStateless(
         JSON.stringify({ ...event, type: "VERSION_RESTORED_RESET" }),
       );

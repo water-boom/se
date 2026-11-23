@@ -25,6 +25,11 @@ import { LoginRequestDto } from './dto/login.dto';
 import { RefreshTokenRequestDto } from './dto/refresh-token.dto';
 import { JwtPayload } from './jwt.strategy';
 
+const BCRYPT_SALT_ROUNDS = 10;
+const MIN_PASSWORD_LENGTH = 8;
+const JWT_ACCESS_EXPIRES_IN_S = 7200;
+const MS_PER_SECOND = 1000;
+
 @Injectable()
 export class AuthService {
   private readonly accessSecret: string;
@@ -58,7 +63,7 @@ export class AuthService {
       throw new ConflictException('该邮箱已被注册');
     }
 
-    const salt = await bcrypt.genSalt(10);
+    const salt = await bcrypt.genSalt(BCRYPT_SALT_ROUNDS);
     const passwordHash = await bcrypt.hash(dto.password, salt);
 
     const user = await this.prisma.user.create({
@@ -128,7 +133,7 @@ export class AuthService {
 
   async logout(session: { sessionKey?: string; sessionExp?: number }): Promise<{ success: boolean }> {
     if (!session.sessionKey || !session.sessionExp) throw new UnauthorizedException('无效的会话');
-    const ttl = Math.max(1, session.sessionExp - Math.floor(Date.now() / 1000));
+    const ttl = Math.max(1, session.sessionExp - Math.floor(Date.now() / MS_PER_SECOND));
     await this.redis.set(`auth:revoked:${session.sessionKey}`, '1', 'EX', ttl);
     return { success: true };
   }
@@ -209,11 +214,11 @@ export class AuthService {
       throw new BadRequestException('新密码不能与旧密码相同');
     }
 
-    if (!dto.newPassword || dto.newPassword.length < 8) {
-      throw new BadRequestException('新密码长度不能少于 8 位');
+    if (!dto.newPassword || dto.newPassword.length < MIN_PASSWORD_LENGTH) {
+      throw new BadRequestException(`新密码长度不能少于 ${MIN_PASSWORD_LENGTH} 位`);
     }
 
-    const salt = await bcrypt.genSalt(10);
+    const salt = await bcrypt.genSalt(BCRYPT_SALT_ROUNDS);
     const passwordHash = await bcrypt.hash(dto.newPassword, salt);
 
     await this.prisma.user.update({
@@ -235,7 +240,7 @@ export class AuthService {
       { ...basePayload, tokenType: 'refresh', sid: sessionId },
       {
         secret: this.refreshSecret,
-        expiresIn: sessionExp ? Math.max(1, sessionExp - Math.floor(Date.now() / 1000)) : this.refreshExpiresIn,
+        expiresIn: sessionExp ? Math.max(1, sessionExp - Math.floor(Date.now() / MS_PER_SECOND)) : this.refreshExpiresIn,
       },
     );
     const decoded = this.jwtService.decode(refreshToken) as { exp?: number } | null;
@@ -251,7 +256,7 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      expiresIn: 7200, // 2h in seconds
+      expiresIn: JWT_ACCESS_EXPIRES_IN_S,
     };
   }
 

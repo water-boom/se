@@ -43,131 +43,15 @@ import { FormulaExtension } from './FormulaExtension';
 import { CalloutExtension, CalloutType } from './CalloutExtension';
 import { CodeBlockExtension } from './CodeBlockExtension';
 import { CommentMark } from './extensions/CommentExtension';
+import { markdownToHtml } from './markdownToHtml';
 
-export function markdownToHtml(md: string): string {
-  if (!md) return '<p></p>';
+export { markdownToHtml };
 
-  const codeBlocks: string[] = [];
-  const processed = md.replace(
-    /```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g,
-    (_, lang, code) => {
-      const idx = codeBlocks.length;
-      const escapedCode = code
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-      codeBlocks.push(
-        `<pre><code class="language-${lang}">${escapedCode.trimEnd()}</code></pre>`,
-      );
-      return `__CODE_BLOCK_${idx}__`;
-    },
-  );
-
-  const callouts: string[] = [];
-  const processedWithCallouts = processed.replace(
-    /(?:^|\n)>\s*\[!(INFO|SUCCESS|WARNING|DANGER|NOTE|TIP|IMPORTANT|CAUTION)\](?:\s+([^\n]+))?\r?\n((?:>[^\n]*(?:\r?\n|$))*)/gi,
-    (_, typeMatch, customIcon, bodyLines) => {
-      const rawType = typeMatch.toLowerCase();
-      let type: CalloutType = 'info';
-      if (['success', 'tip'].includes(rawType)) type = 'success';
-      else if (['warning', 'caution', 'important'].includes(rawType)) type = 'warning';
-      else if (['danger'].includes(rawType)) type = 'danger';
-      else type = 'info';
-
-      const defaultIcons: Record<CalloutType, string> = {
-        info: '💡',
-        success: '✅',
-        warning: '⚠️',
-        danger: '🚨',
-      };
-
-      const icon = (customIcon || '').trim() || defaultIcons[type] || '💡';
-      const cleanedLines = (bodyLines || '')
-        .split(/\r?\n/)
-        .map((l: string) => l.replace(/^>\s?/, ''))
-        .filter((l: string) => l.trim().length > 0);
-
-      const formatInline = (text: string) => {
-        let t = text;
-        t = t.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-        t = t.replace(/`(.*?)`/g, '<code>$1</code>');
-        return t;
-      };
-
-      const contentHtml = cleanedLines.length > 0
-        ? cleanedLines.map((l: string) => `<p>${formatInline(l)}</p>`).join('')
-        : '<p></p>';
-
-      const idx = callouts.length;
-      callouts.push(
-        `<div class="syncnote-callout callout-${type}" data-type="callout" data-callout-type="${type}"><div class="callout-icon" contenteditable="false">${icon}</div><div class="callout-content">${contentHtml}</div></div>`
-      );
-      return `\n__CALLOUT_${idx}__\n`;
-    },
-  );
-
-  const lines = processedWithCallouts.split('\n');
-  const result: string[] = [];
-  let inList = false;
-
-  for (let i = 0; i < lines.length; i++) {
-    let line = lines[i].trim();
-    if (!line) {
-      if (inList) {
-        result.push('</ul>');
-        inList = false;
-      }
-      continue;
-    }
-
-    if (line.startsWith('__CODE_BLOCK_') || line.startsWith('__CALLOUT_')) {
-      if (inList) {
-        result.push('</ul>');
-        inList = false;
-      }
-      result.push(line);
-      continue;
-    }
-    // Format images, bold, and code marks
-    line = line.replace(/!\[(.*?)\]\((.*?)(?:\s+"(.*?)")?\)/g, '<img src="$2" alt="$1" class="my-4 max-w-full rounded-lg border border-[rgba(55,53,47,0.1)] shadow-xs" />');
-    line = line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-    line = line.replace(/`(.*?)`/g, '<code>$1</code>');
-
-    if (line.startsWith('- ') || line.startsWith('* ')) {
-      if (!inList) {
-        result.push('<ul>');
-        inList = true;
-      }
-      result.push(`<li>${line.slice(2)}</li>`);
-      continue;
-    } else if (inList) {
-      result.push('</ul>');
-      inList = false;
-    }
-
-    if (line.startsWith('### ')) {
-      result.push(`<h3>${line.slice(4)}</h3>`);
-    } else if (line.startsWith('## ')) {
-      result.push(`<h2>${line.slice(3)}</h2>`);
-    } else if (line.startsWith('# ')) {
-      result.push(`<h1>${line.slice(2)}</h1>`);
-    } else if (line.startsWith('> ')) {
-      result.push(`<blockquote><p>${line.slice(2)}</p></blockquote>`);
-    } else {
-      result.push(`<p>${line}</p>`);
-    }
-  }
-
-  if (inList) {
-    result.push('</ul>');
-  }
-
-  let finalHtml = result.join('');
-  finalHtml = finalHtml.replace(/__CODE_BLOCK_(\d+)__/g, (_, idx) => codeBlocks[Number(idx)]);
-  finalHtml = finalHtml.replace(/__CALLOUT_(\d+)__/g, (_, idx) => callouts[Number(idx)]);
-
-  return finalHtml;
-}
+const LOCK_TICK_INTERVAL_MS = 1000;
+const PROVIDER_RETRY_DELAY_MS = 2000;
+const LOCK_HEARTBEAT_INTERVAL_MS = 20 * 1000;
+const ATTACHMENT_REFRESH_INTERVAL_MS = 8 * 60 * 1000;
+const COPY_FEEDBACK_DURATION_MS = 1500;
 
 export interface CollabUser {
   id?: string;
@@ -267,31 +151,26 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     return () => unsub();
   }, [docId]);
 
-  // Exclusive Lease Lock State
-  const [lockState, setLockState] = useState<LockState>(() => kbStore.getLockState(docId));
+    const [lockState, setLockState] = useState<LockState>(() => kbStore.getLockState(docId));
   const [lockRemaining, setLockRemaining] = useState<number>(0);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
-  // Slash Command Menu state
-  const [showSlashMenu, setShowSlashMenu] = useState(false);
+    const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [slashMenuPos, setSlashMenuPos] = useState<{ top: number; left: number } | null>(null);
 
-  // Image Upload State
-  const [isUploadingImage, setIsUploadingImage] = useState(false);
+    const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Code Block Floating Copy Button state
-  const [hoveredCodePre, setHoveredCodePre] = useState<{
+    const [hoveredCodePre, setHoveredCodePre] = useState<{
     top: number;
     right: number;
     code: string;
   } | null>(null);
   const [copiedCodeSuccess, setCopiedCodeSuccess] = useState(false);
 
-  // Inline Comment states (Floating Companion Bubble & Popover)
-  const [showCommentCreator, setShowCommentCreator] = useState(false);
+    const [showCommentCreator, setShowCommentCreator] = useState(false);
   const [commentCreatorPos, setCommentCreatorPos] = useState<{ top: number; left: number } | null>(null);
   const [commentCreatorText, setCommentCreatorText] = useState('');
   const [selectedCommentRange, setSelectedCommentRange] = useState<{ from: number; to: number; text: string } | null>(null);
@@ -454,7 +333,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       }
     };
     updateLock();
-    const interval = setInterval(updateLock, 1000);
+    const interval = setInterval(updateLock, LOCK_TICK_INTERVAL_MS);
     const unsub = kbStore.subscribe(updateLock);
     return () => {
       clearInterval(interval);
@@ -462,8 +341,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     };
   }, [docId]);
 
-  // Close menus on outside click
-  useEffect(() => {
+    useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
@@ -537,7 +415,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       setIsSynced(false); setSaveFailed(true);
       if (error instanceof ApiRequestError && error.status < 500) return;
       void cache?.destroy(); cache = undefined;
-      retryTimer = setTimeout(boot, 2000);
+      retryTimer = setTimeout(boot, PROVIDER_RETRY_DELAY_MS);
     }); };
     boot();
     return () => {
@@ -607,8 +485,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     };
   }, [provider, currentUser]);
 
-  // Lock identification logic
-  const myUserId = currentUser.id || apiClient.getCurrentUser()?.id || 'user-current';
+    const myUserId = currentUser.id || apiClient.getCurrentUser()?.id || 'user-current';
   const isLockedByMe =
     lockState.isLocked &&
     (lockState.lockedBy === myUserId ||
@@ -617,22 +494,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const isLockedByOther = lockState.isLocked && !isLockedByMe;
   const isEditorReadOnly = forceReadOnly || serverReadOnly || isLockedByOther || (token ? !isSynced : false);
 
-  // Floating Bubble selection toolbar coordinates
-  const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null);
+    const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null);
   const [isTextSelected, setIsTextSelected] = useState(false);
   const [charCount, setCharCount] = useState<number>(0);
 
-  // 20s heartbeat auto-renewal for current lock holder
   useEffect(() => {
     if (!isLockedByMe) return;
     const heartbeatTimer = setInterval(() => {
       void kbStore.renewLock(docId).catch((error) => console.warn('文档锁续期失败：', error));
-    }, 20000);
+    }, LOCK_HEARTBEAT_INTERVAL_MS);
     return () => clearInterval(heartbeatTimer);
   }, [isLockedByMe, docId]);
 
-  // Dismiss floating bubble toolbar on window scroll
-  useEffect(() => {
+    useEffect(() => {
     const handleScroll = () => {
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed) {
@@ -694,8 +568,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         kbStore.updateContentMd(docId, text);
       }
 
-      // Check for Slash Command trigger '/'
-      const { from } = ed.state.selection;
+            const { from } = ed.state.selection;
       const charBefore = ed.state.doc.textBetween(Math.max(0, from - 1), from, '\n', '\0');
       if (charBefore === '/') {
         const domSelection = window.getSelection();
@@ -716,8 +589,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     },
   }, [internalYdoc, provider]);
 
-  // Keep editor editable state in sync
-  useEffect(() => {
+    useEffect(() => {
     if (!editor || !isSynced) return;
     let stopped = false;
     const refresh = async () => {
@@ -737,7 +609,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       }
     };
     void refresh();
-    const timer = setInterval(() => void refresh(), 8 * 60 * 1000);
+    const timer = setInterval(() => void refresh(), ATTACHMENT_REFRESH_INTERVAL_MS);
     return () => { stopped = true; clearInterval(timer); };
   }, [editor, docId, isSynced]);
 
@@ -791,8 +663,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const handleEditorClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
 
-    // 1. Comment mark click: open companion thread card
-    const markEl = target.closest('.syncnote-comment-mark') as HTMLElement | null;
+        const markEl = target.closest('.syncnote-comment-mark') as HTMLElement | null;
     if (markEl) {
       const commentId = markEl.getAttribute('data-comment-id');
       if (commentId) {
@@ -807,8 +678,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       }
     }
 
-    // 2. Callout icon click: cycle semantic style
-    const calloutIconEl = target.closest('.callout-icon');
+        const calloutIconEl = target.closest('.callout-icon');
     if (calloutIconEl && editor && !isEditorReadOnly) {
       const calloutEl = calloutIconEl.closest('[data-type="callout"]');
       if (calloutEl) {
@@ -2029,7 +1899,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           onClick={() => {
             navigator.clipboard?.writeText(hoveredCodePre.code);
             setCopiedCodeSuccess(true);
-            setTimeout(() => setCopiedCodeSuccess(false), 1500);
+            setTimeout(() => setCopiedCodeSuccess(false), COPY_FEEDBACK_DURATION_MS);
           }}
           className="code-floating-copy-btn px-2.5 py-1 rounded-md bg-[#2d333b]/95 hover:bg-[#373e47] text-gray-200 hover:text-white text-xs font-mono shadow-md border border-white/10 flex items-center gap-1.5 transition-all"
           title="复制代码"

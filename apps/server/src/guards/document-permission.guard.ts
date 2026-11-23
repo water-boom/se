@@ -34,7 +34,7 @@ export class DocumentPermissionGuard implements CanActivate {
       sharePayload,
     );
 
-    // 未授权用户访问独立受限页面统一返回 404（Safe 404 Obfuscation）
+    // 无权限时抛 NotFound，避免响应差异暴露文档 ID 存在性
     if (permission === DocPermission.NONE || (permission as string) === 'NONE') {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
@@ -43,10 +43,7 @@ export class DocumentPermissionGuard implements CanActivate {
     return true;
   }
 
-  /**
-   * 三级权限判定核心逻辑 (COMP-04)
-   * 严格遵循铁律：受控外链分享凭据对已登录用户与匿名访客一视同仁，严禁出现 !userId 阻断
-   */
+  /** 解析文档有效权限。外链凭证优先于成员关系，对匿名与已登录用户同等生效。 */
   public async resolveEffectivePermission(
     docOrId: string | any,
     user?: { userId?: string; id?: string },
@@ -61,7 +58,7 @@ export class DocumentPermissionGuard implements CanActivate {
       return DocPermission.NONE;
     }
 
-    // 1. 第一优先级：受控外链分享凭证（登录用户与匿名访客一视同仁，零阻断）
+    // 外链凭据在登录与未登录时均生效，以支持匿名访客协同
     if (sharePayload && sharePayload.docId === doc.id) {
       return sharePayload.permission === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
     }
@@ -71,7 +68,7 @@ export class DocumentPermissionGuard implements CanActivate {
       return DocPermission.NONE;
     }
 
-    // 2. 第二优先级：空间最高所有者（Owner）具备无条件越过一切隔离特权
+    // 工作区所有者拥有文档最高权限
     const wsMember = await this.prisma.workspaceMember.findUnique({
       where: {
         workspaceId_userId: {
@@ -89,12 +86,11 @@ export class DocumentPermissionGuard implements CanActivate {
       return DocPermission.OWNER;
     }
 
-    // 3. 第三优先级：自底向上就近匹配祖先受限节点的 ACL 白名单（树形门控）
+    // 自底向上匹配最近的受限祖先节点 ACL
     const pathIds = doc.treePath ? doc.treePath.split('/').filter(Boolean) : [];
     if (!pathIds.includes(doc.id)) {
       pathIds.push(doc.id);
     }
-    // 逆序排列：自当前节点向根节点逐级就近向上查找
     const reversePathIds = [...pathIds].reverse();
 
     const restrictedAncestors = await this.prisma.document.findMany({
@@ -107,11 +103,9 @@ export class DocumentPermissionGuard implements CanActivate {
 
     if (restrictedAncestors.length > 0) {
       const restrictedSet = new Set(restrictedAncestors.map((a: { id: string }) => a.id));
-      // 寻找最近的受限节点
       const nearestRestrictedId = reversePathIds.find((id) => restrictedSet.has(id));
 
       if (nearestRestrictedId) {
-        // 仅检查该最近受限节点上的显式 ACL 白名单
         const acl = await this.prisma.documentAcl.findUnique({
           where: {
             docId_userId: {
@@ -122,7 +116,8 @@ export class DocumentPermissionGuard implements CanActivate {
         });
 
         if (!acl) {
-          return DocPermission.NONE; // 被最近的受限父节点阻断，彻底无权
+          // 未在最近受限节点的白名单中
+          return DocPermission.NONE;
         }
 
         const permUpper = (acl.permission || 'READ').toUpperCase();
@@ -132,7 +127,7 @@ export class DocumentPermissionGuard implements CanActivate {
       }
     }
 
-    // 4. 第四优先级：无任何受限阻断，完全继承工作空间成员默认角色
+    // 无受限阻断时继承工作区成员默认角色
     if (wsMember.role === UserRole.ADMIN) {
       return DocPermission.ADMIN;
     }

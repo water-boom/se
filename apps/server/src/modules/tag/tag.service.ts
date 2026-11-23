@@ -19,9 +19,7 @@ export class TagService {
     private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
-  /**
-   * 1. 获取工作空间标签库 (API-25 GET /api/v1/workspaces/:wsId/tags)
-   */
+  /** 查询工作空间可用标签列表。 */
   async getWorkspaceTags(wsId: string, userId: string): Promise<TagDto[]> {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: wsId },
@@ -56,9 +54,7 @@ export class TagService {
     }));
   }
 
-  /**
-   * 2. 新建标签 (API-26 POST /api/v1/workspaces/:wsId/tags)
-   */
+  /** 创建新标签。 */
   async createTag(wsId: string, userId: string, dto: CreateTagRequestDto): Promise<TagDto> {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: wsId },
@@ -116,9 +112,7 @@ export class TagService {
     };
   }
 
-  /**
-   * 3. 更新标签 (API-27 PATCH /api/v1/tags/:tagId)
-   */
+  /** 更新标签名称与样式。 */
   async updateTag(tagId: string, userId: string, dto: UpdateTagRequestDto): Promise<TagDto> {
     const tag = await this.prisma.tag.findUnique({
       where: { id: tagId },
@@ -183,9 +177,7 @@ export class TagService {
     };
   }
 
-  /**
-   * 4. 删除标签 (API-28 DELETE /api/v1/tags/:tagId)
-   */
+  /** 删除标签并解除关联。 */
   async deleteTag(tagId: string, userId: string): Promise<{ success: boolean; tagId: string }> {
     const tag = await this.prisma.tag.findUnique({
       where: { id: tagId },
@@ -216,9 +208,7 @@ export class TagService {
     return { success: true, tagId };
   }
 
-  /**
-   * 5. 为文档绑定标签 (API-29 POST /api/v1/documents/:docId/tags)
-   */
+  /** 为文档关联标签。 */
   async attachTag(docId: string, userId: string, dto: AttachTagRequestDto): Promise<{ success: boolean; docId: string; tagId: string }> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
@@ -263,9 +253,7 @@ export class TagService {
     return { success: true, docId, tagId: dto.tagId };
   }
 
-  /**
-   * 6. 解绑文档标签 (API-30 DELETE /api/v1/documents/:docId/tags/:tagId)
-   */
+  /** 解除文档标签关联。 */
   async detachTag(docId: string, tagId: string, userId: string): Promise<{ success: boolean; docId: string; tagId: string }> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },

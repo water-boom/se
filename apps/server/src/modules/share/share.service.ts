@@ -22,6 +22,10 @@ import {
   SharePermission,
 } from '@syncnote/shared';
 
+const MAX_SHARE_PASSWORD_ATTEMPTS = 5;
+const SHARE_PASSWORD_LOCKOUT_TTL_S = 900;
+const MIN_SHARE_TOKEN_TTL_S = 60;
+
 @Injectable()
 export class ShareService {
   private readonly jwtSecret: string;
@@ -51,9 +55,7 @@ export class ShareService {
     }
   }
 
-  /**
-   * API-50: 签发受控外链公开分享链接
-   */
+  /** 签发文档受控公开分享外链。 */
   async createShare(
     docId: string,
     userId: string,
@@ -98,9 +100,7 @@ export class ShareService {
     };
   }
 
-  /**
-   * API-51: 查询当前文档已签发的所有外链列表
-   */
+  /** 查询文档已签发的所有有效外链列表。 */
   async getSharesByDoc(docId: string, userId: string): Promise<ShareItemDto[]> {
     await this.assertCanManageShares(docId, userId);
 
@@ -121,9 +121,7 @@ export class ShareService {
     }));
   }
 
-  /**
-   * API-52: 手动注销吊销外链
-   */
+  /** 吊销指定分享外链。 */
   async revokeShare(shareId: string, userId: string): Promise<{ success: boolean }> {
     const share = await this.prisma.documentShare.findUnique({
       where: { id: shareId },
@@ -141,9 +139,7 @@ export class ShareService {
     return { success: true };
   }
 
-  /**
-   * API-53: 外部访客读取外链公开元数据（免登录）
-   */
+  /** 读取公开外链元数据，无需登录鉴权。 */
   async getPublicShareMetadata(shareToken: string): Promise<PublicShareMetadata> {
     const share = await this.prisma.documentShare.findUnique({
       where: { shareToken },
@@ -172,9 +168,7 @@ export class ShareService {
     };
   }
 
-  /**
-   * API-54: 外部访客验证密码并获取受限访问凭证 (含连续5次输错IP锁定15分钟防爆破)
-   */
+  /** 校验外链访问密码并签发临时凭证。连续错误触发 IP 限流。 */
   async verifySharePassword(
     shareToken: string,
     password?: string,
@@ -182,17 +176,15 @@ export class ShareService {
   ): Promise<ShareAuthResponse> {
     const rateLimitKey = `ratelimit:share:${shareToken}:${ip}`;
 
-    // 1. 检查 IP 频控封禁
     const failedCountStr = await this.redis.get(rateLimitKey);
     const failedCount = failedCountStr ? parseInt(failedCountStr, 10) : 0;
-    if (failedCount >= 5) {
+    if (failedCount >= MAX_SHARE_PASSWORD_ATTEMPTS) {
       throw new HttpException(
         '连续输错密码超限，该 IP 已被锁定 15 分钟',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
-    // 2. 查询分享记录与时效
     const share = await this.prisma.documentShare.findUnique({
       where: { shareToken },
       include: { document: { select: { isDeleted: true } } },
@@ -206,22 +198,19 @@ export class ShareService {
       throw new NotFoundException('分享链接已过期失效');
     }
 
-    // 3. 校验密码
     if (share.passwordHash) {
       const match = await bcrypt.compare(password || '', share.passwordHash);
       if (!match) {
         const newCount = failedCount + 1;
-        await this.redis.set(rateLimitKey, String(newCount), 'EX', 900);
+        await this.redis.set(rateLimitKey, String(newCount), 'EX', SHARE_PASSWORD_LOCKOUT_TTL_S);
         throw new UnauthorizedException(
-          `提取密码错误，剩余尝试次数：${Math.max(0, 5 - newCount)}`,
+          `提取密码错误，剩余尝试次数：${Math.max(0, MAX_SHARE_PASSWORD_ATTEMPTS - newCount)}`,
         );
       }
     }
 
-    // 校验成功，清除频控计数
     await this.redis.del(rateLimitKey);
 
-    // 4. 签发受限 ShareToken (JWT)
     const payload = {
       docId: share.docId,
       shareToken: share.shareToken,
@@ -233,7 +222,7 @@ export class ShareService {
     let expiresIn: any = '7d';
     if (share.expiresAt) {
       const remainingSec = Math.floor((share.expiresAt.getTime() - Date.now()) / 1000);
-      expiresIn = Math.max(60, remainingSec);
+      expiresIn = Math.max(MIN_SHARE_TOKEN_TTL_S, remainingSec);
     }
 
     const shareAccessToken = this.jwtService.sign(payload, {
