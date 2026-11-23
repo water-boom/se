@@ -10,7 +10,6 @@ import {
   Clock,
   ChevronRight,
   ArrowUpRight,
-  Check,
   FileText,
   FolderOpen,
   FolderTree,
@@ -155,10 +154,69 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             </div>
           </div>
           <div className="sn-welcome-art" aria-hidden="true">
-            <div className="sn-art-orbit" /><div className="sn-art-paper sn-art-paper-back" />
-            <div className="sn-art-paper sn-art-paper-front"><span className="sn-art-document-icon"><BookOpen size={24} /></span><span className="sn-art-label">TEAM KNOWLEDGE</span><strong>把经验，写成下一步。</strong><i /><i /><i /><div className="sn-art-paper-footer"><span>记录 · 连接 · 共创</span><span className="sn-art-check"><Check size={13} /></span></div></div>
-            <span className="sn-art-spark sn-art-spark-one">✳</span><span className="sn-art-spark sn-art-spark-two">✧</span>
-            <div className="sn-art-note"><span className="sn-art-note-icon"><Users size={15} /></span><span>一个团队，更多可能</span></div>
+            <svg
+              className="w-full h-full max-h-[190px] drop-shadow-sm select-none"
+              viewBox="0 0 260 190"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <defs>
+                <linearGradient id="sn-art-card-grad" x1="50" y1="20" x2="200" y2="170" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#ffffff" />
+                  <stop offset="100%" stopColor="#f7faf8" />
+                </linearGradient>
+                <filter id="sn-art-shadow" x="30" y="10" width="180" height="170" filterUnits="userSpaceOnUse">
+                  <feDropShadow dx="0" dy="6" stdDeviation="8" floodColor="#195a47" floodOpacity="0.12" />
+                </filter>
+              </defs>
+
+              {/* Decorative Background Orbits */}
+              <circle cx="160" cy="95" r="75" stroke="#287d67" strokeWidth="1" strokeDasharray="4 4" strokeOpacity="0.25" />
+              <circle cx="160" cy="95" r="50" stroke="#287d67" strokeWidth="1" strokeOpacity="0.15" />
+              
+              {/* Back tilted paper card */}
+              <rect x="75" y="24" width="130" height="140" rx="12" fill="#dcefe7" stroke="#bde0d2" strokeWidth="1" transform="rotate(7 140 94)" opacity="0.8" />
+              
+              {/* Main front knowledge paper */}
+              <g filter="url(#sn-art-shadow)">
+                <rect x="52" y="18" width="136" height="148" rx="12" fill="url(#sn-art-card-grad)" stroke="#e2ece7" strokeWidth="1" />
+                {/* Header Icon Pill */}
+                <rect x="66" y="32" width="28" height="28" rx="7" fill="#e6f0e8" />
+                <path d="M74 41v10c1.5-1 3.5-1 5 0v-10c-1.5-1-3.5-1-5 0z" fill="#287d67" />
+                <path d="M79 41v10c1.5-1 3.5-1 5 0v-10c-1.5-1-3.5-1-5 0z" fill="#195a47" />
+
+                {/* Card Title Lines */}
+                <rect x="102" y="36" width="68" height="7" rx="3.5" fill="#203d32" opacity="0.85" />
+                <rect x="102" y="47" width="46" height="5" rx="2.5" fill="#78867d" opacity="0.6" />
+
+                {/* Content Paragraph Lines */}
+                <rect x="66" y="74" width="108" height="5" rx="2.5" fill="#e2e8e1" />
+                <rect x="66" y="85" width="96" height="5" rx="2.5" fill="#e2e8e1" />
+                <rect x="66" y="96" width="104" height="5" rx="2.5" fill="#e2e8e1" />
+                <rect x="66" y="107" width="72" height="5" rx="2.5" fill="#e2e8e1" />
+
+                {/* Bottom Footer Status Bar */}
+                <line x1="66" y1="126" x2="174" y2="126" stroke="#edf2ee" strokeWidth="1" />
+                <circle cx="73" cy="138" r="4" fill="#287d67" />
+                <rect x="83" y="135" width="48" height="6" rx="3" fill="#287d67" opacity="0.75" />
+                <circle cx="166" cy="138" r="6" fill="#e6f0e8" />
+                <path d="M164 138l1.5 1.5 3-3" stroke="#287d67" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+
+              {/* Floating Knowledge Tag Pill */}
+              <g transform="translate(14, 115)">
+                <rect x="0" y="0" width="88" height="28" rx="8" fill="#ffffff" stroke="#e2ece7" strokeWidth="1" />
+                <circle cx="14" cy="14" r="5" fill="#e6f0e8" />
+                <circle cx="14" cy="14" r="2.5" fill="#287d67" />
+                <rect x="25" y="11" width="48" height="6" rx="3" fill="#203d32" opacity="0.8" />
+              </g>
+
+              {/* Floating Sparkles & Accents */}
+              <circle cx="218" cy="46" r="3" fill="#287d67" opacity="0.6" />
+              <circle cx="228" cy="130" r="4" fill="#d97706" opacity="0.5" />
+              <path d="M38 48L40 43L45 45L40 47L38 52L36 47L31 45L36 43Z" fill="#287d67" opacity="0.4" />
+              <path d="M226 84L227.5 80L231.5 81.5L227.5 83L226 87L224.5 83L220.5 81.5L224.5 80Z" fill="#195a47" opacity="0.4" />
+            </svg>
           </div>
         </section>
 

@@ -26,12 +26,90 @@ export interface DirectoryTreeProps {
   onSelectDoc: (docId: string) => void;
   onAddDoc?: (parentId: string | null, isRestricted?: boolean) => void;
   isCreatingDoc?: boolean;
-  onMoveDoc?: (docId: string, targetParentId: string | null) => void;
+  onMoveDoc?: (
+    docId: string,
+    targetParentId: string | null,
+    prevDocId?: string | null,
+    nextDocId?: string | null,
+  ) => void;
   onRenameDoc?: (docId: string, newTitle: string) => void;
   onDeleteDoc?: (docId: string) => void;
   onToggleFavorite?: (docId: string) => void;
   onToggleLock?: (docId: string) => void;
   onToggleRestricted?: (docId: string) => void;
+}
+
+export function findNodeInTree(list: ExtendedDocNode[], id: string): ExtendedDocNode | null {
+  for (const item of list) {
+    if (item.id === id) return item;
+    if (item.children) {
+      const found = findNodeInTree(item.children as ExtendedDocNode[], id);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+export function isDescendantNode(node: ExtendedDocNode, targetId: string): boolean {
+  if (node.id === targetId) return true;
+  return (node.children as ExtendedDocNode[])?.some((child) => isDescendantNode(child, targetId)) ?? false;
+}
+
+export function calculateDropDestination(
+  nodes: ExtendedDocNode[],
+  draggedId: string,
+  targetId: string,
+  dropPosition: 'inside' | 'top' | 'bottom',
+): {
+  targetParentId: string | null;
+  prevDocId: string | null;
+  nextDocId: string | null;
+} | null {
+  if (!draggedId || !targetId || draggedId === targetId) return null;
+  const draggedNode = findNodeInTree(nodes, draggedId);
+  const targetNode = findNodeInTree(nodes, targetId);
+  if (!draggedNode || !targetNode) return null;
+  if (isDescendantNode(draggedNode, targetId)) return null;
+
+  if (dropPosition === 'inside') {
+    const targetParentId = targetId;
+    const children = ((targetNode.children as ExtendedDocNode[]) || []).filter((n) => n.id !== draggedId);
+    const prevDocId = children.length > 0 ? children[children.length - 1].id : null;
+    const nextDocId = null;
+    return { targetParentId, prevDocId, nextDocId };
+  }
+
+  // 'top' or 'bottom'
+  const targetParentId = targetNode.parentId ?? null;
+  let siblings: ExtendedDocNode[];
+  if (targetParentId) {
+    const parentNode = findNodeInTree(nodes, targetParentId);
+    siblings = ((parentNode?.children as ExtendedDocNode[]) || []).filter((n) => n.id !== draggedId);
+  } else {
+    const isTargetRestricted = Boolean(targetNode.isRestricted);
+    const partition = nodes.filter((n) => Boolean(n.isRestricted) === isTargetRestricted);
+    const rootSiblings = partition.some((n) => n.id === targetId) ? partition : nodes;
+    siblings = rootSiblings.filter((n) => n.id !== draggedId);
+  }
+
+  const targetIdx = siblings.findIndex((n) => n.id === targetId);
+  if (targetIdx === -1) {
+    return { targetParentId, prevDocId: null, nextDocId: null };
+  }
+
+  let prevDocId: string | null = null;
+  let nextDocId: string | null = null;
+
+  if (dropPosition === 'top') {
+    prevDocId = targetIdx > 0 ? siblings[targetIdx - 1].id : null;
+    nextDocId = siblings[targetIdx].id;
+  } else {
+    // 'bottom'
+    prevDocId = siblings[targetIdx].id;
+    nextDocId = targetIdx < siblings.length - 1 ? siblings[targetIdx + 1].id : null;
+  }
+
+  return { targetParentId, prevDocId, nextDocId };
 }
 
 export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
@@ -116,19 +194,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   };
 
   const isDescendant = (node: ExtendedDocNode, targetId: string): boolean => {
-    if (node.id === targetId) return true;
-    return (node.children as ExtendedDocNode[])?.some((child) => isDescendant(child, targetId)) ?? false;
+    return isDescendantNode(node, targetId);
   };
 
   const findNodeInList = (list: ExtendedDocNode[], id: string): ExtendedDocNode | null => {
-    for (const item of list) {
-      if (item.id === id) return item;
-      if (item.children) {
-        const found = findNodeInList(item.children as ExtendedDocNode[], id);
-        if (found) return found;
-      }
-    }
-    return null;
+    return findNodeInTree(list, id);
   };
 
   const teamNodes = nodes.filter((n) => !n.isRestricted);
@@ -242,11 +312,10 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   const handleDrop = (targetId: string, e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (draggedId && draggedId !== targetId) {
-      const draggedNode = findNodeInList(nodes, draggedId);
-      if (!draggedNode || !isDescendant(draggedNode, targetId)) {
-        const targetParentId = dropPosition === 'inside' ? targetId : null;
-        onMoveDoc?.(draggedId, targetParentId);
+    if (draggedId && dropPosition) {
+      const dest = calculateDropDestination(nodes, draggedId, targetId, dropPosition);
+      if (dest) {
+        onMoveDoc?.(draggedId, dest.targetParentId, dest.prevDocId, dest.nextDocId);
       }
     }
     setDraggedId(null);
@@ -285,7 +354,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
       <div key={node.id} className="relative select-none text-sm font-normal">
         {/* Drop indicator top */}
         {isOver && dropPosition === 'top' && (
-          <div className="absolute top-0 left-0 right-0 h-0.5 bg-blue-500 z-10" />
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-[#287d67] shadow-[0_0_8px_rgba(40,125,103,0.5)] rounded-full z-10" />
         )}
 
         <div
@@ -306,11 +375,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           }}
           onDoubleClick={(e) => handleStartRename(node, e)}
           style={{ paddingLeft: `${level * 16 + 8}px` }}
-          className={`group flex items-center pr-2 py-1 my-0.5 cursor-pointer rounded text-xs transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-[#287d67] ${
+          className={`group flex items-center pr-2 py-1 my-0.5 cursor-pointer rounded-md text-xs transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-[#287d67] ${
             isSelected
-              ? 'bg-[#e5eee7] text-[#263c35] font-medium'
-              : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
-          } ${isOver && dropPosition === 'inside' ? 'outline outline-1 outline-[#287d67] bg-[#e5eee7]' : ''}`}
+              ? 'bg-[#e6f0e8] text-[#195a47] font-semibold'
+              : 'text-[#78867d] hover:bg-[#e6f0e8] hover:text-[#203d32]'
+          } ${isOver && dropPosition === 'inside' ? 'outline outline-2 outline-[#287d67] bg-[#e6f0e8]' : ''}`}
         >
           {/* Collapse/Expand Toggle */}
           <button
@@ -420,7 +489,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
         {/* Drop indicator bottom */}
         {isOver && dropPosition === 'bottom' && (
-          <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#287d67] z-10" />
+          <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#287d67] shadow-[0_0_8px_rgba(40,125,103,0.5)] rounded-full z-10" />
         )}
 
         {/* Children Render */}
@@ -516,10 +585,10 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             top: `${Math.min(window.innerHeight - 200, menuPos.y)}px`,
             left: `${Math.min(window.innerWidth - 180, menuPos.x)}px`,
           }}
-          className="z-50 w-44 bg-white border border-[#dfe7e0] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1 text-xs text-[#263c35]"
+          className="z-50 w-48 bg-white/95 backdrop-blur-md border border-[#e2e8e1] rounded-xl shadow-[0_12px_36px_-6px_rgba(28,63,45,0.18)] py-1.5 text-xs text-[#203d32] animate-in fade-in zoom-in-95 duration-100"
         >
-          <div className="px-3 py-1.5 border-b border-[#dfe7e0] font-medium text-[#748079] truncate">
-            {activeMenuDoc.title}
+          <div className="px-3 py-1.5 border-b border-[#e2e8e1] font-semibold text-[#78867d] truncate">
+            {activeMenuDoc.title || '无标题文档'}
           </div>
 
           <button
@@ -528,11 +597,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               onToggleFavorite?.(activeMenuDoc.id);
               setMenuDocId(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] transition-colors duration-150"
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e6f0e8] hover:text-[#195a47] transition-colors duration-150"
           >
             <Star
               size={14}
-              className={activeMenuDoc.isFavorite ? 'text-amber-500 fill-amber-500' : 'text-[#748079]'}
+              className={activeMenuDoc.isFavorite ? 'text-amber-500 fill-amber-500' : 'text-[#78867d]'}
             />
             <span>{activeMenuDoc.isFavorite ? '取消收藏' : '加入收藏夹'}</span>
           </button>
@@ -540,9 +609,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           <button
             type="button"
             onClick={(e) => handleStartRename(activeMenuDoc, e)}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] transition-colors duration-150"
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e6f0e8] hover:text-[#195a47] transition-colors duration-150"
           >
-            <Edit2 size={14} className="text-[#748079]" />
+            <Edit2 size={14} className="text-[#78867d]" />
             <span>重命名 (Enter)</span>
           </button>
 
@@ -552,9 +621,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               navigator.clipboard?.writeText?.(window.location.href);
               setMenuDocId(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] transition-colors duration-150"
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e6f0e8] hover:text-[#195a47] transition-colors duration-150"
           >
-            <Copy size={14} className="text-[#748079]" />
+            <Copy size={14} className="text-[#78867d]" />
             <span>复制页面链接</span>
           </button>
 
@@ -565,11 +634,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               onToggleRestricted?.(activeMenuDoc.id);
               setMenuDocId(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] transition-colors duration-150"
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e6f0e8] hover:text-[#195a47] transition-colors duration-150"
           >
             <Shield
               size={14}
-              className={activeMenuDoc.isRestricted ? 'text-blue-500' : 'text-[#748079]'}
+              className={activeMenuDoc.isRestricted ? 'text-blue-500' : 'text-[#78867d]'}
             />
             <span>{activeMenuDoc.isRestricted ? '转为团队文档' : '设为私人草稿 (仅自己可见)'}</span>
           </button>
@@ -583,7 +652,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                   onToggleLock?.(activeMenuDoc.id);
                   setMenuDocId(null);
                 }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] text-amber-800 transition-colors duration-150"
+                className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e6f0e8] text-amber-800 transition-colors duration-150"
               >
                 <Unlock size={14} className="text-amber-600" />
                 <span>退出专心编辑模式</span>
@@ -601,14 +670,14 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 onToggleLock?.(activeMenuDoc.id);
                 setMenuDocId(null);
               }}
-              className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e5eee7] text-[#263c35] transition-colors duration-150"
+              className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[#e6f0e8] text-[#203d32] transition-colors duration-150"
             >
-              <Lock size={14} className="text-[#748079]" />
+              <Lock size={14} className="text-[#78867d]" />
               <span>开启专心编辑模式</span>
             </button>
           )}
 
-          <div className="my-1 border-t border-[#dfe7e0]" />
+          <div className="my-1 border-t border-[#e2e8e1]" />
 
           <button
             type="button"

@@ -1,0 +1,3470 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SyncNote — 商业级三栏黄金流体知识库 (Zenith Obsidian & Papercraft Layout Masterpiece)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    /* ==========================================================================
+       1. 现代化多维设计系统 Design Tokens & CSS Variables
+       ========================================================================== */
+    :root,
+    [data-theme="light"] {
+      /* Papercraft Warmth (手工暖米纸与松墨) */
+      --bg-base: #fcfbf9;
+      --bg-sidebar: #f7f5f0;
+      --bg-surface: #ffffff;
+      --bg-surface-elevated: #ffffff;
+      --bg-surface-overlay: rgba(252, 251, 249, 0.88);
+      --bg-hover: rgba(23, 33, 26, 0.05);
+      --bg-active: rgba(16, 185, 129, 0.12);
+      
+      --border-subtle: #e8e5de;
+      --border-strong: #d6d1c6;
+      --border-glow: rgba(16, 185, 129, 0.35);
+      
+      --text-primary: #17211a;
+      --text-secondary: #4a5950;
+      --text-muted: #78867d;
+      
+      --accent: #059669;
+      --accent-hover: #047857;
+      --accent-glow: rgba(5, 150, 105, 0.28);
+      --accent-light: #e6f6f0;
+      --accent-violet: #7c3aed;
+      
+      --shadow-sm: 0 2px 6px -1px rgba(23, 33, 26, 0.06);
+      --shadow-md: 0 10px 28px -6px rgba(23, 33, 26, 0.1);
+      --shadow-lg: 0 20px 42px -10px rgba(23, 33, 26, 0.16);
+      --shadow-drag: 0 24px 48px -8px rgba(23, 33, 26, 0.25), 0 0 0 1px rgba(5, 150, 105, 0.2);
+      
+      --tree-guide: rgba(23, 33, 26, 0.12);
+      --mesh-1: rgba(16, 185, 129, 0.22);
+      --mesh-2: rgba(139, 92, 246, 0.15);
+      --card-gradient: linear-gradient(135deg, rgba(255,255,255,0.95), rgba(247,245,240,0.7));
+      --pill-bg: rgba(255, 255, 255, 0.94);
+      --table-header-bg: rgba(23, 33, 26, 0.03);
+    }
+
+    [data-theme="dark"] {
+      /* Zenith Obsidian Dark (曜石深空与冷杉极光) */
+      --bg-base: #090a0f;
+      --bg-sidebar: #0e111a;
+      --bg-surface: #141824;
+      --bg-surface-elevated: #1c2233;
+      --bg-surface-overlay: rgba(9, 10, 15, 0.88);
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --bg-active: rgba(16, 185, 129, 0.14);
+      
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --border-glow: rgba(16, 185, 129, 0.45);
+      
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      
+      --accent: #10b981;
+      --accent-hover: #34d399;
+      --accent-glow: rgba(16, 185, 129, 0.4);
+      --accent-light: rgba(16, 185, 129, 0.15);
+      --accent-violet: #8b5cf6;
+      
+      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.45);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.65);
+      --shadow-lg: 0 24px 52px -10px rgba(0, 0, 0, 0.85);
+      --shadow-drag: 0 32px 64px -12px rgba(0, 0, 0, 0.9), 0 0 28px rgba(16, 185, 129, 0.4);
+      
+      --tree-guide: rgba(255, 255, 255, 0.09);
+      --mesh-1: rgba(16, 185, 129, 0.22);
+      --mesh-2: rgba(139, 92, 246, 0.18);
+      --card-gradient: linear-gradient(135deg, rgba(28, 34, 51, 0.92), rgba(20, 24, 36, 0.65));
+      --pill-bg: rgba(24, 30, 44, 0.92);
+      --table-header-bg: rgba(255, 255, 255, 0.04);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      transition: background-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), color 0.25s ease;
+      user-select: none;
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+    /* ==========================================================================
+       2. 整体三栏布局 Shell (Left Sidebar | Main Stage | Right Inspector)
+       ========================================================================== */
+    .app-shell {
+      display: flex;
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* 左侧边栏 */
+    .sidebar {
+      width: 280px;
+      min-width: 220px;
+      max-width: 460px;
+      height: 100vh;
+      background-color: var(--bg-sidebar);
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      position: relative;
+      transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.25s ease;
+      z-index: 25;
+    }
+
+    .sidebar.collapsed {
+      width: 0 !important;
+      min-width: 0 !important;
+      border-right-color: transparent;
+      overflow: hidden;
+    }
+
+    /* 侧栏拉伸把手 */
+    .resizer-handle {
+      position: absolute;
+      top: 0;
+      right: -4px;
+      width: 8px;
+      height: 100%;
+      cursor: col-resize;
+      z-index: 35;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .resizer-handle::after {
+      content: '';
+      width: 2px;
+      height: 100%;
+      background: transparent;
+      transition: background-color 0.18s, box-shadow 0.18s;
+    }
+    .resizer-handle:hover::after,
+    .resizer-handle.resizing::after {
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    .width-tooltip {
+      position: absolute;
+      right: -45px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: var(--bg-surface-elevated);
+      color: var(--accent);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-glow);
+      box-shadow: var(--shadow-md);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .resizer-handle.resizing .width-tooltip { opacity: 1; }
+
+    /* 侧边栏顶部空间切换区 */
+    .sidebar-header {
+      padding: 14px 14px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .workspace-switcher {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 8px;
+      margin: -5px -8px;
+      border-radius: 9px;
+      cursor: pointer;
+      flex: 1;
+      transition: background 0.15s ease;
+    }
+    .workspace-switcher:hover { background: var(--bg-hover); }
+
+    .brand-cube {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-violet));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      box-shadow: 0 3px 10px var(--accent-glow);
+      flex-shrink: 0;
+    }
+
+    .brand-titles {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .brand-name {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: -0.3px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .brand-caption {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .action-icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+      flex-shrink: 0;
+    }
+    .action-icon-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+      border-color: var(--border-subtle);
+      transform: scale(1.05);
+    }
+    .action-icon-btn.active {
+      background: var(--bg-active);
+      color: var(--accent);
+      border-color: var(--border-glow);
+    }
+
+    /* 快捷入口区 */
+    .sidebar-shortcuts {
+      padding: 10px 10px 4px;
+    }
+    .shortcut-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      margin-bottom: 2px;
+    }
+    .shortcut-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .shortcut-item.active { background: var(--bg-active); color: var(--accent); font-weight: 600; }
+
+    .sidebar-section-title {
+      padding: 12px 14px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* 目录树滚动区 */
+    .tree-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 8px 16px;
+      position: relative;
+    }
+
+    .tree-item-wrapper {
+      position: relative;
+      margin-bottom: 2px;
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* L形垂直导引线 */
+    .tree-guide-line {
+      position: absolute;
+      left: 17px;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background-color: var(--tree-guide);
+      pointer-events: none;
+    }
+
+    .tree-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      position: relative;
+      background: transparent;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+    }
+    .tree-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .tree-item.selected {
+      background: var(--bg-active);
+      color: var(--accent);
+      font-weight: 600;
+      border-color: var(--border-glow);
+    }
+
+    .tree-item-icon {
+      font-size: 14px;
+      width: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .tree-item-title {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tree-drag-grip {
+      opacity: 0;
+      color: var(--text-muted);
+      cursor: grab;
+      display: flex;
+      align-items: center;
+      transition: opacity 0.15s ease;
+    }
+    .tree-item:hover .tree-drag-grip { opacity: 0.6; }
+    .tree-drag-grip:hover { opacity: 1 !important; color: var(--accent); }
+
+    .tree-item.is-dragging {
+      opacity: 0.3;
+      background: var(--bg-hover);
+      border: 1px dashed var(--accent);
+    }
+
+    /* 侧边栏固定底部底座 */
+    .sidebar-bottom-dock {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-sidebar);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .storage-quota-widget {
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+    }
+    .storage-quota-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+    .storage-quota-bar {
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      overflow: hidden;
+    }
+    .storage-quota-fill {
+      width: 14%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-violet));
+      border-radius: 999px;
+    }
+
+    .user-profile-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .user-profile-card:hover { background: var(--bg-hover); }
+
+    .user-info-cluster {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .user-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #059669, #10b981);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid var(--border-glow);
+    }
+    .user-name-box {
+      display: flex;
+      flex-direction: column;
+    }
+    .user-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .user-plan {
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       3. 主内容舞台 (Main Editor Stage)
+       ========================================================================== */
+    .main-stage {
+      flex: 1;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+      background-color: var(--bg-base);
+      transition: margin 0.25s ease;
+    }
+
+    /* 顶部毛玻璃导航条 */
+    .top-navbar {
+      height: 52px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-surface-overlay);
+      backdrop-filter: blur(20px);
+      z-index: 15;
+      flex-shrink: 0;
+      transition: background-color 0.25s ease;
+    }
+
+    .navbar-zone-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 220px;
+    }
+
+    .nav-breadcrumbs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .crumb-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      transition: color 0.15s ease;
+    }
+    .crumb-item:hover { color: var(--text-primary); }
+    .crumb-active { color: var(--text-primary); font-weight: 600; }
+
+    /* 中部全局 Spotlight 搜索条触发器 */
+    .navbar-zone-center {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      max-width: 320px;
+    }
+
+    .spotlight-search-trigger {
+      width: 100%;
+      height: 32px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+      cursor: pointer;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .spotlight-search-trigger:hover {
+      border-color: var(--accent);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-md);
+      transform: translateY(-1px);
+    }
+    .search-keycap {
+      margin-left: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: var(--bg-hover);
+      border: 1px solid var(--border-subtle);
+    }
+
+    /* 右侧协同与控制动作区 */
+    .navbar-zone-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 260px;
+      justify-content: flex-end;
+    }
+
+    /* 协作者头像栈 */
+    .collaborator-stack {
+      display: flex;
+      align-items: center;
+      padding-right: 4px;
+    }
+    .collab-avatar {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid var(--bg-surface);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      color: #fff;
+      margin-left: -6px;
+      cursor: pointer;
+      transition: transform 0.15s ease, z-index 0.15s;
+      position: relative;
+    }
+    .collab-avatar:first-child { margin-left: 0; }
+    .collab-avatar:hover { transform: scale(1.18); z-index: 10; }
+    .collab-more-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--bg-hover);
+      border: 2px solid var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 10px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-left: -6px;
+      cursor: pointer;
+    }
+
+    /* 云端保存指示灯 */
+    .cloud-heartbeat {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+    .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      position: relative;
+    }
+    .pulse-dot::after {
+      content: '';
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      background: var(--accent);
+      opacity: 0.4;
+      animation: pulse-ring 2s infinite cubic-bezier(0.24, 0, 0.38, 1);
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.8); opacity: 0.8; }
+      100% { transform: scale(2.2); opacity: 0; }
+    }
+
+    .primary-share-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 12px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 2px 10px var(--accent-glow);
+      transition: all 0.18s ease;
+    }
+    .primary-share-btn:hover {
+      background: var(--accent-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 14px var(--accent-glow);
+    }
+
+    /* 滚动画布 */
+    .editor-scroll-stage {
+      flex: 1;
+      overflow-y: auto;
+      position: relative;
+      scroll-behavior: smooth;
+    }
+
+    /* 防跳动自适应封面 */
+    .cover-container {
+      width: 100%;
+      height: 180px;
+      position: relative;
+      overflow: hidden;
+      background: radial-gradient(at 15% 25%, var(--mesh-1) 0px, transparent 55%),
+                  radial-gradient(at 85% 20%, var(--mesh-2) 0px, transparent 55%),
+                  linear-gradient(135deg, var(--bg-surface-elevated), var(--bg-base));
+      border-bottom: 1px solid var(--border-subtle);
+      transition: background 0.4s ease;
+    }
+    .cover-actions {
+      position: absolute;
+      right: 24px;
+      bottom: 14px;
+      display: flex;
+      gap: 8px;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .cover-container:hover .cover-actions { opacity: 1; }
+    .cover-action-btn {
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(8px);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.15s ease;
+    }
+    .cover-action-btn:hover { background: rgba(0, 0, 0, 0.85); }
+
+    /* 正文容器舞台 */
+    .document-body-stage {
+      max-width: 840px;
+      margin: 0 auto;
+      padding: 0 40px 140px;
+      position: relative;
+      transition: max-width 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .document-body-stage.full-width {
+      max-width: 1200px;
+      padding: 0 60px 140px;
+    }
+
+    /* Emoji 徽章 */
+    .doc-icon-badge {
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--shadow-md);
+      font-size: 38px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: -36px;
+      position: relative;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s;
+    }
+    .doc-icon-badge:hover {
+      transform: scale(1.08) translateY(-2px);
+      box-shadow: var(--shadow-lg);
+    }
+
+    /* 大标题 */
+    .doc-main-title {
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      font-size: 34px;
+      font-weight: 800;
+      letter-spacing: -0.8px;
+      line-height: 1.25;
+      margin: 18px 0 16px;
+      color: var(--text-primary);
+      outline: none;
+      border: none;
+      background: transparent;
+      width: 100%;
+    }
+
+    /* 结构化属性元数据面板 */
+    .doc-properties-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 8px 16px;
+      padding: 12px 14px;
+      margin-bottom: 24px;
+      border-radius: 10px;
+      background: var(--bg-hover);
+      border: 1px solid var(--border-subtle);
+    }
+    .property-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .property-label {
+      color: var(--text-muted);
+      width: 60px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .property-value-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 500;
+      font-size: 11px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .property-value-pill:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .status-dot-amber { width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; }
+    .status-dot-emerald { width: 6px; height: 6px; border-radius: 50%; background: #10b981; }
+
+    /* 块级列表与双把手 */
+    .editor-block-list {
+      position: relative;
+    }
+
+    .editor-block {
+      position: relative;
+      padding: 6px 0;
+      margin: 3px 0;
+      border-radius: 7px;
+      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s;
+    }
+
+    .block-gutter-controls {
+      position: absolute;
+      left: -48px;
+      top: 8px;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      opacity: 0;
+      transition: opacity 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .editor-block:hover .block-gutter-controls { opacity: 0.85; }
+    .block-gutter-controls:hover { opacity: 1 !important; }
+
+    .gutter-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .gutter-btn:hover {
+      background: var(--bg-hover);
+      color: var(--accent);
+    }
+    .gutter-btn.grip { cursor: grab; }
+
+    .editor-block.is-block-dragging {
+      opacity: 0.3;
+      background: var(--bg-hover);
+      border-radius: 7px;
+    }
+    .editor-block.block-displaced-down {
+      transform: translateY(44px);
+    }
+
+    .p-text {
+      font-size: 15px;
+      line-height: 1.75;
+      color: var(--text-primary);
+      outline: none;
+    }
+
+    /* 标题高亮脉冲动画 (Click-to-Scroll Pulse) */
+    @keyframes heading-highlight-pulse {
+      0% { background: transparent; }
+      20% { background: var(--accent-light); border-radius: 6px; }
+      100% { background: transparent; }
+    }
+    .heading-pulsing {
+      animation: heading-highlight-pulse 1.4s ease-out;
+    }
+
+    .h2-heading {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.4px;
+      color: var(--text-primary);
+      margin-top: 24px;
+      margin-bottom: 8px;
+      scroll-margin-top: 76px;
+      padding: 2px 4px;
+      margin-left: -4px;
+      transition: background-color 0.3s ease;
+    }
+
+    .h3-heading {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+      color: var(--text-primary);
+      margin-top: 18px;
+      margin-bottom: 6px;
+      scroll-margin-top: 76px;
+      padding: 2px 4px;
+      margin-left: -4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .callout-box {
+      background: var(--card-gradient);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 12px 16px;
+      display: flex;
+      gap: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .callout-icon { font-size: 18px; flex-shrink: 0; }
+    .callout-content { font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
+
+    .code-card {
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      overflow: hidden;
+      margin: 10px 0;
+      box-shadow: var(--shadow-sm);
+    }
+    .code-header {
+      padding: 7px 12px;
+      background: rgba(0, 0, 0, 0.15);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .code-traffic-lights { display: flex; gap: 6px; }
+    .traffic-dot { width: 9px; height: 9px; border-radius: 50%; }
+    .traffic-red { background: #ef4444; }
+    .traffic-yellow { background: #f59e0b; }
+    .traffic-green { background: #10b981; }
+
+    .code-body {
+      padding: 12px 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--text-primary);
+      overflow-x: auto;
+    }
+
+    /* 现代多维表格组件 (Notion-like Bitable Preview) */
+    .notion-table-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      overflow: hidden;
+      margin: 14px 0;
+      box-shadow: var(--shadow-sm);
+    }
+    .notion-table-header {
+      padding: 8px 14px;
+      background: var(--table-header-bg);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .notion-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      text-align: left;
+    }
+    .notion-table th {
+      padding: 8px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--table-header-bg);
+    }
+    .notion-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+    }
+    .notion-table tr:last-child td {
+      border-bottom: none;
+    }
+    .notion-table tr:hover td {
+      background: var(--bg-hover);
+    }
+    .tag-chip {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .tag-chip-emerald { background: rgba(16,185,129,0.15); color: #10b981; }
+    .tag-chip-violet { background: rgba(139,92,246,0.15); color: #8b5cf6; }
+    .tag-chip-blue { background: rgba(59,130,246,0.15); color: #3b82f6; }
+
+    /* 任务清单交互块 */
+    .todo-list-block {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 8px 0;
+    }
+    .todo-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      color: var(--text-primary);
+    }
+    .todo-checkbox {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      border: 1.5px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+    .todo-checkbox.checked {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .todo-text.checked {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    /* 磁吸对准呼吸流光线 */
+    .magnetic-drop-indicator {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent) 15%, var(--accent) 85%, transparent);
+      box-shadow: 0 0 12px var(--accent);
+      pointer-events: none;
+      z-index: 50;
+      display: none;
+      border-radius: 2px;
+      animation: pulse-line 1.2s infinite ease-in-out;
+    }
+    .magnetic-drop-indicator::before,
+    .magnetic-drop-indicator::after {
+      content: '';
+      position: absolute;
+      top: -3px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+    .magnetic-drop-indicator::before { left: 8px; }
+    .magnetic-drop-indicator::after { right: 8px; }
+
+    /* 拖拽幽灵卡片 */
+    .dragging-ghost {
+      position: fixed;
+      pointer-events: none;
+      z-index: 9999;
+      background: var(--bg-surface-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-glow);
+      border-radius: 9px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: var(--shadow-drag);
+      cursor: grabbing;
+      backdrop-filter: blur(20px);
+      transition: transform 0.06s ease;
+      will-change: transform, left, top;
+    }
+
+    .tree-item-wrapper.displaced-down { transform: translateY(38px); }
+
+    /* ==========================================================================
+       6. 极致大纲系统 (Industrial-grade Soulful TOC & Floating Minimap HUD)
+       ========================================================================== */
+    .inspector-drawer {
+      width: 320px;
+      height: 100vh;
+      background: var(--bg-sidebar);
+      border-left: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      transition: width 0.24s cubic-bezier(0.16, 1, 0.3, 1), margin-right 0.24s ease;
+      z-index: 20;
+      position: relative;
+    }
+    .inspector-drawer.collapsed {
+      width: 0 !important;
+      border-left-color: transparent;
+      overflow: hidden;
+      margin-right: -1px;
+    }
+
+    /* 抽屉头部 */
+    .inspector-header {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .segmented-control {
+      display: flex;
+      background: var(--bg-hover);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      gap: 2px;
+    }
+    .segmented-tab-btn {
+      flex: 1;
+      padding: 5px 0;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      border: none;
+      background: transparent;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      text-align: center;
+      white-space: nowrap;
+    }
+    .segmented-tab-btn:hover { color: var(--text-primary); }
+    .segmented-tab-btn.active {
+      background: var(--bg-surface-elevated);
+      color: var(--text-primary);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+    }
+
+    .inspector-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 12px 28px;
+    }
+
+    /* 动态阅读仪表盘卡片 */
+    .toc-radar-card {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .radar-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+    }
+    .radar-current-chapter {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .radar-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--bg-active);
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border-glow);
+    }
+    .progress-bar-bg {
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      overflow: hidden;
+      position: relative;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-violet));
+      border-radius: 999px;
+      transition: width 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 0 8px var(--accent-glow);
+    }
+
+    /* 大纲工具栏：搜索与一键折叠 */
+    .toc-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .toc-search-input-wrap {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .toc-search-input-wrap svg {
+      position: absolute;
+      left: 8px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+    .toc-search-input {
+      width: 100%;
+      height: 28px;
+      padding: 0 8px 0 26px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      color: var(--text-primary);
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    .toc-search-input:focus {
+      border-color: var(--accent);
+    }
+    .toc-tool-btn {
+      height: 28px;
+      padding: 0 7px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      font-size: 11px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.15s ease;
+    }
+    .toc-tool-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    /* 树形大纲轨道系统 */
+    .toc-tree-container {
+      position: relative;
+      padding-left: 14px;
+      user-select: none;
+    }
+    .toc-rail-line {
+      position: absolute;
+      left: 5px;
+      top: 6px;
+      bottom: 6px;
+      width: 1.5px;
+      background: var(--border-strong);
+      border-radius: 999px;
+    }
+    .toc-active-glider {
+      position: absolute;
+      left: 4px;
+      width: 3.5px;
+      height: 24px;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+      border-radius: 999px;
+      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), height 0.18s ease;
+      transform: translateY(0);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* 大纲节点条目 */
+    .toc-node-wrapper {
+      position: relative;
+      margin-bottom: 2px;
+      transition: opacity 0.2s ease, max-height 0.25s ease;
+    }
+    .toc-node-wrapper.filtered-out {
+      display: none !important;
+    }
+    .toc-node-wrapper.is-collapsed .toc-children-box {
+      max-height: 0;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .toc-node {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      line-height: 1.4;
+    }
+    .toc-node:hover {
+      color: var(--text-primary);
+      background: var(--bg-hover);
+    }
+    .toc-node.active {
+      color: var(--accent);
+      font-weight: 600;
+      background: var(--bg-active);
+    }
+    .toc-node.active .toc-node-title {
+      color: var(--accent);
+    }
+
+    /* 层级与折叠小箭头 */
+    .toc-collapse-caret {
+      width: 14px;
+      height: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-radius: 3px;
+      transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), color 0.15s ease;
+      flex-shrink: 0;
+    }
+    .toc-collapse-caret:hover {
+      color: var(--text-primary);
+      background: var(--bg-hover);
+    }
+    .toc-node-wrapper.is-collapsed .toc-collapse-caret {
+      transform: rotate(-90deg);
+    }
+    .toc-collapse-caret.hidden-caret {
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /* 层级缩进 */
+    .toc-level-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: var(--border-subtle);
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .toc-node.active .toc-level-tag {
+      background: var(--accent-glow);
+      color: var(--accent);
+    }
+
+    .toc-node-title {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+    }
+    .toc-node.h1 .toc-node-title { font-weight: 600; font-size: 12.5px; }
+    .toc-node.h2 { padding-left: 14px; }
+    .toc-node.h2 .toc-node-title { font-size: 12px; }
+    .toc-node.h3 { padding-left: 24px; }
+    .toc-node.h3 .toc-node-title { font-size: 11px; color: var(--text-muted); }
+
+    /* 悬停微动作胶囊 */
+    .toc-actions-capsule {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      opacity: 0;
+      transform: translateX(4px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      flex-shrink: 0;
+    }
+    .toc-node:hover .toc-actions-capsule {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    .toc-action-micro-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .toc-action-micro-btn:hover {
+      background: var(--border-strong);
+      color: var(--accent);
+    }
+    .toc-time-badge {
+      font-size: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text-muted);
+      padding: 0 4px;
+    }
+
+    /* 子章节容器 */
+    .toc-children-box {
+      transition: max-height 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease;
+      overflow: hidden;
+    }
+
+    /* ==========================================================================
+       6.1 正文右侧悬浮轻量微缩指示轨 (Floating Minimap HUD)
+       ========================================================================== */
+    .floating-minimap-hud {
+      position: fixed;
+      right: 18px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+      z-index: 18;
+      padding: 8px 6px;
+      background: var(--bg-surface-overlay);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border-glow);
+      border-radius: 999px;
+      box-shadow: 0 8px 24px -4px rgba(0,0,0,0.25);
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      user-select: none;
+    }
+    .inspector-drawer:not(.collapsed) ~ .floating-minimap-hud,
+    body.drawer-open .floating-minimap-hud {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-50%) translateX(20px);
+    }
+
+    .minimap-toggle-top {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      margin-bottom: 2px;
+    }
+    .minimap-toggle-top:hover {
+      color: var(--accent);
+      background: var(--bg-hover);
+    }
+
+    .minimap-tick-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      height: 16px;
+      cursor: pointer;
+      padding: 0 4px;
+    }
+    .minimap-tick-bar {
+      height: 3px;
+      width: 12px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .minimap-tick-item.h1 .minimap-tick-bar { width: 18px; height: 3.5px; }
+    .minimap-tick-item.h2 .minimap-tick-bar { width: 13px; }
+    .minimap-tick-item.h3 .minimap-tick-bar { width: 8px; opacity: 0.7; }
+
+    .minimap-tick-item:hover .minimap-tick-bar {
+      width: 22px;
+      background: var(--text-primary);
+    }
+    .minimap-tick-item.active .minimap-tick-bar {
+      width: 26px;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    /* 悬浮预览卡片 Tooltip */
+    .minimap-preview-card {
+      position: absolute;
+      right: 32px;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-glow);
+      border-radius: 8px;
+      padding: 6px 10px;
+      box-shadow: var(--shadow-lg);
+      backdrop-filter: blur(20px);
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateX(8px) scale(0.95);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text-primary);
+      z-index: 100;
+    }
+    .minimap-tick-item:hover .minimap-preview-card {
+      opacity: 1;
+      transform: translateX(0) scale(1);
+    }
+    .minimap-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: var(--bg-hover);
+      color: var(--accent);
+    }
+
+    /* ==========================================================================
+       6.2 左侧知识库树结构升级 (企业级多分区与悬浮操作)
+       ========================================================================== */
+    .sidebar-tree-section-header {
+      padding: 8px 10px 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .sidebar-tree-section-header:hover {
+      color: var(--text-secondary);
+    }
+    .sidebar-item-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      opacity: 0;
+      transition: opacity 0.12s ease;
+      margin-left: auto;
+    }
+    .tree-item:hover .sidebar-item-actions {
+      opacity: 1;
+    }
+    .sidebar-action-btn {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .sidebar-action-btn:hover {
+      background: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    /* ==========================================================================
+       7. 模态层：Spotlight 搜索 (Cmd+K) 与 斜杠菜单 (Slash Menu)
+       ========================================================================== */
+    .spotlight-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(12px);
+      z-index: 99999;
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 14vh;
+      animation: fade-in 0.15s ease;
+    }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+    .spotlight-dialog {
+      width: 580px;
+      max-width: 90vw;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-glow);
+      border-radius: 14px;
+      box-shadow: var(--shadow-lg), 0 0 32px var(--accent-glow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .spotlight-input-box {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .spotlight-input {
+      flex: 1;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 15px;
+      font-weight: 500;
+    }
+    .spotlight-results {
+      max-height: 340px;
+      overflow-y: auto;
+      padding: 8px;
+    }
+    .spotlight-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .spotlight-item:hover, .spotlight-item.highlight {
+      background: var(--bg-active);
+      color: var(--accent);
+    }
+
+    .slash-menu-popup {
+      position: absolute;
+      width: 240px;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-glow);
+      border-radius: 12px;
+      box-shadow: var(--shadow-lg);
+      padding: 6px;
+      z-index: 1000;
+      display: none;
+      animation: pop-island 0.15s ease;
+    }
+    .slash-group-title {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      padding: 4px 8px;
+      text-transform: uppercase;
+    }
+    .slash-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .slash-item:hover, .slash-item.active {
+      background: var(--bg-active);
+      color: var(--accent);
+    }
+
+    .floating-island-toolbar {
+      position: fixed;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 8px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      border: 1px solid var(--border-glow);
+      box-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.35), 0 0 20px var(--accent-glow);
+      backdrop-filter: blur(20px);
+      z-index: 1000;
+      animation: pop-island 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes pop-island {
+      from { opacity: 0; transform: translateY(6px) scale(0.95); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .island-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .island-btn:hover { background: var(--bg-hover); color: var(--accent); transform: scale(1.1); }
+    .island-divider { width: 1px; height: 14px; background: var(--border-strong); margin: 0 2px; }
+    .island-ai-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 0 10px;
+      height: 28px;
+      border-radius: 999px;
+      border: none;
+      background: linear-gradient(135deg, var(--accent), var(--accent-violet));
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 2px 10px var(--accent-glow);
+      transition: all 0.15s ease;
+    }
+    .island-ai-btn:hover { transform: scale(1.05); filter: brightness(1.1); }
+
+    .toast-pill {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      opacity: 0;
+      padding: 8px 18px;
+      border-radius: 999px;
+      background: var(--bg-surface-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-glow);
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: var(--shadow-lg);
+      backdrop-filter: blur(16px);
+      pointer-events: none;
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 999999;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .toast-pill.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+  </style>
+</head>
+<body>
+
+  <div class="app-shell" id="appShell">
+    
+    <!-- ======================================================================
+         1. 左侧边栏 (Sidebar with Dynamic Resizing & Pinned Bottom Dock)
+         ====================================================================== -->
+    <aside class="sidebar" id="sidebar">
+      
+      <!-- 拖拽缩放把手 -->
+      <div class="resizer-handle" id="resizerHandle" title="双击重置宽度，拖动调整">
+        <span class="width-tooltip" id="widthTooltip">280px</span>
+      </div>
+
+      <!-- 品牌与工作空间切换 -->
+      <div class="sidebar-header">
+        <div class="workspace-switcher" onclick="showToast('当前空间：研发工程核心空间 · 切换空间功能就绪')">
+          <div class="brand-cube">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"></path>
+              <path d="M6 6h10"></path>
+              <path d="M6 10h10"></path>
+            </svg>
+          </div>
+          <div class="brand-titles">
+            <div class="brand-name">
+              <span>SyncNote</span>
+              <span style="font-size: 11px; opacity: 0.6;">▾</span>
+            </div>
+            <div class="brand-caption">研发工程核心空间</div>
+          </div>
+        </div>
+        <button class="action-icon-btn" onclick="toggleSidebar()" title="折叠侧边栏 (Cmd+\)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>
+            <line x1="9" x2="9" y1="3" y2="21"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- 快捷入口 -->
+      <div class="sidebar-shortcuts">
+        <div class="shortcut-item active" onclick="showToast('正在查看主工作台')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>空间中枢工作台</span>
+        </div>
+        <div class="shortcut-item" onclick="openSpotlight()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span>全局检索 / 命令</span>
+          <span style="margin-left: auto; font-size: 10px; color: var(--text-muted); font-family: monospace;">⌘K</span>
+        </div>
+      </div>
+
+      <!-- 分组 1: 星标与收藏 (Favorites) -->
+      <div class="sidebar-tree-section-header">
+        <span>⭐️ 星标收藏</span>
+      </div>
+      <div style="padding: 2px 8px 6px;">
+        <div class="tree-item-wrapper" data-id="doc-fav-1">
+          <div class="tree-item selected" onclick="selectDoc('doc-1', '🚀 2026 架构蓝图与第一性原理设计')">
+            <span style="font-size: 13px; margin-right: 2px;">🚀</span>
+            <span class="tree-item-title">2026 架构蓝图设计</span>
+            <div class="sidebar-item-actions">
+              <button class="sidebar-action-btn" onclick="event.stopPropagation(); showToast('已复制快捷链接')" title="复制链接">🔗</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 分组 2: 团队知识库树 (Team Workspaces) -->
+      <div class="sidebar-tree-section-header">
+        <span>📂 核心知识库</span>
+        <button class="action-icon-btn" style="width: 18px; height: 18px;" onclick="addNewDocNode()" title="新建知识页面">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+      </div>
+
+      <!-- 动态目录树 -->
+      <div class="tree-container" id="treeContainer">
+        <div class="magnetic-drop-indicator" id="treeMagneticIndicator"></div>
+
+        <div class="tree-item-wrapper" data-id="doc-1">
+          <div class="tree-item" onclick="selectDoc('doc-1', '🚀 2026 架构蓝图与第一性原理设计')">
+            <span class="tree-drag-grip" title="按住拖拽重排">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
+            </span>
+            <span class="tree-item-icon">🚀</span>
+            <span class="tree-item-title">2026 架构蓝图与第一性原理设计</span>
+            <div class="sidebar-item-actions">
+              <button class="sidebar-action-btn" onclick="event.stopPropagation(); showToast('操作菜单：重命名 / 导出 / 移至回收站')" title="更多选项">···</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tree-item-wrapper" data-id="doc-2">
+          <div class="tree-guide-line"></div>
+          <div class="tree-item" style="padding-left: 24px;" onclick="selectDoc('doc-2', '⚡ CRDT 增量向量与状态压缩机制')">
+            <span class="tree-drag-grip" title="按住拖拽重排">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
+            </span>
+            <span class="tree-item-icon">⚡</span>
+            <span class="tree-item-title">CRDT 增量向量与状态压缩机制</span>
+            <div class="sidebar-item-actions">
+              <button class="sidebar-action-btn" onclick="event.stopPropagation(); showToast('操作菜单：重命名 / 导出 / 移至回收站')" title="更多选项">···</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tree-item-wrapper" data-id="doc-3">
+          <div class="tree-guide-line"></div>
+          <div class="tree-item" style="padding-left: 24px;" onclick="selectDoc('doc-3', '🔒 企业级三级权限与受控外链工程')">
+            <span class="tree-drag-grip" title="按住拖拽重排">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
+            </span>
+            <span class="tree-item-icon">🔒</span>
+            <span class="tree-item-title">企业级三级权限与受控外链工程</span>
+            <div class="sidebar-item-actions">
+              <button class="sidebar-action-btn" onclick="event.stopPropagation(); showToast('操作菜单：重命名 / 导出 / 移至回收站')" title="更多选项">···</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tree-item-wrapper" data-id="doc-4">
+          <div class="tree-item" onclick="selectDoc('doc-4', '📐 Base-36 LexoRank 单调排序数学证明')">
+            <span class="tree-drag-grip" title="按住拖拽重排">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
+            </span>
+            <span class="tree-item-icon">📐</span>
+            <span class="tree-item-title">Base-36 LexoRank 单调排序数学证明</span>
+            <div class="sidebar-item-actions">
+              <button class="sidebar-action-btn" onclick="event.stopPropagation(); showToast('操作菜单：重命名 / 导出 / 移至回收站')" title="更多选项">···</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tree-item-wrapper" data-id="doc-5">
+          <div class="tree-item" onclick="selectDoc('doc-5', '🎨 前端美学与微交互人体工学规范')">
+            <span class="tree-drag-grip" title="按住拖拽重排">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
+            </span>
+            <span class="tree-item-icon">🎨</span>
+            <span class="tree-item-title">前端美学与微交互人体工学规范</span>
+            <div class="sidebar-item-actions">
+              <button class="sidebar-action-btn" onclick="event.stopPropagation(); showToast('操作菜单：重命名 / 导出 / 移至回收站')" title="更多选项">···</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 侧栏固定底部底座 -->
+      <div class="sidebar-bottom-dock">
+        <div class="storage-quota-widget">
+          <div class="storage-quota-header">
+            <span>云存储配额</span>
+            <span>142 MB / 1 GB</span>
+          </div>
+          <div class="storage-quota-bar">
+            <div class="storage-quota-fill"></div>
+          </div>
+        </div>
+
+        <div class="user-profile-card" onclick="showToast('已打开个人账户与偏好设置')">
+          <div class="user-info-cluster">
+            <div class="user-avatar">FQ</div>
+            <div class="user-name-box">
+              <span class="user-name">Fu Qingyuan</span>
+              <span class="user-plan">空间所有者 · Enterprise</span>
+            </div>
+          </div>
+          <button class="action-icon-btn" style="width: 24px; height: 24px;" title="空间设置">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ======================================================================
+         2. 主编辑舞台 (Center Editor Stage)
+         ====================================================================== -->
+    <main class="main-stage"
+
+    <!-- 概念图特别免责与探索性声明横幅 -->
+    <div id="conceptDisclaimerBanner" style="
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.15), rgba(239, 68, 68, 0.15));
+      border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+      padding: 7px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: #f59e0b;
+      z-index: 100;
+      flex-shrink: 0;
+      backdrop-filter: blur(10px);
+    ">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="font-size: 14px;">⚠️</span>
+        <span>
+          <strong>【概念探索图声明】</strong>
+          本页面仅作为交互逻辑探索概念图。<strong>其中 UI/UX 和布局样式不作强制要求，亦不作为推荐项</strong>（部分设计可能存在缺陷或并不成熟），仅供团队发散参考，严禁作为生产实现的硬性规范。
+        </span>
+      </div>
+      <button onclick="document.getElementById('conceptDisclaimerBanner').style.display='none'" style="
+        background: transparent;
+        border: none;
+        color: #f59e0b;
+        font-size: 12px;
+        cursor: pointer;
+        padding: 2px 6px;
+        border-radius: 4px;
+        opacity: 0.8;
+      " title="收起提示">✕</button>
+    </div>
+ id="mainStage">
+      
+      <!-- 顶部毛玻璃导航条 (三区平衡) -->
+      <header class="top-navbar">
+        <div class="navbar-zone-left">
+          <button class="action-icon-btn" onclick="toggleSidebar()" title="折叠/展开侧边栏 (Cmd+\)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><line x1="9" x2="9" y1="3" y2="21"/></svg>
+          </button>
+
+          <nav class="nav-breadcrumbs">
+            <span class="crumb-item">研发空间</span>
+            <span style="opacity: 0.35;">/</span>
+            <span class="crumb-item">架构设计</span>
+            <span style="opacity: 0.35;">/</span>
+            <span class="crumb-item crumb-active" id="currentBreadcrumb">🚀 2026 架构蓝图与第一性原理设计</span>
+          </nav>
+        </div>
+
+        <div class="navbar-zone-center">
+          <div class="spotlight-search-trigger" onclick="openSpotlight()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>搜索页面或输入命令...</span>
+            <span class="search-keycap">⌘K</span>
+          </div>
+        </div>
+
+        <div class="navbar-zone-right">
+          <div class="collaborator-stack" title="当前 5 位协作者在线协同">
+            <div class="collab-avatar" style="background: #10b981;">A</div>
+            <div class="collab-avatar" style="background: #3b82f6;">L</div>
+            <div class="collab-avatar" style="background: #8b5cf6;">S</div>
+            <div class="collab-more-badge">+2</div>
+          </div>
+
+          <div class="cloud-heartbeat" id="heartbeatStatus">
+            <span class="pulse-dot"></span>
+            <span id="heartbeatText">已实时同步 ✓</span>
+          </div>
+
+          <button class="primary-share-btn" onclick="showToast('已复制加密只读外链至剪贴板')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>
+            <span>分享</span>
+          </button>
+
+          <button class="action-icon-btn" onclick="toggleFullWidth()" id="fullWidthBtn" title="切换通栏排版 / 标准阅读视宽">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>
+          </button>
+
+          <button class="action-icon-btn active" onclick="toggleInspector()" id="inspectorBtn" title="切换大纲目录与上下文面板">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><line x1="15" x2="15" y1="3" y2="21"/></svg>
+          </button>
+
+          <button class="action-icon-btn" onclick="toggleTheme()" id="themeToggleBtn" title="切换暗黑/暖白主题">
+            <svg id="themeIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 可滚动内容画布 -->
+      <div class="editor-scroll-stage" id="editorScrollStage">
+        
+        <!-- 防跳动渐变封面 -->
+        <div class="cover-container" id="coverContainer">
+          <div class="cover-actions">
+            <button class="cover-action-btn" onclick="randomizeCover()">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg>
+              <span>变换网格渐变</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 正文主体区域 -->
+        <div class="document-body-stage" id="docBodyStage">
+          
+          <!-- Emoji 图标 -->
+          <div class="doc-icon-badge" id="docIcon" onclick="changeEmoji()" title="点击切换图标">🚀</div>
+
+          <!-- 标题输入框 (Section 1) -->
+          <input class="doc-main-title" id="sec-title" value="2026 架构蓝图与第一性原理设计" spellcheck="false" oninput="handleTitleInput(this.value)">
+
+          <!-- 结构化属性元数据面板 -->
+          <div class="doc-properties-grid">
+            <div class="property-item">
+              <span class="property-label">🚦 状态</span>
+              <span class="property-value-pill" onclick="cycleStatus(this)">
+                <span class="status-dot-emerald"></span>
+                <span>评审通过 (Approved)</span>
+              </span>
+            </div>
+            <div class="property-item">
+              <span class="property-label">👤 负责人</span>
+              <span class="property-value-pill">
+                <span style="font-size: 11px;">👨‍💻</span>
+                <span>Fu Qingyuan</span>
+              </span>
+            </div>
+            <div class="property-item">
+              <span class="property-label">🏷️ 标签</span>
+              <span class="property-value-pill" style="color: var(--accent);">#架构核心</span>
+              <span class="property-value-pill" style="color: var(--accent-violet);">#CRDT</span>
+            </div>
+            <div class="property-item">
+              <span class="property-label">⏱️ 阅读</span>
+              <span class="property-value-pill">4 分钟 · 1,480 字</span>
+            </div>
+          </div>
+
+          <!-- 块级段落列表 -->
+          <div class="editor-block-list" id="editorBlockList">
+            <div class="magnetic-drop-indicator" id="blockMagneticIndicator"></div>
+
+            <!-- Block 1 -->
+            <div class="editor-block" data-block-id="b-1">
+              <div class="block-gutter-controls">
+                <button class="gutter-btn" onclick="openSlashMenuAt(this)" title="添加内容块 (+)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12"/></svg>
+                </button>
+                <div class="gutter-btn grip block-drag-handle" title="按住拖拽重排">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/>
+                    <circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
+                  </svg>
+                </div>
+              </div>
+              <p class="p-text" contenteditable="true">
+                现代知识库绝不是冰冷的文字草稿纸，而是一座<strong>有秩序、有呼吸感、有物理实体质感</strong>的数字知识宫殿。SyncNote 重新定义了空间布局比例，融合了黄金阅读视宽、多维属性面板与流体拖拽反馈，带来全沉浸创作心流。
+              </p>
+            </div>
+
+            <!-- Block 2 -->
+            <div class="editor-block" data-block-id="b-2">
+              <div class="block-gutter-controls">
+                <button class="gutter-btn" onclick="openSlashMenuAt(this)" title="添加内容块 (+)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12"/></svg>
+                </button>
+                <div class="gutter-btn grip block-drag-handle" title="按住拖拽重排">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/>
+                    <circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="callout-box">
+                <span class="callout-icon">💡</span>
+                <div class="callout-content">
+                  <strong>三栏黄金布局法则：</strong> 左侧可伸缩目录导航（280px）、中间可切换通栏的正文舞台、右侧专业级大纲/批注多功能抽屉。右侧大纲具备实时滚动感知（ScrollSpy）与丝滑平滑跳转，拒绝一切占位符应付！
+                </div>
+              </div>
+            </div>
+
+            <!-- Block 3: H2 CRDT -->
+            <div class="editor-block" data-block-id="b-3">
+              <div class="block-gutter-controls">
+                <button class="gutter-btn" onclick="openSlashMenuAt(this)" title="添加内容块 (+)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12"/></svg>
+                </button>
+                <div class="gutter-btn grip block-drag-handle" title="按住拖拽重排">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/>
+                    <circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
+                  </svg>
+                </div>
+              </div>
+              <h2 class="h2-heading" id="sec-crdt">⚡ CRDT 增量向量与二阶流体物理动效</h2>
+              <p class="p-text" contenteditable="true">
+                通过在前端融合二阶阻尼谐振子与 GPU 合成层 FLIP 位移动画，元素拖动时产生 2.5° 微倾角与 48px 大阴影，相邻块顺滑避让，彻底根除卡顿与撕裂感。
+              </p>
+            </div>
+
+            <!-- Block 3.1: H3 Compaction -->
+            <div class="editor-block" data-block-id="b-3-1">
+              <div class="block-gutter-controls">
+                <button class="gutter-btn" onclick="openSlashMenuAt(this)" title="添加内容块 (+)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12"/></svg>
+                </button>
+                <div class="gutter-btn grip block-drag-handle" title="按住拖拽重排">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/>
+                    <circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
+                  </svg>
+                </div>
+              </div>
+              <h3 class="h3-heading" id="sec-crdt-gc">▫ 状态向量压缩与墓碑清理机制</h3>
+              <p class="p-text" contenteditable="true">
+                引入后台定时 Compaction Worker 将数万次局部增量压缩为单个精简快照（Squash Updates），彻底清理无用墓碑垃圾，杜绝 PostgreSQL TOAST 膨胀。
+              </p>
+            </div>
+
+            <!-- Block 3.2: H3 Awareness -->
+            <div class="editor-block" data-block-id="b-3-2">
+              <div class="block-gutter-controls">
+                <button class="gutter-btn" onclick="openSlashMenuAt(this)" title="添加内容块 (+)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12"/></svg>
+                </button>
+                <div class="gutter-btn grip block-drag-handle" title="按住拖拽重排">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/>
+                    <circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
+                  </svg>
+                </div>
+              </div>
+              <h3 class="h3-heading" id="sec-crdt-throttle">▫ 避免 Awareness 广播风暴的节流算法</h3>
+              <p class="p-text" contenteditable="true">
+                对协同光标位置施加 60ms 物理节流并引入视口感知裁剪（Spatial Awareness），将 100 人同屏协作的出向包量降低 90% 以上。
+              </p>
+            </div>
+
+            <!-- Block 4: H2 Security -->
+            <div class="editor-block" data-block-id="b-4">
+              <div class="block-gutter-controls">
+                <button class="gutter-btn" onclick="openSlashMenuAt(this)" title="添加内容块 (+)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12"/></svg>
+                </button>
+                <div class="gutter-btn grip block-drag-handle" title="按住拖拽重排">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/>
+                    <circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
+                  </svg>
+                </div>
+              </div>
+              <h2 class="h2-heading" id="sec-security">🔒 企业级三级权限与受控外链体系</h2>
+              <div class="todo-list-block">
+                <div class="todo-item" onclick="toggleTodo(this)">
+                  <div class="todo-checkbox checked"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+                  <span class="todo-text checked">完成三级权限门控与 Safe 404 模糊化防御</span>
+                </div>
+                <div class="todo-item" onclick="toggleTodo(this)">
+                  <div class="todo-checkbox checked"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+                  <span class="todo-text checked">解决外链密码 5 次输错封禁 IP 15 分钟频控</span>
+                </div>
+                <div class="todo-item" onclick="toggleTodo(this)">
+                  <div class="todo-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+                  <span class="todo-text">全仓接入数字动态隐形水印防手机拍照泄密</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Block 5: H2 Table -->
+            <div class="editor-block" data-block-id="b-5">
+              <div class="block-gutter-controls">
+                <button class="gutter-btn" onclick="openSlashMenuAt(this)" title="添加内容块 (+)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12"/></svg>
+                </button>
+                <div class="gutter-btn grip block-drag-handle" title="按住拖拽重排">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/>
+                    <circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
+                  </svg>
+                </div>
+              </div>
+              <h2 class="h2-heading" id="sec-table">📊 工业级结构化表格设计 (Bitable Preview)</h2>
+              <div class="notion-table-card">
+                <div class="notion-table-header">
+                  <span>核心特性进度排期表 (4 个模块)</span>
+                  <span style="font-size: 11px; color: var(--accent); cursor: pointer;">+ 新建列</span>
+                </div>
+                <table class="notion-table">
+                  <thead>
+                    <tr>
+                      <th>特性模块</th>
+                      <th>状态</th>
+                      <th>责任人</th>
+                      <th>优先级</th>
+                      <th>测试覆盖</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td style="font-weight: 600;">Fluid Drag Engine</td>
+                      <td><span class="tag-chip tag-chip-emerald">● 生产就绪</span></td>
+                      <td>Alex</td>
+                      <td>P0 紧急</td>
+                      <td>100% (42/42)</td>
+                    </tr>
+                    <tr>
+                      <td style="font-weight: 600;">ScrollSpy TOC 轨道大纲</td>
+                      <td><span class="tag-chip tag-chip-emerald">● 生产就绪</span></td>
+                      <td>Sarah</td>
+                      <td>P0 紧急</td>
+                      <td>98% (24/24)</td>
+                    </tr>
+                    <tr>
+                      <td style="font-weight: 600;">动态数字防泄密水印</td>
+                      <td><span class="tag-chip tag-chip-violet">● 排期中</span></td>
+                      <td>David</td>
+                      <td>P1 核心</td>
+                      <td>待联调</td>
+                    </tr>
+                    <tr>
+                      <td style="font-weight: 600;">PGVector 语义向量检索</td>
+                      <td><span class="tag-chip tag-chip-blue">● 规划中</span></td>
+                      <td>Elena</td>
+                      <td>P2 演进</td>
+                      <td>原型验证</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Block 6: H2 Code -->
+            <div class="editor-block" data-block-id="b-6">
+              <div class="block-gutter-controls">
+                <button class="gutter-btn" onclick="openSlashMenuAt(this)" title="添加内容块 (+)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12"/></svg>
+                </button>
+                <div class="gutter-btn grip block-drag-handle" title="按住拖拽重排">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/>
+                    <circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
+                  </svg>
+                </div>
+              </div>
+              <h2 class="h2-heading" id="sec-design">🎨 前端流体拖拽与 Zenith 双模设计系统</h2>
+              <div class="code-card">
+                <div class="code-header">
+                  <div class="code-traffic-lights">
+                    <span class="traffic-dot traffic-red"></span>
+                    <span class="traffic-dot traffic-yellow"></span>
+                    <span class="traffic-dot traffic-green"></span>
+                  </div>
+                  <span>lexorank-spring-engine.ts</span>
+                </div>
+                <div class="code-body">
+// Base-36 Monotonic FLIP Spring Reorder
+export function computeFluidRank(prevRank: string, nextRank: string): string {
+  const mid = LexoRankService.calculateMidRank(prevRank, nextRank);
+  console.log(`[FLIP Engine] Fluid Invariant Preserved: ${mid}`);
+  return mid;
+}
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ======================================================================
+         3. 右侧专业级大纲与多功能抽屉 (Craft/Linear-grade TOC with ScrollSpy)
+         ====================================================================== -->
+    <aside class="inspector-drawer" id="inspectorDrawer">
+      <!-- 头部：分段控制器与关闭 -->
+      <div class="inspector-header">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: var(--accent);"><line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
+            <span style="font-size: 12px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.2px;">文档上下文与大纲</span>
+          </div>
+          <button class="action-icon-btn" style="width: 22px; height: 22px;" onclick="toggleInspector()" title="收起大纲抽屉 (⌘/)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <!-- 药丸分段选择器 -->
+        <div class="segmented-control">
+          <button class="segmented-tab-btn active" onclick="switchInspectorTab('toc')">目录大纲</button>
+          <button class="segmented-tab-btn" onclick="switchInspectorTab('comments')">批注讨论 (2)</button>
+          <button class="segmented-tab-btn" onclick="switchInspectorTab('info')">知识资产</button>
+        </div>
+      </div>
+
+      <!-- Tab 1: 目录大纲 (Industrial-grade Dynamic TOC with Instant Filter) -->
+      <div class="inspector-content" id="tabContentToc">
+        
+        <!-- 动态阅读进度仪表盘 -->
+        <div class="toc-radar-card">
+          <div class="radar-top-row">
+            <span style="font-weight: 600; color: var(--text-secondary);">阅读航标进度</span>
+            <span class="radar-badge" id="readProgressText">0%</span>
+          </div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="readProgressBar"></div>
+          </div>
+          <div class="radar-current-chapter">
+            <span style="color: var(--accent);">📍</span>
+            <span id="radarChapterLabel" style="overflow: hidden; text-overflow: ellipsis;">正在扫描章节...</span>
+          </div>
+        </div>
+
+        <!-- 大纲搜索过滤与操作栏 -->
+        <div class="toc-toolbar">
+          <div class="toc-search-input-wrap">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="text" class="toc-search-input" id="tocSearchInput" placeholder="过滤目录章节..." oninput="handleTocSearch(this.value)">
+          </div>
+          <button class="toc-tool-btn" onclick="toggleAllTocNodes()" title="全部折叠 / 展开">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 13 12 18 17 13"/><polyline points="7 6 12 11 17 6"/></svg>
+            <span id="toggleAllLabel">折叠</span>
+          </button>
+        </div>
+
+        <!-- 树形大纲轨道系统 -->
+        <div class="toc-tree-container" id="tocTreeContainer">
+          <div class="toc-rail-line"></div>
+          <div class="toc-active-glider" id="tocGlider"></div>
+
+          <!-- 动态大纲节点渲染挂载容器 -->
+          <div id="dynamicTocMount"></div>
+        </div>
+      </div>
+
+      <!-- Tab 2: 讨论与批注 (Comments) -->
+      <div class="inspector-content" id="tabContentComments" style="display: none;">
+        <div class="comment-card">
+          <div class="comment-card-header">
+            <span class="comment-author">
+              <span style="width: 18px; height: 18px; border-radius: 50%; background: #3b82f6; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; color: #fff;">A</span>
+              <span>Alex (首席架构师)</span>
+            </span>
+            <span class="comment-time">10 分钟前</span>
+          </div>
+          <div class="comment-quote">“CRDT 增量向量与二阶流体物理动效”</div>
+          <p style="color: var(--text-secondary); line-height: 1.5;">建议在 CRDT 章节补充关于 Redis 独占锁向无锁意图广播解耦的具体改造图纸，以便团队排查状态风暴。</p>
+          <div style="margin-top: 8px; display: flex; justify-content: flex-end; gap: 6px;">
+            <button class="action-icon-btn" style="width: auto; padding: 2px 8px; font-size: 10px; border-radius: 4px;" onclick="resolveComment(this)">标记解决 ✓</button>
+          </div>
+        </div>
+
+        <div class="comment-card">
+          <div class="comment-card-header">
+            <span class="comment-author">
+              <span style="width: 18px; height: 18px; border-radius: 50%; background: #10b981; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; color: #fff;">S</span>
+              <span>Sarah (交互主理)</span>
+            </span>
+            <span class="comment-time">25 分钟前</span>
+          </div>
+          <div class="comment-quote">“微倾角与 48px 大阴影”</div>
+          <p style="color: var(--text-secondary); line-height: 1.5;">现在的大纲不仅有了双形态 Minimap，点击还能触发正文发光脉冲，彻底洗刷了占位符的生硬感！</p>
+          <div style="margin-top: 8px; display: flex; justify-content: flex-end; gap: 6px;">
+            <button class="action-icon-btn" style="width: auto; padding: 2px 8px; font-size: 10px; border-radius: 4px;" onclick="resolveComment(this)">标记解决 ✓</button>
+          </div>
+        </div>
+
+        <div style="margin-top: 14px; padding: 10px; border-radius: 8px; border: 1px dashed var(--border-strong); background: var(--bg-surface); text-align: center;">
+          <button class="action-icon-btn" style="width: 100%; height: 30px; font-size: 11.5px; border-radius: 6px; gap: 6px;" onclick="showToast('请在正文中划选文字，点击浮岛添加新批注')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="19" x2="19" y2="19"/></svg>
+            <span>划词即可添加上下文批注</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab 3: 知识资产与关联 (Info & Graph) -->
+      <div class="inspector-content" id="tabContentInfo" style="display: none;">
+        <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.8;">
+          <div><strong>文档 ID：</strong> <span style="font-family: monospace; color: var(--accent);">doc-2026-arch-01</span></div>
+          <div><strong>所属空间：</strong> 研发工程核心空间</div>
+          <div><strong>版本快照：</strong> V12.0 (生产发布版)</div>
+          <div><strong>字数统计：</strong> 3,420 字 · 约 6 分钟阅读量</div>
+          <div><strong>安全评级：</strong> 核心机密 · 仅限白名单成员</div>
+          
+          <div style="margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border-subtle);">
+            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase;">反向引用双链 (2 项引用)</div>
+            <div class="toc-node h1" style="padding: 6px 8px; margin-bottom: 4px; border-radius: 6px; background: var(--bg-surface);" onclick="showToast('已跳转至：2026 全年研发规划总纲')">
+              <span style="color: var(--accent);">🔗</span>
+              <span style="font-size: 11.5px;">2026 全年研发规划总纲</span>
+            </div>
+            <div class="toc-node h1" style="padding: 6px 8px; border-radius: 6px; background: var(--bg-surface);" onclick="showToast('已跳转至：Q4 系统可用性 SRE 复盘')">
+              <span style="color: var(--accent);">🔗</span>
+              <span style="font-size: 11.5px;">Q4 系统可用性 SRE 复盘</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- ======================================================================
+       4. 弹窗层：Spotlight 搜索 (Cmd+K)
+       ====================================================================== -->
+  <div class="spotlight-modal-overlay" id="spotlightOverlay" onclick="closeSpotlightOnBackdrop(event)">
+    <div class="spotlight-dialog">
+      <div class="spotlight-input-box">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent);"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input class="spotlight-input" id="spotlightInput" placeholder="搜索文档、标签、快捷指令 (输入 'doc' 或 'theme')..." oninput="filterSpotlight(this.value)">
+        <span class="search-keycap">ESC 退出</span>
+      </div>
+      <div class="spotlight-results" id="spotlightResults">
+        <div class="spotlight-item highlight" onclick="spotlightSelect('doc-1', '🚀 2026 架构蓝图与第一性原理设计')">
+          <span>🚀</span>
+          <span style="font-weight: 600;">2026 架构蓝图与第一性原理设计</span>
+          <span style="margin-left: auto; font-size: 11px; color: var(--text-muted);">当前页面</span>
+        </div>
+        <div class="spotlight-item" onclick="spotlightSelect('doc-2', '⚡ CRDT 增量向量与状态压缩机制')">
+          <span>⚡</span>
+          <span>CRDT 增量向量与状态压缩机制</span>
+          <span style="margin-left: auto; font-size: 11px; color: var(--text-muted);">系统架构</span>
+        </div>
+        <div class="spotlight-item" onclick="spotlightSelect('doc-3', '🔒 企业级三级权限与受控外链工程')">
+          <span>🔒</span>
+          <span>企业级三级权限与受控外链工程</span>
+          <span style="margin-left: auto; font-size: 11px; color: var(--text-muted);">安全体系</span>
+        </div>
+        <div class="spotlight-item" onclick="toggleTheme(); closeSpotlight();">
+          <span>🌓</span>
+          <span>切换暗黑/暖白主题模式</span>
+          <span style="margin-left: auto; font-size: 11px; color: var(--text-muted);">快捷指令</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 斜杠指令浮层 (Slash Menu) -->
+  <div class="slash-menu-popup" id="slashMenuPopup">
+    <div class="slash-group-title">基础内容块</div>
+    <div class="slash-item active" onclick="insertSlashBlock('heading')">
+      <span>H2</span>
+      <span>二级大标题</span>
+    </div>
+    <div class="slash-item" onclick="insertSlashBlock('callout')">
+      <span>💡</span>
+      <span>提示高亮框 (Callout)</span>
+    </div>
+    <div class="slash-item" onclick="insertSlashBlock('todo')">
+      <span>☑️</span>
+      <span>任务待办清单</span>
+    </div>
+    <div class="slash-item" onclick="insertSlashBlock('table')">
+      <span>📊</span>
+      <span>结构化多维表格</span>
+    </div>
+    <div class="slash-group-title">代码与高级</div>
+    <div class="slash-item" onclick="insertSlashBlock('code')">
+      <span>💻</span>
+      <span>高亮代码块 (macOS)</span>
+    </div>
+  </div>
+
+  <!-- 划词选区浮岛气泡栏 -->
+  <div class="floating-island-toolbar" id="floatingIsland">
+    <button class="island-btn" onclick="formatText('bold')" title="加粗 (Cmd+B)">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 12h9a4 4 0 0 1 0 8H6v-8Z"/><path d="M6 4h8a4 4 0 0 1 0 8H6V4Z"/></svg>
+    </button>
+    <button class="island-btn" onclick="formatText('italic')" title="斜体 (Cmd+I)">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/></svg>
+    </button>
+    <button class="island-btn" onclick="formatText('code')" title="行内代码">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+    </button>
+    <div class="island-divider"></div>
+    <button class="island-btn" onclick="addCommentFromSelection()" title="添加划词批注">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+    </button>
+    <div class="island-divider"></div>
+    <button class="island-ai-btn" onclick="showToast('✨ AI 正在为您结构化重写选中内容...')">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+      <span>AI 润色</span>
+    </button>
+  </div>
+
+  <!-- 正文右侧悬浮轻量微缩指示轨 (Floating Minimap HUD) -->
+  <div class="floating-minimap-hud" id="floatingMinimapHud" title="悬浮大纲微缩航标">
+    <div class="minimap-toggle-top" onclick="toggleInspector()" title="展开完整大纲抽屉 (⌘/)">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
+    </div>
+    <!-- 动态微缩刻度条挂载点 -->
+    <div id="minimapTicksMount" style="display: flex; flex-direction: column; gap: 4px; align-items: flex-end;"></div>
+  </div>
+
+  <!-- 轻量全局 Toast 提示 -->
+  <div class="toast-pill" id="toastPill">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: var(--accent);"><polyline points="20 6 9 17 4 12"/></svg>
+    <span id="toastMsg">操作已生效</span>
+  </div>
+
+  <!-- ======================================================================
+       5. 交互脚本 (Fluid Engine, Spotlight, ScrollSpy, FLIP)
+       ========================================================================== -->
+  <script>
+    // ---------------------------------------------------------
+    // 1. 双模主题切换 (Obsidian Dark & Papercraft Warmth)
+    // ---------------------------------------------------------
+    function toggleTheme() {
+      const html = document.documentElement;
+      const current = html.getAttribute('data-theme') || 'dark';
+      const next = current === 'dark' ? 'light' : 'dark';
+      html.setAttribute('data-theme', next);
+
+      const icon = document.getElementById('themeIcon');
+      if (next === 'dark') {
+        icon.innerHTML = '<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>';
+        showToast('已切换至 曜石深空 (Zenith Obsidian Dark)');
+      } else {
+        icon.innerHTML = '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>';
+        showToast('已切换至 温润暖纸 (Papercraft Warmth)');
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 2. 侧边栏弹性拉伸与折叠
+    // ---------------------------------------------------------
+    const sidebar = document.getElementById('sidebar');
+    const resizer = document.getElementById('resizerHandle');
+    const widthTooltip = document.getElementById('widthTooltip');
+    let isResizing = false;
+
+    resizer.addEventListener('mousedown', (e) => {
+      isResizing = true;
+      resizer.classList.add('resizing');
+      document.body.style.cursor = 'col-resize';
+      e.preventDefault();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isResizing) return;
+      let newWidth = e.clientX;
+      if (newWidth < 220) newWidth = 220;
+      if (newWidth > 460) newWidth = 460;
+      sidebar.style.width = newWidth + 'px';
+      widthTooltip.innerText = Math.round(newWidth) + 'px';
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (isResizing) {
+        isResizing = false;
+        resizer.classList.remove('resizing');
+        document.body.style.cursor = '';
+      }
+    });
+
+    resizer.addEventListener('dblclick', () => {
+      sidebar.style.width = '280px';
+      showToast('侧边栏已复位至黄金标准宽度 280px');
+    });
+
+    function toggleSidebar() {
+      sidebar.classList.toggle('collapsed');
+      showToast(sidebar.classList.contains('collapsed') ? '侧边栏已优雅收起' : '侧边栏已展开');
+    }
+
+    // ---------------------------------------------------------
+    // 3. 通栏宽 vs 标准黄金视宽 (Full-width vs Standard)
+    // ---------------------------------------------------------
+    function toggleFullWidth() {
+      const stage = document.getElementById('docBodyStage');
+      const btn = document.getElementById('fullWidthBtn');
+      stage.classList.toggle('full-width');
+      const isFull = stage.classList.contains('full-width');
+      btn.classList.toggle('active', isFull);
+      showToast(isFull ? '已开启通栏大屏排版模式' : '已恢复 840px 黄金阅读视宽模式');
+    }
+
+    // ---------------------------------------------------------
+    // 4. 右侧抽屉 (Inspector Panel: TOC / Comments / Info)
+    // ---------------------------------------------------------
+    function toggleInspector() {
+      const drawer = document.getElementById('inspectorDrawer');
+      const btn = document.getElementById('inspectorBtn');
+      drawer.classList.toggle('collapsed');
+      const isOpen = !drawer.classList.contains('collapsed');
+      btn.classList.toggle('active', isOpen);
+      document.body.classList.toggle('drawer-open', isOpen);
+      showToast(isOpen ? '已展开右侧上下文与大纲抽屉' : '已收起抽屉，切换为悬浮 Minimap 航标');
+    }
+
+    function switchInspectorTab(tab) {
+      document.querySelectorAll('.segmented-tab-btn').forEach(b => b.classList.remove('active'));
+      event.target.classList.add('active');
+
+      document.getElementById('tabContentToc').style.display = tab === 'toc' ? 'block' : 'none';
+      document.getElementById('tabContentComments').style.display = tab === 'comments' ? 'block' : 'none';
+      document.getElementById('tabContentInfo').style.display = tab === 'info' ? 'block' : 'none';
+
+      if (tab === 'toc') {
+        setTimeout(updateScrollSpy, 50);
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 5. 工业级动态大纲与双形态 Minimap 引擎 (The Soulful TOC 2.0 Engine)
+    // ---------------------------------------------------------
+    const editorScrollStage = document.getElementById('editorScrollStage');
+    const readProgressBar = document.getElementById('readProgressBar');
+    const readProgressText = document.getElementById('readProgressText');
+    const radarChapterLabel = document.getElementById('radarChapterLabel');
+    const tocGlider = document.getElementById('tocGlider');
+    const dynamicTocMount = document.getElementById('dynamicTocMount');
+    const minimapTicksMount = document.getElementById('minimapTicksMount');
+
+    let scannedHeadings = [];
+    let isAllCollapsed = false;
+
+    // 5.1 动态扫描正文标题并构建多级大纲树
+    function scanAndRenderTOC() {
+      scannedHeadings = [];
+      const stage = document.getElementById('docBodyStage');
+      
+      // 提取正文大标题
+      const mainTitleInput = document.getElementById('sec-title');
+      if (mainTitleInput) {
+        scannedHeadings.push({
+          id: 'sec-title',
+          level: 1,
+          title: mainTitleInput.value.trim() || '2026 架构蓝图与第一性原理设计',
+          el: mainTitleInput,
+          time: '1m'
+        });
+      }
+
+      // 扫描所有标题块
+      const headingElements = stage.querySelectorAll('h1, h2, h3, .h1-heading, .h2-heading, .h3-heading');
+      headingElements.forEach(el => {
+        if (el.id === 'sec-title') return;
+        let level = 2;
+        if (el.tagName === 'H1' || el.classList.contains('h1-heading')) level = 1;
+        else if (el.tagName === 'H2' || el.classList.contains('h2-heading')) level = 2;
+        else if (el.tagName === 'H3' || el.classList.contains('h3-heading')) level = 3;
+
+        const rawText = el.innerText.trim();
+        const cleanTitle = rawText.replace(/^[🚀⚡▫🔒📊🎨\s]+/, '');
+        
+        let id = el.id;
+        if (!id) {
+          id = 'sec-' + Math.random().toString(36).substring(2, 9);
+          el.id = id;
+        }
+
+        scannedHeadings.push({
+          id: id,
+          level: level,
+          title: cleanTitle || rawText,
+          el: el,
+          time: level === 3 ? '1m' : '2m'
+        });
+      });
+
+      renderTocDOM();
+      renderMinimapDOM();
+      setTimeout(updateScrollSpy, 60);
+    }
+
+    // 5.2 渲染大纲抽屉内部树形 DOM
+    function renderTocDOM() {
+      dynamicTocMount.innerHTML = '';
+      
+      // 构建分层树
+      let currentH2Wrapper = null;
+      let currentH2ChildrenBox = null;
+
+      scannedHeadings.forEach((h, idx) => {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'toc-node-wrapper';
+        wrapper.dataset.targetId = h.id;
+
+        const node = document.createElement('div');
+        node.className = `toc-node h${h.level}`;
+        node.dataset.target = h.id;
+        node.onclick = (e) => {
+          if (e.target.closest('.toc-collapse-caret') || e.target.closest('.toc-action-micro-btn')) return;
+          jumpToHeading(h.id, node);
+        };
+
+        // 折叠箭头或占位
+        const hasChildren = (h.level === 2 && scannedHeadings[idx + 1] && scannedHeadings[idx + 1].level === 3);
+        const caret = document.createElement('span');
+        caret.className = `toc-collapse-caret ${hasChildren ? '' : 'hidden-caret'}`;
+        caret.innerHTML = '▾';
+        caret.title = '折叠/展开子章节';
+        caret.onclick = (e) => {
+          e.stopPropagation();
+          wrapper.classList.toggle('is-collapsed');
+          setTimeout(updateScrollSpy, 150);
+        };
+
+        // 层级微标
+        const tag = document.createElement('span');
+        tag.className = 'toc-level-tag';
+        tag.innerText = `H${h.level}`;
+
+        // 标题文字
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'toc-node-title';
+        titleSpan.innerText = h.title;
+
+        // 悬浮微动作胶囊 (复制链接 & 时长)
+        const actions = document.createElement('div');
+        actions.className = 'toc-actions-capsule';
+        actions.innerHTML = `
+          <span class="toc-time-badge">${h.time}</span>
+          <button class="toc-action-micro-btn" title="复制锚点链接" onclick="copyHeadingLink('${h.id}', event)">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          </button>
+        `;
+
+        node.appendChild(caret);
+        node.appendChild(tag);
+        node.appendChild(titleSpan);
+        node.appendChild(actions);
+        wrapper.appendChild(node);
+
+        if (h.level === 3 && currentH2ChildrenBox) {
+          currentH2ChildrenBox.appendChild(wrapper);
+        } else {
+          dynamicTocMount.appendChild(wrapper);
+          if (h.level === 2) {
+            currentH2Wrapper = wrapper;
+            currentH2ChildrenBox = document.createElement('div');
+            currentH2ChildrenBox.className = 'toc-children-box';
+            wrapper.appendChild(currentH2ChildrenBox);
+          } else {
+            currentH2Wrapper = null;
+            currentH2ChildrenBox = null;
+          }
+        }
+      });
+    }
+
+    // 5.3 渲染正文右侧悬浮轻量 Minimap
+    function renderMinimapDOM() {
+      minimapTicksMount.innerHTML = '';
+      scannedHeadings.forEach(h => {
+        const item = document.createElement('div');
+        item.className = `minimap-tick-item h${h.level}`;
+        item.dataset.target = h.id;
+        item.onclick = () => {
+          const matchingNode = document.querySelector(`.toc-node[data-target="${h.id}"]`);
+          jumpToHeading(h.id, matchingNode);
+        };
+
+        const bar = document.createElement('div');
+        bar.className = 'minimap-tick-bar';
+
+        const preview = document.createElement('div');
+        preview.className = 'minimap-preview-card';
+        preview.innerHTML = `<span class="minimap-tag">H${h.level}</span><span>${h.title}</span><span style="color:var(--text-muted);font-size:10px;">${h.time}</span>`;
+
+        item.appendChild(bar);
+        item.appendChild(preview);
+        minimapTicksMount.appendChild(item);
+      });
+    }
+
+    // 5.4 平滑跳转并触发正文脉冲
+    function jumpToHeading(id, nodeEl) {
+      const target = document.getElementById(id);
+      if (!target) return;
+
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+      target.classList.remove('heading-pulsing');
+      void target.offsetWidth;
+      target.classList.add('heading-pulsing');
+
+      if (nodeEl) setActiveTocNode(nodeEl);
+      showToast(`已平滑导航至：${nodeEl ? nodeEl.querySelector('.toc-node-title').innerText : id}`);
+    }
+
+    function setActiveTocNode(nodeEl) {
+      document.querySelectorAll('.toc-node').forEach(n => n.classList.remove('active'));
+      document.querySelectorAll('.minimap-tick-item').forEach(m => m.classList.remove('active'));
+      
+      if (!nodeEl) return;
+      nodeEl.classList.add('active');
+
+      const targetId = nodeEl.dataset.target;
+      const matchingMinimap = document.querySelector(`.minimap-tick-item[data-target="${targetId}"]`);
+      if (matchingMinimap) matchingMinimap.classList.add('active');
+
+      // 更新顶部当前章节感知
+      const title = nodeEl.querySelector('.toc-node-title').innerText;
+      radarChapterLabel.innerText = title;
+
+      // 移动大纲滑块 Glider
+      const containerRect = document.getElementById('tocTreeContainer').getBoundingClientRect();
+      const nodeRect = nodeEl.getBoundingClientRect();
+      const offsetTop = nodeRect.top - containerRect.top + 3;
+      tocGlider.style.transform = `translateY(${offsetTop}px)`;
+      tocGlider.style.height = (nodeRect.height - 6) + 'px';
+    }
+
+    // 5.5 滚动监听与 ScrollSpy 计算
+    function updateScrollSpy() {
+      const scrollTop = editorScrollStage.scrollTop;
+      const scrollHeight = editorScrollStage.scrollHeight - editorScrollStage.clientHeight;
+      const progress = scrollHeight > 0 ? Math.min(100, Math.max(0, Math.round((scrollTop / scrollHeight) * 100))) : 0;
+
+      readProgressBar.style.width = progress + '%';
+      readProgressText.innerText = progress + '%';
+
+      if (!scannedHeadings || scannedHeadings.length === 0) return;
+
+      const stageTop = editorScrollStage.getBoundingClientRect().top;
+      let currentHeading = scannedHeadings[0];
+
+      for (let i = 0; i < scannedHeadings.length; i++) {
+        const h = scannedHeadings[i];
+        if (!h.el) continue;
+        const rect = h.el.getBoundingClientRect();
+        if (rect.top - stageTop <= 110) {
+          currentHeading = h;
+        }
+      }
+
+      const activeNode = document.querySelector(`.toc-node[data-target="${currentHeading.id}"]`);
+      if (activeNode && !activeNode.classList.contains('active')) {
+        setActiveTocNode(activeNode);
+      }
+    }
+
+    editorScrollStage.addEventListener('scroll', () => {
+      requestAnimationFrame(updateScrollSpy);
+    });
+
+    // 5.6 大纲搜索过滤
+    function handleTocSearch(val) {
+      const q = val.toLowerCase().trim();
+      const wrappers = document.querySelectorAll('.toc-node-wrapper');
+      
+      wrappers.forEach(w => {
+        const titleEl = w.querySelector('.toc-node-title');
+        if (!titleEl) return;
+        const text = titleEl.innerText.toLowerCase();
+        if (q === '' || text.includes(q)) {
+          w.classList.remove('filtered-out');
+        } else {
+          w.classList.add('filtered-out');
+        }
+      });
+      setTimeout(updateScrollSpy, 50);
+    }
+
+    // 5.7 全部折叠 / 展开
+    function toggleAllTocNodes() {
+      isAllCollapsed = !isAllCollapsed;
+      const wrappers = document.querySelectorAll('.toc-node-wrapper');
+      wrappers.forEach(w => {
+        if (w.querySelector('.toc-children-box')) {
+          w.classList.toggle('is-collapsed', isAllCollapsed);
+        }
+      });
+      document.getElementById('toggleAllLabel').innerText = isAllCollapsed ? '展开' : '折叠';
+      showToast(isAllCollapsed ? '已折叠所有子章节' : '已展开全部大纲目录');
+      setTimeout(updateScrollSpy, 180);
+    }
+
+    // 5.8 复制章节锚点
+    function copyHeadingLink(id, e) {
+      e.stopPropagation();
+      const url = window.location.href.split('#')[0] + '#' + id;
+      navigator.clipboard ? navigator.clipboard.writeText(url) : null;
+      showToast('✨ 已复制章节直达锚点链接至剪贴板');
+    }
+
+    // ---------------------------------------------------------
+    // 6. 状态微标签循环切换
+    // ---------------------------------------------------------
+    const statuses = [
+      { text: '评审通过 (Approved)', dot: 'status-dot-emerald' },
+      { text: '正在编写 (In Progress)', dot: 'status-dot-amber' },
+      { text: '草稿存档 (Draft)', dot: 'status-dot-amber' }
+    ];
+    let statusIdx = 0;
+    function cycleStatus(el) {
+      statusIdx = (statusIdx + 1) % statuses.length;
+      const s = statuses[statusIdx];
+      el.innerHTML = `<span class="${s.dot}"></span><span>${s.text}</span>`;
+      triggerSavingPulse();
+      showToast(`文档状态已更新为：${s.text}`);
+    }
+
+    // ---------------------------------------------------------
+    // 7. Spotlight 全局搜索窗 (Cmd+K)
+    // ---------------------------------------------------------
+    const spotlightOverlay = document.getElementById('spotlightOverlay');
+    const spotlightInput = document.getElementById('spotlightInput');
+
+    function openSpotlight() {
+      spotlightOverlay.style.display = 'flex';
+      setTimeout(() => spotlightInput.focus(), 50);
+    }
+
+    function closeSpotlight() {
+      spotlightOverlay.style.display = 'none';
+      spotlightInput.value = '';
+    }
+
+    function closeSpotlightOnBackdrop(e) {
+      if (e.target === spotlightOverlay) closeSpotlight();
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        spotlightOverlay.style.display === 'flex' ? closeSpotlight() : openSpotlight();
+      }
+      if (e.key === 'Escape') {
+        closeSpotlight();
+        closeSlashMenu();
+      }
+    });
+
+    function filterSpotlight(val) {
+      const q = val.toLowerCase().trim();
+      const items = document.querySelectorAll('.spotlight-item');
+      items.forEach(item => {
+        const text = item.innerText.toLowerCase();
+        item.style.display = text.includes(q) ? 'flex' : 'none';
+      });
+    }
+
+    function spotlightSelect(docId, title) {
+      closeSpotlight();
+      selectDoc(docId, title);
+    }
+
+    // ---------------------------------------------------------
+    // 8. 任务清单打勾交互
+    // ---------------------------------------------------------
+    function toggleTodo(item) {
+      const box = item.querySelector('.todo-checkbox');
+      const text = item.querySelector('.todo-text');
+      box.classList.toggle('checked');
+      text.classList.toggle('checked');
+      triggerSavingPulse();
+    }
+
+    // ---------------------------------------------------------
+    // 9. 流体树拖拽 FLIP 算法
+    // ---------------------------------------------------------
+    const treeContainer = document.getElementById('treeContainer');
+    const treeIndicator = document.getElementById('treeMagneticIndicator');
+    let treeDraggingEl = null;
+    let treeGhost = null;
+    let treeTargetWrapper = null;
+    let treeInsertBefore = false;
+
+    function attachTreeDrag(wrapper) {
+      const grip = wrapper.querySelector('.tree-drag-grip');
+      if (!grip) return;
+
+      grip.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let lastMoveX = startX;
+        let isStarted = false;
+
+        const onMouseMove = (moveEvent) => {
+          const dx = moveEvent.clientX - startX;
+          const dy = moveEvent.clientY - startY;
+
+          if (!isStarted && Math.sqrt(dx * dx + dy * dy) > 3) {
+            isStarted = true;
+            treeDraggingEl = wrapper;
+            wrapper.querySelector('.tree-item').classList.add('is-dragging');
+
+            treeGhost = document.createElement('div');
+            treeGhost.className = 'dragging-ghost';
+            treeGhost.innerHTML = wrapper.querySelector('.tree-item').innerHTML;
+            document.body.appendChild(treeGhost);
+          }
+
+          if (isStarted && treeGhost) {
+            treeGhost.style.left = (moveEvent.clientX + 14) + 'px';
+            treeGhost.style.top = (moveEvent.clientY + 14) + 'px';
+
+            const vx = moveEvent.clientX - lastMoveX;
+            lastMoveX = moveEvent.clientX;
+            const tilt = Math.max(-6, Math.min(6, vx * 0.25)) + 2.5;
+            treeGhost.style.transform = `scale(1.03) rotate(${tilt}deg)`;
+
+            detectTreeDropTarget(moveEvent.clientY);
+          }
+        };
+
+        const onMouseUp = () => {
+          window.removeEventListener('mousemove', onMouseMove);
+          window.removeEventListener('mouseup', onMouseUp);
+
+          if (isStarted && treeDraggingEl) {
+            treeDraggingEl.querySelector('.tree-item').classList.remove('is-dragging');
+            if (treeGhost) {
+              treeGhost.style.transition = 'all 200ms cubic-bezier(0.34, 1.56, 0.64, 1)';
+              treeGhost.style.transform = 'scale(1) rotate(0deg)';
+              setTimeout(() => { if (treeGhost) treeGhost.remove(); treeGhost = null; }, 180);
+            }
+            treeIndicator.style.display = 'none';
+
+            if (treeTargetWrapper && treeTargetWrapper !== treeDraggingEl) {
+              if (treeInsertBefore) {
+                treeContainer.insertBefore(treeDraggingEl, treeTargetWrapper);
+              } else {
+                treeContainer.insertBefore(treeDraggingEl, treeTargetWrapper.nextSibling);
+              }
+              showToast('✨ 目录树完成流体排序，单调序自洽');
+            }
+
+            document.querySelectorAll('.tree-item-wrapper').forEach(w => w.classList.remove('displaced-down'));
+            treeDraggingEl = null;
+            treeTargetWrapper = null;
+          }
+        };
+
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+      });
+    }
+
+    function detectTreeDropTarget(pointerY) {
+      const wrappers = Array.from(treeContainer.querySelectorAll('.tree-item-wrapper'));
+      let closest = null;
+      let minDistance = Infinity;
+      let insertBefore = false;
+
+      wrappers.forEach(w => {
+        if (w === treeDraggingEl) return;
+        const rect = w.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        const dist = Math.abs(pointerY - midY);
+        if (dist < minDistance) {
+          minDistance = dist;
+          closest = w;
+          insertBefore = pointerY < midY;
+        }
+      });
+
+      if (closest) {
+        treeTargetWrapper = closest;
+        treeInsertBefore = insertBefore;
+        const targetRect = closest.getBoundingClientRect();
+        const containerRect = treeContainer.getBoundingClientRect();
+
+        treeIndicator.style.display = 'block';
+        const indicatorTop = insertBefore
+          ? (targetRect.top - containerRect.top + treeContainer.scrollTop)
+          : (targetRect.bottom - containerRect.top + treeContainer.scrollTop);
+        treeIndicator.style.top = indicatorTop + 'px';
+
+        wrappers.forEach(w => {
+          if (w === treeDraggingEl) return;
+          const rect = w.getBoundingClientRect();
+          if (rect.top >= (insertBefore ? targetRect.top : targetRect.bottom)) {
+            w.classList.add('displaced-down');
+          } else {
+            w.classList.remove('displaced-down');
+          }
+        });
+      }
+    }
+
+    document.querySelectorAll('.tree-item-wrapper').forEach(attachTreeDrag);
+
+    // ---------------------------------------------------------
+    // 10. 块级 6 点双手柄流体拖拽重排 (Block-level FLIP Reorder)
+    // ---------------------------------------------------------
+    const blockList = document.getElementById('editorBlockList');
+    const blockIndicator = document.getElementById('blockMagneticIndicator');
+    let blockDraggingEl = null;
+    let blockGhost = null;
+    let blockTarget = null;
+    let blockInsertBefore = false;
+
+    function attachBlockDrag(block) {
+      const handle = block.querySelector('.block-drag-handle');
+      if (!handle) return;
+
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let isStarted = false;
+
+        const onMouseMove = (moveEvent) => {
+          const dx = moveEvent.clientX - startX;
+          const dy = moveEvent.clientY - startY;
+
+          if (!isStarted && Math.sqrt(dx * dx + dy * dy) > 3) {
+            isStarted = true;
+            blockDraggingEl = block;
+            block.classList.add('is-block-dragging');
+
+            blockGhost = document.createElement('div');
+            blockGhost.className = 'dragging-ghost';
+            blockGhost.style.width = '300px';
+            blockGhost.innerHTML = '📦 <strong>正在移动内容块...</strong>';
+            document.body.appendChild(blockGhost);
+          }
+
+          if (isStarted && blockGhost) {
+            blockGhost.style.left = (moveEvent.clientX + 16) + 'px';
+            blockGhost.style.top = (moveEvent.clientY + 16) + 'px';
+            detectBlockDropTarget(moveEvent.clientY);
+          }
+        };
+
+        const onMouseUp = () => {
+          window.removeEventListener('mousemove', onMouseMove);
+          window.removeEventListener('mouseup', onMouseUp);
+
+          if (isStarted && blockDraggingEl) {
+            blockDraggingEl.classList.remove('is-block-dragging');
+            if (blockGhost) {
+              blockGhost.style.transition = 'all 200ms cubic-bezier(0.34, 1.56, 0.64, 1)';
+              blockGhost.style.transform = 'scale(1) rotate(0deg)';
+              setTimeout(() => { if (blockGhost) blockGhost.remove(); blockGhost = null; }, 180);
+            }
+            blockIndicator.style.display = 'none';
+
+            if (blockTarget && blockTarget !== blockDraggingEl) {
+              if (blockInsertBefore) {
+                blockList.insertBefore(blockDraggingEl, blockTarget);
+              } else {
+                blockList.insertBefore(blockDraggingEl, blockTarget.nextSibling);
+              }
+              triggerSavingPulse();
+              scanAndRenderTOC();
+              showToast('✨ 内容块已完成重排，FLIP 避让自愈');
+            }
+
+            document.querySelectorAll('.editor-block').forEach(b => b.classList.remove('block-displaced-down'));
+            blockDraggingEl = null;
+            blockTarget = null;
+          }
+        };
+
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+      });
+    }
+
+    function detectBlockDropTarget(pointerY) {
+      const blocks = Array.from(blockList.querySelectorAll('.editor-block'));
+      let closest = null;
+      let minDistance = Infinity;
+      let insertBefore = false;
+
+      blocks.forEach(b => {
+        if (b === blockDraggingEl) return;
+        const rect = b.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        const dist = Math.abs(pointerY - midY);
+        if (dist < minDistance) {
+          minDistance = dist;
+          closest = b;
+          insertBefore = pointerY < midY;
+        }
+      });
+
+      if (closest) {
+        blockTarget = closest;
+        blockInsertBefore = insertBefore;
+        const targetRect = closest.getBoundingClientRect();
+        const stageRect = document.getElementById('docBodyStage').getBoundingClientRect();
+
+        blockIndicator.style.display = 'block';
+        const indicatorTop = insertBefore
+          ? (targetRect.top - stageRect.top + document.getElementById('editorScrollStage').scrollTop)
+          : (targetRect.bottom - stageRect.top + document.getElementById('editorScrollStage').scrollTop);
+        blockIndicator.style.top = indicatorTop + 'px';
+
+        blocks.forEach(b => {
+          if (b === blockDraggingEl) return;
+          const rect = b.getBoundingClientRect();
+          if (rect.top >= (insertBefore ? targetRect.top : targetRect.bottom)) {
+            b.classList.add('block-displaced-down');
+          } else {
+            b.classList.remove('block-displaced-down');
+          }
+        });
+      }
+    }
+
+    document.querySelectorAll('.editor-block').forEach(attachBlockDrag);
+
+    // ---------------------------------------------------------
+    // 11. 斜杠指令菜单 (Slash Menu)
+    // ---------------------------------------------------------
+    const slashPopup = document.getElementById('slashMenuPopup');
+    let activeSlashGutterBtn = null;
+
+    function openSlashMenuAt(btn) {
+      activeSlashGutterBtn = btn;
+      const rect = btn.getBoundingClientRect();
+      slashPopup.style.display = 'block';
+      slashPopup.style.left = (rect.right + 8) + 'px';
+      slashPopup.style.top = (rect.top + window.scrollY) + 'px';
+    }
+
+    function closeSlashMenu() {
+      slashPopup.style.display = 'none';
+      activeSlashGutterBtn = null;
+    }
+
+    function insertSlashBlock(type) {
+      closeSlashMenu();
+      const newBlock = document.createElement('div');
+      newBlock.className = 'editor-block';
+      newBlock.dataset.blockId = 'b-' + Date.now();
+      
+      let innerHTML = '';
+      if (type === 'heading') {
+        innerHTML = '<h2 class="h2-heading" contenteditable="true">✨ 新插入二级标题</h2>';
+      } else if (type === 'callout') {
+        innerHTML = '<div class="callout-box"><span class="callout-icon">📌</span><div class="callout-content" contenteditable="true">点击编辑高亮提示框内容...</div></div>';
+      } else if (type === 'todo') {
+        innerHTML = '<div class="todo-list-block"><div class="todo-item" onclick="toggleTodo(this)"><div class="todo-checkbox"></div><span class="todo-text" contenteditable="true">新的待办事项</span></div></div>';
+      } else if (type === 'table') {
+        innerHTML = `
+          <div class="notion-table-card">
+            <div class="notion-table-header"><span>新插入数据表</span><span style="color: var(--accent); cursor: pointer;">+ 记录</span></div>
+            <table class="notion-table">
+              <thead><tr><th>名称</th><th>标签</th><th>进度</th></tr></thead>
+              <tbody><tr><td>新建项 A</td><td><span class="tag-chip tag-chip-emerald">进行中</span></td><td>60%</td></tr></tbody>
+            </table>
+          </div>`;
+      } else if (type === 'code') {
+        innerHTML = '<div class="code-card"><div class="code-header"><div class="code-traffic-lights"><span class="traffic-dot traffic-red"></span><span class="traffic-dot traffic-yellow"></span><span class="traffic-dot traffic-green"></span></div><span>snippet.ts</span></div><div class="code-body" contenteditable="true">// 新代码块\nconsole.log("Hello SyncNote");</div></div>';
+      }
+
+      newBlock.innerHTML = `
+        <div class="block-gutter-controls">
+          <button class="gutter-btn" onclick="openSlashMenuAt(this)" title="添加内容块 (+)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12"/></svg>
+          </button>
+          <div class="gutter-btn grip block-drag-handle" title="按住拖拽重排">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/>
+              <circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
+            </svg>
+          </div>
+        </div>
+        ${innerHTML}
+      `;
+
+      if (activeSlashGutterBtn) {
+        const targetBlock = activeSlashGutterBtn.closest('.editor-block');
+        targetBlock.parentNode.insertBefore(newBlock, targetBlock.nextSibling);
+      } else {
+        blockList.appendChild(newBlock);
+      }
+
+      attachBlockDrag(newBlock);
+      triggerSavingPulse();
+      if (type === 'heading') scanAndRenderTOC();
+      showToast('已插入新内容块，可直接拖动把手重排');
+    }
+
+    // ---------------------------------------------------------
+    // 12. 划词选区浮岛 (Pill Island Toolbar)
+    // ---------------------------------------------------------
+    const floatingIsland = document.getElementById('floatingIsland');
+
+    document.addEventListener('selectionchange', () => {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed || selection.toString().trim() === '') {
+        floatingIsland.style.display = 'none';
+        return;
+      }
+
+      const range = selection.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0) {
+        floatingIsland.style.display = 'none';
+        return;
+      }
+
+      floatingIsland.style.display = 'flex';
+      let top = rect.top - 46;
+      let left = rect.left + rect.width / 2 - floatingIsland.offsetWidth / 2;
+
+      if (top < 60) top = rect.bottom + 10;
+      if (left < 10) left = 10;
+      if (left + floatingIsland.offsetWidth > window.innerWidth - 10) {
+        left = window.innerWidth - floatingIsland.offsetWidth - 10;
+      }
+
+      floatingIsland.style.top = top + 'px';
+      floatingIsland.style.left = left + 'px';
+    });
+
+    function formatText(cmd) {
+      document.execCommand(cmd, false, null);
+      triggerSavingPulse();
+      showToast(`已应用文本格式: ${cmd}`);
+    }
+
+    function addCommentFromSelection() {
+      floatingIsland.style.display = 'none';
+      switchInspectorTab('comments');
+      document.querySelectorAll('.segmented-tab-btn').forEach(b => {
+        b.classList.toggle('active', b.innerText.includes('批注'));
+      });
+      showToast('已选中内容并呼出右侧讨论卡片');
+    }
+
+    // ---------------------------------------------------------
+    // 13. 页面与封面管理
+    // ---------------------------------------------------------
+    function selectDoc(docId, title) {
+      document.querySelectorAll('.tree-item').forEach(el => el.classList.remove('selected'));
+      const activeItem = document.querySelector(`.tree-item-wrapper[data-id="${docId}"] .tree-item`);
+      if (activeItem) activeItem.classList.add('selected');
+      
+      document.getElementById('currentBreadcrumb').innerText = title;
+      document.getElementById('sec-title').value = title.replace(/^[\uD800-\uDBFF\uDC00-\uDFFF\u2600-\u27FF\uFE00-\uFE0F\u1F300-\u1F9FF\s]+/, '');
+      
+      triggerSavingPulse();
+      showToast(`已加载文档: ${title}`);
+    }
+
+    function handleTitleInput(val) {
+      document.getElementById('currentBreadcrumb').innerText = '🚀 ' + val;
+      scanAndRenderTOC();
+      triggerSavingPulse();
+    }
+
+    function triggerSavingPulse() {
+      const text = document.getElementById('heartbeatText');
+      text.innerText = '正在流体防抖保存...';
+      clearTimeout(window._saveTimer);
+      window._saveTimer = setTimeout(() => {
+        text.innerText = '已实时同步 ✓';
+      }, 700);
+    }
+
+    const meshGradients = [
+      'radial-gradient(at 15% 25%, rgba(16,185,129,0.24) 0px, transparent 55%), radial-gradient(at 85% 20%, rgba(139,92,246,0.18) 0px, transparent 55%), linear-gradient(135deg, var(--bg-surface-elevated), var(--bg-base))',
+      'radial-gradient(at 10% 80%, rgba(59,130,246,0.22) 0px, transparent 50%), radial-gradient(at 90% 10%, rgba(16,185,129,0.2) 0px, transparent 50%), linear-gradient(135deg, var(--bg-surface-elevated), var(--bg-base))',
+      'radial-gradient(at 50% 50%, rgba(245,158,11,0.18) 0px, transparent 50%), radial-gradient(at 10% 20%, rgba(16,185,129,0.2) 0px, transparent 50%), linear-gradient(135deg, var(--bg-surface-elevated), var(--bg-base))',
+    ];
+    let coverIndex = 0;
+    function randomizeCover() {
+      coverIndex = (coverIndex + 1) % meshGradients.length;
+      document.getElementById('coverContainer').style.background = meshGradients[coverIndex];
+      showToast('已切换至专属网格视差渐变');
+    }
+
+    const emojis = ['🚀', '⚡', '🧠', '✨', '💎', '🌿', '📐', '🛡️'];
+    function changeEmoji() {
+      const random = emojis[Math.floor(Math.random() * emojis.length)];
+      document.getElementById('docIcon').innerText = random;
+      showToast(`已更新文档图标为 ${random}`);
+    }
+
+    function addNewDocNode() {
+      const container = document.getElementById('treeContainer');
+      const newId = 'doc-' + Date.now();
+      const div = document.createElement('div');
+      div.className = 'tree-item-wrapper';
+      div.dataset.id = newId;
+      div.innerHTML = `
+        <div class="tree-item" onclick="selectDoc('${newId}', '📝 新建沉浸式页面')">
+          <span class="tree-drag-grip" title="按住拖拽重排">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/>
+              <circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>
+            </svg>
+          </span>
+          <span class="tree-item-icon">📝</span>
+          <span class="tree-item-title">新建沉浸式页面</span>
+        </div>
+      `;
+      container.appendChild(div);
+      attachTreeDrag(div);
+      selectDoc(newId, '📝 新建沉浸式页面');
+    }
+
+    function showToast(msg) {
+      const pill = document.getElementById('toastPill');
+      document.getElementById('toastMsg').innerText = msg;
+      pill.classList.add('show');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => pill.classList.remove('show'), 2200);
+    }
+  
+    // 初始化动态大纲与 Minimap
+    window.addEventListener('DOMContentLoaded', () => {
+      scanAndRenderTOC();
+    });
+    setTimeout(scanAndRenderTOC, 100);
+
+  </script>
+</body>
+</html>

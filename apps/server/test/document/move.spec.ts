@@ -284,6 +284,10 @@ describe('Document Move & Reorder Module (PATCH /api/v1/documents/:docId/move)',
         return acls.map((a) => ({ ...a }));
       }),
     },
+    auditLog: {
+      create: jest.fn().mockResolvedValue({}),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
 
   beforeAll(async () => {

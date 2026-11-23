@@ -82,47 +82,47 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 overflow-hidden bg-black/20 flex justify-end animate-in fade-in duration-150 overscroll-contain"
+      className="fixed inset-0 z-50 overflow-hidden bg-black/30 backdrop-blur-sm flex justify-end animate-in fade-in duration-200 overscroll-contain"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="comments-drawer-title"
-        className="w-full max-w-md bg-white h-full shadow-[0_8px_24px_rgba(15,15,15,0.12)] flex flex-col border-l border-[#dfe7e0]"
+        className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col border-l border-[#e2e8e1]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#dfe7e0]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#e2e8e1] bg-[#f7f9f5]/70">
           <div className="flex items-center gap-2">
-            <MessageSquare size={17} className="text-[#263c35]" aria-hidden="true" />
-            <h2 id="comments-drawer-title" className="text-sm font-semibold text-[#263c35]">行内批注与讨论 ({comments.length})</h2>
+            <MessageSquare size={17} className="text-[#203d32]" aria-hidden="true" />
+            <h2 id="comments-drawer-title" className="text-sm font-semibold text-[#203d32]">行内批注与讨论 ({comments.length})</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭讨论面板"
-            className="p-1 hover:bg-[#e5eee7] rounded text-[#263c35]/60 hover:text-[#263c35] transition-colors"
+            className="p-1.5 hover:bg-[#e6f0e8] rounded-lg text-[#203d32]/60 hover:text-[#203d32] transition-colors"
           >
             <X size={16} aria-hidden="true" />
           </button>
         </div>
 
         {/* Input Box for New Comment */}
-        {error && <p role="alert" className="px-4 py-2 text-xs text-red-600 bg-red-50 border-b border-[#dfe7e0]">{error}</p>}
-        <div className="p-4 border-b border-[#dfe7e0] bg-[#f2f5f0]">
-          <form onSubmit={handleAddComment} className="flex flex-col gap-2">
+        {error && <p role="alert" className="px-4 py-2 text-xs text-red-600 bg-red-50 border-b border-[#e2e8e1]">{error}</p>}
+        <div className="p-4 border-b border-[#e2e8e1] bg-[#f7f9f5]">
+          <form onSubmit={handleAddComment} className="flex flex-col gap-2.5">
             <textarea
               rows={2}
               value={newCommentText}
               onChange={(e) => setNewCommentText(e.target.value)}
               placeholder="添加针对本文档的划词批注或讨论..."
-              className="w-full p-2.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] resize-none text-[#263c35] placeholder-[#263c35]/40"
+              className="w-full p-2.5 text-xs bg-white border border-[#e2e8e1] rounded-lg outline-none focus:border-[#287d67] focus:ring-1 focus:ring-[#287d67]/20 resize-none text-[#203d32] placeholder-[#203d32]/40 transition-all"
             />
             <div className="flex justify-end">
               <button
                 type="submit"
                 disabled={busy || !newCommentText.trim()}
-                className="flex items-center gap-1 px-3 py-1 bg-[#287d67] text-white rounded text-xs font-medium hover:bg-[#1e6754] disabled:opacity-40 transition-colors"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#287d67] text-white rounded-lg text-xs font-medium hover:bg-[#195a47] shadow-sm disabled:opacity-40 transition-all cursor-pointer disabled:cursor-not-allowed"
               >
                 <Send size={12} />
                 <span>发布批注</span>
@@ -132,19 +132,19 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
         </div>
 
         {/* Comments List */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-white">
           {comments.length === 0 ? (
-            <div className="text-center py-12 text-xs text-[#263c35]/50">
+            <div className="text-center py-12 text-xs text-[#203d32]/50">
               暂无批注讨论，可以在上方输入框添加首条意见
             </div>
           ) : (
             comments.map((cmt) => (
               <div
                 key={cmt.id}
-                className={`p-3.5 rounded border text-xs space-y-2.5 transition-colors ${
+                className={`p-3.5 rounded-xl border text-xs space-y-2.5 transition-all ${
                   cmt.isResolved
-                    ? 'bg-[#f2f5f0] border-[#dfe7e0] opacity-75'
-                    : 'bg-white border-[#dfe7e0]'
+                    ? 'bg-[#f7f9f5] border-[#e2e8e1] opacity-75'
+                    : 'bg-white border-[#e2e8e1] hover:border-[#287d67]/30 shadow-sm'
                 }`}
               >
                 {/* Author Info & Status Toggle */}
@@ -155,8 +155,8 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
                       alt={cmt.authorName}
                       className="w-5 h-5 rounded-full object-cover"
                     />
-                    <span className="font-semibold text-[#263c35]">{cmt.authorName}</span>
-                    <span className="text-[10px] text-[#263c35]/50">
+                    <span className="font-semibold text-[#203d32]">{cmt.authorName}</span>
+                    <span className="text-[11px] text-[#203d32]/50">
                       {new Date(cmt.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
@@ -165,7 +165,7 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleToggleResolve(cmt.id)}
-                      className="p-1 hover:bg-[#e5eee7] rounded text-[#263c35]/60 hover:text-emerald-600 transition-colors"
+                      className="p-1 hover:bg-[#e6f0e8] rounded text-[#203d32]/60 hover:text-emerald-600 transition-colors"
                       title={cmt.isResolved ? '标记为未解决' : '标记为已解决'}
                     >
                       {cmt.isResolved ? (
@@ -177,7 +177,7 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleDelete(cmt.id)}
-                      className="p-1 hover:bg-[#e5eee7] rounded text-[#263c35]/60 hover:text-red-600 transition-colors"
+                      className="p-1 hover:bg-[#e6f0e8] rounded text-[#203d32]/60 hover:text-red-600 transition-colors"
                       title="删除此批注"
                     >
                       <Trash2 size={13} />
@@ -186,25 +186,25 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
                 </div>
 
                 {/* Content */}
-                <div className="text-[#263c35] leading-relaxed font-sans">{cmt.content}</div>
+                <div className="text-[#203d32] leading-relaxed font-sans">{cmt.content}</div>
 
                 {/* Replies Thread */}
                 {cmt.replies && cmt.replies.length > 0 && (
-                  <div className="pl-3 border-l-2 border-[#dfe7e0] space-y-2 pt-1">
+                  <div className="pl-3 border-l-2 border-[#e2e8e1] space-y-2 pt-1">
                     {cmt.replies.map((reply) => (
                       <div key={reply.id} className="text-[11px] space-y-1">
-                        <div className="flex items-center gap-1.5 text-[#263c35]/70 font-medium">
+                        <div className="flex items-center gap-1.5 text-[#203d32]/70 font-medium">
                           <img
                             src={reply.authorAvatar || '/avatars/blue.svg'}
                             alt={reply.authorName}
                             className="w-4 h-4 rounded-full"
                           />
                           <span>{reply.authorName}</span>
-                          <span className="text-[9px] text-[#263c35]/40">
+                          <span className="text-[10px] text-[#203d32]/40">
                             {new Date(reply.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
-                        <div className="text-[#263c35] pl-5">{reply.content}</div>
+                        <div className="text-[#203d32] pl-5">{reply.content}</div>
                       </div>
                     ))}
                   </div>
@@ -223,20 +223,20 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
                         if (e.key === 'Escape') setReplyTargetId(null);
                       }}
                       placeholder="回复讨论... (Enter 发送)"
-                      className="flex-1 px-2.5 py-1 text-xs bg-[#f2f5f0] border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35]"
+                      className="flex-1 px-2.5 py-1 text-xs bg-[#f7f9f5] border border-[#e2e8e1] rounded-lg outline-none focus:border-[#287d67] text-[#203d32]"
                       autoFocus
                     />
                     <button
                       type="button"
                       onClick={() => handleAddReply(cmt.id)}
-                      className="px-2.5 py-1 bg-[#287d67] text-white rounded text-xs hover:bg-[#1e6754] font-medium transition-colors"
+                      className="px-2.5 py-1 bg-[#287d67] text-white rounded-lg text-xs hover:bg-[#195a47] font-medium transition-colors cursor-pointer"
                     >
                       发送
                     </button>
                     <button
                       type="button"
                       onClick={() => setReplyTargetId(null)}
-                      className="px-2.5 py-1 bg-[#e5eee7] text-[#263c35] rounded text-xs hover:bg-[#d7e7dc] transition-colors"
+                      className="px-2.5 py-1 bg-[#e6f0e8] text-[#203d32] rounded-lg text-xs hover:bg-[#d6e4d9] transition-colors cursor-pointer"
                     >
                       取消
                     </button>

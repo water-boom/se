@@ -321,6 +321,10 @@ describe('Document Tree & Page Creation Module (Tree Path, LexoRank, Retrieval &
         return { ...acl };
       }),
     },
+    auditLog: {
+      create: jest.fn().mockResolvedValue({}),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
 
   beforeAll(async () => {

@@ -16,6 +16,8 @@ export default defineConfig({
           'vendor-react': ['react', 'react-dom'],
           'vendor-tiptap': ['@tiptap/react', '@tiptap/starter-kit', '@tiptap/extension-collaboration', '@tiptap/extension-collaboration-caret'],
           'vendor-yjs': ['yjs', '@hocuspocus/provider'],
+          'vendor-katex': ['katex'],
+          'vendor-syntax': ['lowlight', '@tiptap/extension-code-block-lowlight'],
         },
       },
     },

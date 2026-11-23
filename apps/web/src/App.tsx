@@ -308,9 +308,14 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     }
   };
 
-  const handleMoveDoc = async (docId: string, targetParentId: string | null) => {
+  const handleMoveDoc = async (
+    docId: string,
+    targetParentId: string | null,
+    prevDocId?: string | null,
+    nextDocId?: string | null,
+  ) => {
     try {
-      await kbStore.moveDoc(docId, targetParentId);
+      await kbStore.moveDoc(docId, targetParentId, prevDocId, nextDocId);
       refreshTree();
     } catch (error) {
       alert(`移动页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
@@ -449,8 +454,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
             {/* Workspace Dropdown Menu */}
             {wsDropdownOpen && (
-              <div className="absolute left-2 right-2 top-full mt-1 bg-white border border-[#dfe7e0] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1 z-40 text-xs text-[#263c35]">
-                <div className="px-3 py-1 text-[10px] font-semibold text-[#748079] uppercase tracking-wider">
+              <div className="absolute left-2 right-2 top-full mt-1.5 bg-white/95 backdrop-blur-md border border-[#e2e8e1] rounded-xl shadow-[0_12px_36px_-6px_rgba(28,63,45,0.18)] py-1.5 z-40 text-xs text-[#203d32] animate-in fade-in zoom-in-95 duration-100">
+                <div className="px-3 py-1 text-[11px] font-semibold text-[#78867d] uppercase tracking-wider">
                   切换工作空间
                 </div>
                 {allWorkspaces.map((ws) => (
@@ -458,7 +463,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     key={ws.id}
                     type="button"
                     onClick={() => handleSelectWorkspace(ws.id)}
-                    className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-[#e5eee7] transition-colors duration-150"
+                    className="w-full px-3 py-2 text-left flex items-center justify-between hover:bg-[#e6f0e8] hover:text-[#195a47] transition-colors duration-150"
                   >
                     <div className="flex items-center gap-2 truncate">
                       <span>{ws.icon || '📁'}</span>
@@ -468,7 +473,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                   </button>
                 ))}
 
-                <div className="my-1 border-t border-[#dfe7e0]" />
+                <div className="my-1.5 border-t border-[#e2e8e1]" />
 
                 <button
                   type="button"
@@ -476,7 +481,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     setWsDropdownOpen(false);
                     setNewWsPromptOpen(true);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-[#287d67] hover:bg-[#e5eee7] flex items-center gap-2 font-medium transition-colors duration-150"
+                  className="w-full px-3 py-2 text-left text-[#195a47] hover:bg-[#e6f0e8] flex items-center gap-2 font-medium transition-colors duration-150"
                 >
                   <FolderPlus size={14} />
                   <span>新建工作空间</span>
@@ -489,9 +494,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     setSettingsTab('members');
                     setSettingsOpen(true);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-[#263c35] hover:bg-[#e5eee7] flex items-center gap-2 transition-colors duration-150"
+                  className="w-full px-3 py-2 text-left text-[#203d32] hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2 transition-colors duration-150"
                 >
-                  <Users size={14} className="text-[#748079]" />
+                  <Users size={14} className="text-[#78867d]" />
                   <span>成员与权限设置</span>
                 </button>
 
@@ -502,9 +507,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                     setSettingsTab('general');
                     setSettingsOpen(true);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-[#263c35] hover:bg-[#e5eee7] flex items-center gap-2 transition-colors duration-150"
+                  className="w-full px-3 py-2 text-left text-[#203d32] hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2 transition-colors duration-150"
                 >
-                  <Settings size={14} className="text-[#748079]" />
+                  <Settings size={14} className="text-[#78867d]" />
                   <span>工作空间属性设置</span>
                 </button>
               </div>
@@ -593,41 +598,41 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         </div>
 
         {/* Footer Area: Trash & Profile */}
-        <div className="p-2 border-t border-[#dfe7e0] bg-[#f2f5f0] space-y-1">
+        <div className="p-2 border-t border-[#e2e8e1] bg-[#f7f9f5] space-y-1">
           {/* Trash Can Entry with Orphan Rescue */}
           <button
             type="button"
             onClick={() => setTrashOpen(true)}
-            className="w-full px-2.5 py-1.5 text-xs text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35] rounded flex items-center justify-between transition-colors duration-150"
+            className="w-full px-2.5 py-1.5 text-xs text-[#78867d] hover:bg-[#e6f0e8] hover:text-[#203d32] rounded-md flex items-center justify-between transition-colors duration-150"
           >
             <div className="flex items-center gap-2">
-              <Trash2 size={13} className="text-[#9aa59d]" />
+              <Trash2 size={13} className="text-[#78867d]" />
               <span>回收站</span>
             </div>
             {trashCount > 0 && (
-              <span className="px-1.5 py-0.2 bg-[#e5eee7] text-[#748079] font-medium rounded font-mono text-[10px]">
+              <span className="px-1.5 py-0.5 bg-[#e6f0e8] text-[#195a47] font-semibold rounded font-mono text-[11px]">
                 {trashCount}
               </span>
             )}
           </button>
 
           {/* User Profile Footer */}
-          <div className="sn-sidebar-profile p-2 flex items-center justify-between text-xs text-[#748079] border-t border-[#dfe7e0] pt-2">
+          <div className="sn-sidebar-profile p-2 flex items-center justify-between text-xs text-[#78867d] border-t border-[#e2e8e1] pt-2">
             <button
               type="button"
               onClick={() => {
                 setSettingsTab('profile');
                 setSettingsOpen(true);
               }}
-              className="flex items-center gap-2 min-w-0 hover:bg-[#e5eee7] rounded px-1.5 py-1 transition-colors duration-150 text-left cursor-pointer"
+              className="flex items-center gap-2 min-w-0 hover:bg-[#e6f0e8] rounded-md px-1.5 py-1 transition-colors duration-150 text-left cursor-pointer"
               title="个人中心与账号设置"
             >
               <img
                 src={currentUser.avatar}
                 alt={currentUser.name}
-                className="w-5 h-5 rounded-full object-cover flex-shrink-0 border border-[#dfe7e0]"
+                className="w-5 h-5 rounded-full object-cover flex-shrink-0 border border-[#e2e8e1]"
               />
-              <span className="truncate font-medium text-[#263c35]">{currentUser.name}</span>
+              <span className="truncate font-medium text-[#203d32]">{currentUser.name}</span>
             </button>
             <button
               type="button"
@@ -635,12 +640,12 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                 setSettingsTab('general');
                 setSettingsOpen(true);
               }}
-              className="p-1 hover:bg-[#e5eee7] rounded text-[#748079] hover:text-[#263c35] transition-colors duration-150"
+              className="p-1 hover:bg-[#e6f0e8] rounded-md text-[#78867d] hover:text-[#203d32] transition-colors duration-150"
               title="系统与空间设置中心"
             >
               <Settings size={13} />
             </button>
-            <button type="button" onClick={onLogout} className="text-xs text-[#748079] hover:text-[#263c35]" title="退出当前账号">退出</button>
+            <button type="button" onClick={onLogout} className="text-xs text-[#78867d] hover:text-[#203d32]" title="退出当前账号">退出</button>
           </div>
         </div>
         </div>

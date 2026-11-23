@@ -70,29 +70,112 @@ export function PublicSharePage({ token }: { token: string }) {
     finally { setBusy(false); }
   };
 
-  return <main className="min-h-screen bg-[#f7f7f5] px-4 py-10">
-    <div className="mx-auto max-w-3xl rounded-xl border border-gray-200 bg-white p-6 sm:p-10 shadow-sm">
-      <div className="mb-6 text-sm text-gray-500">SyncNote · 分享文档</div>
-      {metadata && <h1 className="mb-6 text-2xl font-semibold">{metadata.title}</h1>}
-      {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}
-      {busy && <p className="text-sm text-gray-500">正在加载…</p>}
-      {!doc && metadata?.hasPassword && <form onSubmit={verify} className="flex flex-col gap-3 sm:flex-row">
-        <input aria-label="分享密码" id="public-share-password" name="public-share-password" autoComplete="current-password" spellCheck={false} className="rounded border border-gray-300 px-3 py-2" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <button disabled={busy} className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">验证并查看</button>
-      </form>}
-      {doc && <>
-        {metadata?.allowExport && <div className="mb-5 flex gap-3">{['markdown', 'html', 'pdf', 'docx'].map(format =>
-          <button key={format} className="rounded border px-3 py-1 text-xs" onClick={() => void exportFile(format)}>导出 {format === 'docx' ? 'Word' : format.toUpperCase()}</button>)}</div>}
-        <article className="break-words text-sm leading-7 text-gray-800" onCopy={metadata?.allowExport ? undefined : event => event.preventDefault()} onContextMenu={metadata?.allowExport ? undefined : (event) => event.preventDefault()}>
-          {doc.contentAst?.content?.length ? <ReadOnlyDocument ast={doc.contentAst} /> : <FormulaText text={doc.contentMd || '此文档暂无正文。'} />}
-        </article>
-        {metadata?.permission === 'COMMENT' && <section className="mt-8 border-t pt-5" aria-label="分享讨论">
-          <h2 className="mb-3 font-semibold">讨论</h2>
-          {comments.map(item => <p key={item.id} className="mb-3"><strong>{item.authorName}：</strong>{item.content}</p>)}
-          <form onSubmit={submitComment}><textarea aria-label="评论内容" value={comment} onChange={event => setComment(event.target.value)} required maxLength={10000} className="w-full rounded border p-2" />
-            <button disabled={busy || !comment.trim()} className="mt-2 rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">发表评论</button></form>
-        </section>}
-      </>}
-    </div>
-  </main>;
+  return (
+    <main className="min-h-screen bg-[#f7f9f5] px-4 py-12 flex flex-col items-center">
+      <div className="w-full max-w-3xl rounded-2xl border border-[#e2e8e1] bg-white p-8 sm:p-12 shadow-[0_4px_28px_-8px_rgba(28,63,45,0.08)]">
+        <div className="mb-6 flex items-center gap-2 text-xs font-semibold text-[#78867d] uppercase tracking-wider">
+          <div className="w-5 h-5 rounded bg-[#195a47] flex items-center justify-center text-white text-[10px] font-bold">
+            SN
+          </div>
+          <span>SyncNote · 公开分享文档</span>
+        </div>
+
+        {metadata && <h1 className="mb-6 text-2xl sm:text-3xl font-bold tracking-tight text-[#203d32]">{metadata.title}</h1>}
+        {error && <p role="alert" className="mb-4 text-xs text-red-600 bg-red-50 p-2.5 rounded-lg border border-red-200">{error}</p>}
+        {busy && <p className="text-xs text-[#78867d]">正在加载…</p>}
+
+        {!doc && metadata?.hasPassword && (
+          <form onSubmit={verify} className="flex flex-col gap-3 sm:flex-row mt-4">
+            <input
+              aria-label="分享密码"
+              id="public-share-password"
+              name="public-share-password"
+              autoComplete="current-password"
+              spellCheck={false}
+              className="flex-1 rounded-lg border border-[#e2e8e1] px-3.5 py-2 text-sm outline-none focus:border-[#287d67] focus:ring-2 focus:ring-[#287d67]/15 text-[#203d32]"
+              type="password"
+              placeholder="请输入访问密码..."
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+            <button
+              disabled={busy}
+              className="rounded-lg bg-[#195a47] hover:bg-[#124a39] px-5 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50 transition-colors"
+            >
+              验证并查看
+            </button>
+          </form>
+        )}
+
+        {doc && (
+          <>
+            {metadata?.allowExport && (
+              <div className="mb-6 flex flex-wrap gap-2.5 pb-4 border-b border-[#e2e8e1]">
+                {['markdown', 'html', 'pdf', 'docx'].map((format) => (
+                  <button
+                    key={format}
+                    className="rounded-lg border border-[#e2e8e1] bg-[#f7f9f5] hover:bg-[#e6f0e8] hover:border-[#287d6740] px-3 py-1.5 text-xs font-semibold text-[#195a47] transition-colors"
+                    onClick={() => void exportFile(format)}
+                  >
+                    导出 {format === 'docx' ? 'Word' : format.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <article
+              className="break-words text-sm sm:text-base leading-relaxed text-[#203d32] font-normal"
+              onCopy={metadata?.allowExport ? undefined : (event) => event.preventDefault()}
+              onContextMenu={metadata?.allowExport ? undefined : (event) => event.preventDefault()}
+            >
+              {doc.contentAst?.content?.length ? (
+                <ReadOnlyDocument ast={doc.contentAst} />
+              ) : (
+                <FormulaText text={doc.contentMd || '此文档暂无正文。'} />
+              )}
+            </article>
+
+            {metadata?.permission === 'COMMENT' && (
+              <section className="mt-10 border-t border-[#e2e8e1] pt-6" aria-label="分享讨论">
+                <h2 className="mb-4 text-base font-bold text-[#203d32]">讨论与留言 ({comments.length})</h2>
+                <div className="space-y-3 mb-6">
+                  {comments.length === 0 ? (
+                    <p className="text-xs text-[#78867d]">暂无留言，欢迎在此发表你的观点。</p>
+                  ) : (
+                    comments.map((item) => (
+                      <div key={item.id} className="p-3 bg-[#f7f9f5] rounded-xl border border-[#e2e8e1] text-xs">
+                        <span className="font-semibold text-[#195a47]">{item.authorName}</span>
+                        <p className="mt-1 text-[#203d32] leading-relaxed">{item.content}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <form onSubmit={submitComment} className="flex flex-col gap-2">
+                  <textarea
+                    aria-label="评论内容"
+                    value={comment}
+                    onChange={(event) => setComment(event.target.value)}
+                    required
+                    maxLength={10000}
+                    placeholder="写下你的想法或提问..."
+                    className="w-full rounded-xl border border-[#e2e8e1] p-3 text-xs outline-none focus:border-[#287d67] focus:ring-2 focus:ring-[#287d67]/15 text-[#203d32] resize-y min-h-[80px]"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      disabled={busy || !comment.trim()}
+                      className="rounded-lg bg-[#195a47] hover:bg-[#124a39] px-4 py-2 text-xs font-semibold text-white shadow-sm disabled:opacity-50 transition-colors"
+                    >
+                      发表评论
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
 }

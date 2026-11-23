@@ -200,11 +200,17 @@ export interface CollabEditorProps {
   onNavigateHome?: () => void;
 }
 
+const defaultWsUrl =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_COLLAB_WS_URL) ||
+  (typeof window !== 'undefined'
+    ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.hostname}:1234`
+    : 'ws://localhost:1234');
+
 export const CollabEditor: React.FC<CollabEditorProps> = ({
   docId,
   title,
   currentUser,
-  serverUrl = 'ws://localhost:1234',
+  serverUrl = defaultWsUrl,
   token = '',
   ydoc: externalDoc,
   provider: externalProvider,
@@ -684,7 +690,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     onUpdate: ({ editor: ed }) => {
       setCharCount(ed.state.doc.textContent.length);
       const text = ed.getText();
-      if (text) {
+      if (text !== undefined) {
         kbStore.updateContentMd(docId, text);
       }
 
@@ -1720,141 +1726,173 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             left: `${slashMenuPos.left}px`,
             zIndex: 60,
           }}
-          className="w-56 bg-white border border-[#dfe7e0] rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] py-1.5 overflow-hidden text-xs text-[#263c35]"
+          className="w-64 bg-white/95 backdrop-blur-md border border-[#e2e8e1] rounded-xl shadow-[0_12px_36px_-6px_rgba(28,63,45,0.18)] py-2 overflow-hidden text-xs text-[#203d32] animate-in fade-in zoom-in-95 duration-100 max-h-[380px] overflow-y-auto"
         >
-          <div className="px-3 py-1 text-[10px] font-semibold text-[#9aa59d] uppercase tracking-wider">
+          <div className="px-3 py-1.5 text-[11px] font-semibold text-[#78867d] uppercase tracking-wider">
             基础块格式
           </div>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().setParagraph().run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <Type size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <Type size={14} />
+            </div>
             <span>普通正文</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 1 }).run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <Heading1 size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <Heading1 size={14} />
+            </div>
             <span>大标题 (一级)</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 2 }).run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <Heading2 size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <Heading2 size={14} />
+            </div>
             <span>中标题 (二级)</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 3 }).run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <Heading3 size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <Heading3 size={14} />
+            </div>
             <span>小标题 (三级)</span>
           </button>
-          <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
+          <div className="my-1.5 border-t border-[#e2e8e1]" />
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleBulletList().run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <List size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <List size={14} />
+            </div>
             <span>圆点列表</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleOrderedList().run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <ListOrdered size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <ListOrdered size={14} />
+            </div>
             <span>数字序号列表</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleBlockquote().run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <Quote size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <Quote size={14} />
+            </div>
             <span>引用块</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().setHorizontalRule().run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <Minus size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <Minus size={14} />
+            </div>
             <span>水平分割线</span>
           </button>
-          <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
+          <div className="my-1.5 border-t border-[#e2e8e1]" />
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().insertContent('$E=mc^2$').run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <span className="w-3.5 text-center font-serif italic">ƒ</span>
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors font-serif italic text-xs font-semibold">
+              ƒ
+            </div>
             <span>行内数学公式</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().insertContent('$$\\frac{a}{b}$$').run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <span className="w-3.5 text-center font-serif italic">ƒ</span>
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors font-serif italic text-xs font-semibold">
+              ∑
+            </div>
             <span>独立段落公式</span>
           </button>
-          <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
+          <div className="my-1.5 border-t border-[#e2e8e1]" />
           <button
             type="button"
             onClick={() => executeSlashCommand(() => editor.chain().focus().toggleCodeBlock().run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <Code size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <Code size={14} />
+            </div>
             <span>程序代码块</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'info' }).run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <AlertCircle size={14} className="text-blue-500" />
+            <div className="w-6 h-6 rounded-md bg-blue-50 flex items-center justify-center text-blue-600 flex-shrink-0">
+              <AlertCircle size={14} />
+            </div>
             <span>提示框 (蓝色信息)</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'success' }).run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <AlertCircle size={14} className="text-emerald-500" />
+            <div className="w-6 h-6 rounded-md bg-emerald-50 flex items-center justify-center text-emerald-600 flex-shrink-0">
+              <AlertCircle size={14} />
+            </div>
             <span>提示框 (绿色成功)</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'warning' }).run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <AlertCircle size={14} className="text-amber-500" />
+            <div className="w-6 h-6 rounded-md bg-amber-50 flex items-center justify-center text-amber-600 flex-shrink-0">
+              <AlertCircle size={14} />
+            </div>
             <span>提示框 (橙色注意)</span>
           </button>
           <button
             type="button"
             onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'danger' }).run())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <AlertCircle size={14} className="text-rose-500" />
+            <div className="w-6 h-6 rounded-md bg-rose-50 flex items-center justify-center text-rose-600 flex-shrink-0">
+              <AlertCircle size={14} />
+            </div>
             <span>提示框 (红色警示)</span>
           </button>
-          <div className="my-1 border-t border-[rgba(55,53,47,0.08)]" />
+          <div className="my-1.5 border-t border-[#e2e8e1]" />
           <button
             type="button"
             onClick={() => executeSlashCommand(() => fileInputRef.current?.click())}
-            className="w-full px-3 py-1.5 text-left hover:bg-[rgba(55,53,47,0.08)] flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
           >
-            <ImageIcon size={14} className="text-[#748079]" />
+            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
+              <ImageIcon size={14} />
+            </div>
             <span>上传图片</span>
           </button>
         </div>
@@ -1872,7 +1910,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             transform: 'translateX(-50%)',
             zIndex: 50,
           }}
-          className="flex items-center gap-0.5 bg-[#202020] text-white px-2 py-1.5 rounded-xl shadow-2xl ring-1 ring-white/10 animate-in fade-in zoom-in-95 duration-100 select-none text-xs"
+          className="flex items-center gap-0.5 bg-neutral-900/95 backdrop-blur-md text-white px-2.5 py-1.5 rounded-xl shadow-[0_16px_36px_-6px_rgba(0,0,0,0.35)] ring-1 ring-white/15 animate-in fade-in zoom-in-95 duration-100 select-none text-xs"
         >
           <button
             type="button"
@@ -1880,7 +1918,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             aria-pressed={editor.isActive('bold')}
             aria-label="加粗 (Ctrl+B)"
             className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
-              editor.isActive('bold') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+              editor.isActive('bold') ? 'text-emerald-400 bg-white/20 font-medium' : 'text-gray-200'
             }`}
             title="加粗 (Ctrl+B)"
           >
@@ -1892,7 +1930,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             aria-pressed={editor.isActive('italic')}
             aria-label="斜体 (Ctrl+I)"
             className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
-              editor.isActive('italic') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+              editor.isActive('italic') ? 'text-emerald-400 bg-white/20 font-medium' : 'text-gray-200'
             }`}
             title="斜体 (Ctrl+I)"
           >
@@ -1902,7 +1940,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             type="button"
             onClick={() => editor.chain().focus().toggleStrike().run()}
             className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
-              editor.isActive('strike') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+              editor.isActive('strike') ? 'text-emerald-400 bg-white/20 font-medium' : 'text-gray-200'
             }`}
             title="删除线"
           >
@@ -1912,7 +1950,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             type="button"
             onClick={() => editor.chain().focus().toggleCode().run()}
             className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
-              editor.isActive('code') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+              editor.isActive('code') ? 'text-emerald-400 bg-white/20 font-medium' : 'text-gray-200'
             }`}
             title="行内代码"
           >
@@ -1922,7 +1960,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             type="button"
             onClick={() => editor.chain().focus().toggleCodeBlock().run()}
             className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
-              editor.isActive('codeBlock') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+              editor.isActive('codeBlock') ? 'text-emerald-400 bg-white/20 font-medium' : 'text-gray-200'
             }`}
             title="代码块"
           >
@@ -1932,7 +1970,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             type="button"
             onClick={() => (editor.chain().focus() as any).toggleCallout().run()}
             className={`p-1 rounded-md hover:bg-white/15 transition-colors ${
-              editor.isActive('callout') ? 'text-blue-400 bg-white/15' : 'text-gray-200'
+              editor.isActive('callout') ? 'text-emerald-400 bg-white/20 font-medium' : 'text-gray-200'
             }`}
             title="提示框"
           >
@@ -1969,7 +2007,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               setShowCommentCreator(true);
               setIsTextSelected(false);
             }}
-            className="syncnote-comment-btn flex items-center gap-1 px-1.5 py-0.5 rounded-md text-amber-300 hover:bg-white/15 transition-colors text-[11px] font-medium"
+            className="syncnote-comment-btn flex items-center gap-1 px-2 py-0.5 rounded-md text-amber-300 hover:bg-white/15 transition-colors text-xs font-medium"
             title="添加划词批注"
           >
             <MessageSquare size={12} />
@@ -1984,8 +2022,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           type="button"
           style={{
             position: 'fixed',
-            top: `${hoveredCodePre.top}px`,
-            right: `${hoveredCodePre.right}px`,
+            top: `${hoveredCodePre.top + 8}px`,
+            right: `${hoveredCodePre.right + 10}px`,
             zIndex: 40,
           }}
           onClick={() => {
@@ -1993,15 +2031,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             setCopiedCodeSuccess(true);
             setTimeout(() => setCopiedCodeSuccess(false), 1500);
           }}
-          className="code-floating-copy-btn px-2.5 py-1 rounded bg-[#3b4048]/90 hover:bg-[#4b5263] text-gray-200 hover:text-white text-xs font-mono shadow-md border border-white/10 flex items-center gap-1 transition-all"
+          className="code-floating-copy-btn px-2.5 py-1 rounded-md bg-[#2d333b]/95 hover:bg-[#373e47] text-gray-200 hover:text-white text-xs font-mono shadow-md border border-white/10 flex items-center gap-1.5 transition-all"
           title="复制代码"
         >
           {copiedCodeSuccess ? (
-            <span className="text-emerald-400 font-sans">已复制 ✓</span>
+            <span className="text-emerald-400 font-sans font-medium flex items-center gap-1">已复制 ✓</span>
           ) : (
             <>
-              <Code size={12} />
-              <span>复制</span>
+              <Code size={12} className="text-gray-400" />
+              <span>复制代码</span>
             </>
           )}
         </button>

@@ -549,6 +549,10 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
         return fav ? { ...fav } : null;
       }),
     },
+    auditLog: {
+      create: jest.fn().mockResolvedValue({}),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
 
   beforeAll(async () => {
