@@ -15,6 +15,7 @@ import { LexoRankService } from '../tree/lexorank.service';
 import { DocumentPermissionGuard } from '../document/document-permission.guard';
 import { publicDocumentAst } from '../../common/public-document-ast';
 import { SearchService } from '../search/search.service';
+import { AttachmentService } from '../attachment/attachment.service';
 
 @Injectable()
 export class TrashService {
@@ -22,6 +23,7 @@ export class TrashService {
     private readonly prisma: PrismaService,
     private readonly lexoRankService: LexoRankService,
     private readonly permissionGuard: DocumentPermissionGuard,
+    private readonly attachmentService: AttachmentService,
     @Optional() private readonly searchService?: SearchService,
   ) {}
 
@@ -333,27 +335,32 @@ export class TrashService {
       ? doc.treePath
       : `${doc.treePath}/`;
 
-    const purgedDocs = await this.prisma.document.findMany({
-      where: {
-        workspaceId: doc.workspaceId,
-        treePath: {
-          startsWith: normalizedTreePath,
-        },
-      },
-      select: { id: true },
-    });
-    const purgedDocIds = purgedDocs.map((d) => d.id);
-
+    let purgedDocIds: string[] = [];
+    let purgedFileKeys: string[] = [];
     await this.prisma.$transaction(async (tx) => {
-      await tx.document.deleteMany({
+      const purgedDocs = await tx.document.findMany({
         where: {
           workspaceId: doc.workspaceId,
           treePath: {
             startsWith: normalizedTreePath,
           },
         },
+        select: { id: true },
+      });
+      purgedDocIds = purgedDocs.map((document) => document.id);
+      purgedFileKeys = await this.attachmentService.deleteAttachmentsForDocuments(
+        tx,
+        purgedDocIds,
+      );
+      await tx.document.deleteMany({
+        where: {
+          workspaceId: doc.workspaceId,
+          id: { in: purgedDocIds },
+        },
       });
     });
+
+    await this.attachmentService.cleanupPurgedFileKeys(purgedFileKeys);
 
     this.searchService?.deleteDocumentsIndex(purgedDocIds).catch(() => {});
 
@@ -383,23 +390,32 @@ export class TrashService {
       throw new ForbiddenException('仅空间管理员或所有者可彻底清空回收站');
     }
 
-    const docsToEmpty = await this.prisma.document.findMany({
-      where: {
-        workspaceId: wsId,
-        isDeleted: true,
-      },
-      select: { id: true },
-    });
-    const emptyDocIds = docsToEmpty.map((d) => d.id);
+    let emptyDocIds: string[] = [];
+    let purgedFileKeys: string[] = [];
 
     const result = await this.prisma.$transaction(async (tx) => {
-      return tx.document.deleteMany({
+      const docsToEmpty = await tx.document.findMany({
         where: {
           workspaceId: wsId,
           isDeleted: true,
         },
+        select: { id: true },
+      });
+      emptyDocIds = docsToEmpty.map((document) => document.id);
+      purgedFileKeys = await this.attachmentService.deleteAttachmentsForDocuments(
+        tx,
+        emptyDocIds,
+      );
+      return tx.document.deleteMany({
+        where: {
+          workspaceId: wsId,
+          isDeleted: true,
+          id: { in: emptyDocIds },
+        },
       });
     });
+
+    await this.attachmentService.cleanupPurgedFileKeys(purgedFileKeys);
 
     this.searchService?.deleteDocumentsIndex(emptyDocIds).catch(() => {});
 

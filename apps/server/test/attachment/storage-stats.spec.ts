@@ -18,7 +18,7 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
       workspaceId: 'ws-100',
       docId: 'doc-1',
       filename: 'report.pdf',
-      fileKey: 'workspaces/ws-100/attachments/report.pdf',
+      fileKey: 'workspaces/ws-100/attachments/verified/report.pdf',
       fileSize: BigInt(50 * 1024 * 1024), // 50MB
       mimeType: 'application/pdf',
       fileSha256: 'sha256-111',
@@ -32,7 +32,7 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
       workspaceId: 'ws-100',
       docId: null,
       filename: 'architecture-diagram.png',
-      fileKey: 'workspaces/ws-100/attachments/architecture-diagram.png',
+      fileKey: 'workspaces/ws-100/attachments/verified/architecture-diagram.png',
       fileSize: BigInt(10 * 1024 * 1024), // 10MB
       mimeType: 'image/png',
       fileSha256: 'sha256-222',
@@ -116,6 +116,14 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
   const mockMinio = {
     statObject: jest.fn(async () => ({ size: 1000 })),
     deleteObject: jest.fn(async () => true),
+    inspectObject: jest.fn(async (fileKey: string) => {
+      const attachment = mockAttachments.find((item) => item.fileKey === fileKey);
+      if (!attachment) return null;
+      return {
+        size: Number(attachment.fileSize),
+        sha256: String(attachment.fileSha256).toLowerCase(),
+      };
+    }),
     getPresignedGetUrl: jest.fn(async (key: string) => `https://s3.example.com/${key}?sig=123`),
   };
 
@@ -153,6 +161,55 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
     expect(stats.topFiles[0].uploaderName).toBe('AdminAlice');
   });
 
+  it('counts pending reservations and deduplicated references once in quota usage', async () => {
+    const originalLength = mockAttachments.length;
+    const pendingStatusKey = 'attachment:status:att-pending';
+    const duplicateStatusKey = 'attachment:status:att-duplicate';
+    mockAttachments.push(
+      {
+        id: 'att-duplicate',
+        workspaceId: 'ws-100',
+        docId: 'doc-1',
+        filename: 'report-copy.pdf',
+        fileKey: 'workspaces/ws-100/attachments/verified/report.pdf',
+        fileSize: BigInt(50 * 1024 * 1024),
+        mimeType: 'application/pdf',
+        fileSha256: 'sha256-111',
+        createdBy: 'user-admin',
+        createdAt: new Date(),
+        document: { title: 'Q4 Annual Report' },
+        creator: { username: 'AdminAlice' },
+      },
+      {
+        id: 'att-pending',
+        workspaceId: 'ws-100',
+        docId: 'doc-1',
+        filename: 'pending.bin',
+        fileKey: 'workspaces/ws-100/attachments/pending.bin',
+        fileSize: BigInt(15 * 1024 * 1024),
+        mimeType: 'application/octet-stream',
+        fileSha256: 'sha256-pending',
+        createdBy: 'user-admin',
+        createdAt: new Date(),
+        document: { title: 'Q4 Annual Report' },
+        creator: { username: 'AdminAlice' },
+      },
+    );
+    redisMap.set(duplicateStatusKey, 'CONFIRMED');
+    redisMap.set(pendingStatusKey, 'PENDING');
+
+    try {
+      const stats = await service.getWorkspaceStorageStats('user-admin', 'ws-100');
+      expect(stats.totalFiles).toBe(3);
+      expect(stats.totalBytes).toBe(75 * 1024 * 1024);
+      expect(stats.topFiles).toHaveLength(2);
+    } finally {
+      mockAttachments.splice(originalLength);
+      redisMap.delete(duplicateStatusKey);
+      redisMap.delete(pendingStatusKey);
+    }
+  });
+
   it('does not leak restricted document filenames or titles through workspace attachment lists', async () => {
     mockGuard.resolveEffectivePermission.mockResolvedValueOnce('NONE');
     const files = await service.getWorkspaceAttachments('user-bob', 'ws-100');
@@ -160,10 +217,10 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
   });
 
   it('lists workspace attachments with search filter and metadata', async () => {
-    const listAll = await controller.getWorkspaceAttachments({ id: 'user-bob' }, 'ws-100');
+    const listAll = await controller.getWorkspaceAttachments({ id: 'user-admin' }, 'ws-100');
     expect(listAll.length).toBe(2);
 
-    const listFiltered = await controller.getWorkspaceAttachments({ id: 'user-bob' }, 'ws-100', 'diagram');
+    const listFiltered = await controller.getWorkspaceAttachments({ id: 'user-admin' }, 'ws-100', 'diagram');
     expect(listFiltered.length).toBe(1);
     expect(listFiltered[0].filename).toBe('architecture-diagram.png');
     expect(listFiltered[0].uploaderName).toBe('Bob');

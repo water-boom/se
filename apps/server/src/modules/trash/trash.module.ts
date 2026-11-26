@@ -6,9 +6,10 @@ import { TrashController } from './trash.controller';
 import { TrashService } from './trash.service';
 
 import { SearchModule } from '../search/search.module';
+import { AttachmentModule } from '../attachment/attachment.module';
 
 @Module({
-  imports: [PrismaModule, TreeModule, DocumentModule, SearchModule],
+  imports: [PrismaModule, TreeModule, DocumentModule, SearchModule, AttachmentModule],
   controllers: [TrashController],
   providers: [TrashService],
   exports: [TrashService],

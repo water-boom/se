@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { Readable } from 'stream';
 import {
   BadRequestException,
   ForbiddenException,
@@ -32,10 +33,12 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
   const auditLogDb: any[] = [];
   const redisStore = new Map<string, { value: string; expireAt?: number }>();
   const s3Storage = new Set<string>();
+  const s3Metadata = new Map<string, { size: number; sha256: string }>();
 
   let mockPrisma: any;
   let mockRedis: any;
   let mockMinio: any;
+  let transactionTail: Promise<void>;
 
   beforeEach(async () => {
     attachmentDb.clear();
@@ -44,6 +47,8 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
     auditLogDb.length = 0;
     redisStore.clear();
     s3Storage.clear();
+    s3Metadata.clear();
+    transactionTail = Promise.resolve();
 
     // Seed mock documents
     documentDb.set('doc-1', {
@@ -122,6 +127,20 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
 
     // Mock Prisma
     mockPrisma = {
+      $queryRaw: jest.fn(async () => []),
+      $transaction: jest.fn(async (callback: (tx: any) => Promise<any>) => {
+        const previous = transactionTail;
+        let release!: () => void;
+        transactionTail = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await previous;
+        try {
+          return await callback(mockPrisma);
+        } finally {
+          release();
+        }
+      }),
       document: {
         findUnique: jest.fn(async ({ where }: any) => {
           return documentDb.get(where.id) || null;
@@ -171,11 +190,24 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           for (const att of attachmentDb.values()) {
             let match = true;
             if (where.workspaceId && att.workspaceId !== where.workspaceId) match = false;
+            if (where.createdAt?.lt && att.createdAt >= where.createdAt.lt) match = false;
             if (where.fileSha256 && att.fileSha256 !== where.fileSha256) match = false;
-            if (where.docId !== undefined && att.docId !== where.docId) match = false;
+            if (where.fileKey?.in && !where.fileKey.in.includes(att.fileKey)) match = false;
+            if (typeof where.docId === 'string' && att.docId !== where.docId) match = false;
+            if (where.docId?.in && !where.docId.in.includes(att.docId)) match = false;
             if (match) list.push(att);
           }
           return list;
+        }),
+        deleteMany: jest.fn(async ({ where }: any) => {
+          let count = 0;
+          for (const [id, att] of attachmentDb.entries()) {
+            if (where.id?.in?.includes(id) || where.docId?.in?.includes(att.docId)) {
+              attachmentDb.delete(id);
+              count++;
+            }
+          }
+          return { count };
         }),
         count: jest.fn(async ({ where }: any) => {
           let count = 0;
@@ -194,6 +226,12 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
             return att;
           }
           throw new NotFoundException();
+        }),
+        update: jest.fn(async ({ where, data }: any) => {
+          const att = attachmentDb.get(where.id);
+          if (!att) throw new NotFoundException();
+          Object.assign(att, data);
+          return att;
         }),
       },
       auditLog: {
@@ -216,15 +254,46 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       getPresignedGetUrl: jest.fn(async (fileKey: string, expirySeconds: number = 600) => {
         return `http://localhost:9000/syncnote-assets/${fileKey}?X-Amz-Expires=${expirySeconds}&downloadSignature=mock`;
       }),
+      copyObject: jest.fn(async (source: string, destination: string) => {
+        const sourceAttachment = [...attachmentDb.values()].find((a: any) => a.fileKey === source);
+        if (sourceAttachment) {
+          s3Metadata.set(destination, {
+            size: Number(sourceAttachment.fileSize),
+            sha256: String(sourceAttachment.fileSha256).toLowerCase(),
+          });
+        } else if (s3Metadata.has(source)) {
+          s3Metadata.set(destination, s3Metadata.get(source)!);
+        }
+        s3Storage.add(destination);
+      }),
       deleteObject: jest.fn(async (fileKey: string) => {
         s3Storage.delete(fileKey);
+        s3Metadata.delete(fileKey);
+        return true;
       }),
+      listObjects: jest.fn(async () => []),
       statObject: jest.fn(async (fileKey: string) => {
         if (s3Storage.has(fileKey)) {
           const att = [...attachmentDb.values()].find((a: any) => a.fileKey === fileKey);
           return { size: Number(att?.fileSize || 1024), lastModified: new Date() };
         }
         return null;
+      }),
+      statObjectStrict: jest.fn(async (fileKey: string) => {
+        if (s3Storage.has(fileKey)) {
+          const att = [...attachmentDb.values()].find((a: any) => a.fileKey === fileKey);
+          return { size: Number(att?.fileSize || 1024), lastModified: new Date() };
+        }
+        return null;
+      }),
+      inspectObject: jest.fn(async (fileKey: string) => {
+        if (!s3Storage.has(fileKey)) return null;
+        const att = [...attachmentDb.values()].find((a: any) => a.fileKey === fileKey);
+        if (s3Metadata.has(fileKey)) return s3Metadata.get(fileKey)!;
+        return {
+          size: Number(att?.fileSize || 1024),
+          sha256: String(att?.fileSha256 || '').toLowerCase(),
+        };
       }),
     };
 
@@ -398,6 +467,74 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
   describe('3. SHA-256 Deduplication (秒传去重) & Presigned PUT URL', () => {
     const testSha256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
+    it('rejects a new object when confirmed and pending usage fills the workspace quota', async () => {
+      const fullObject = {
+        id: 'quota-full',
+        workspaceId: 'ws-1',
+        docId: 'doc-1',
+        filename: 'quota.bin',
+        fileKey: 'workspaces/ws-1/attachments/quota.bin',
+        fileSize: BigInt(1024 * 1024 * 1024),
+        mimeType: 'application/octet-stream',
+        fileSha256: 'quota-full-sha',
+        createdBy: 'user-editor',
+        createdAt: new Date(),
+      };
+      attachmentDb.set(fullObject.id, fullObject);
+      redisStore.set(`attachment:status:${fullObject.id}`, { value: 'CONFIRMED' });
+
+      await expect(attachmentService.presignUpload('user-editor', {
+        filename: 'one-more-byte.bin',
+        fileSize: 1,
+        mimeType: 'application/octet-stream',
+        fileSha256: 'one-more-byte-sha',
+        docId: 'doc-1',
+      })).rejects.toThrow('存储配额不足');
+
+      expect([...attachmentDb.values()].filter((attachment) => attachment.workspaceId === 'ws-1'))
+        .toHaveLength(1);
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+    });
+
+    it('serializes concurrent reservations so only one request can consume the remaining quota', async () => {
+      const usedObject = {
+        id: 'quota-used',
+        workspaceId: 'ws-1',
+        docId: 'doc-1',
+        filename: 'used.bin',
+        fileKey: 'workspaces/ws-1/attachments/used.bin',
+        fileSize: BigInt(910 * 1024 * 1024),
+        mimeType: 'application/octet-stream',
+        fileSha256: 'quota-used-sha',
+        createdBy: 'user-editor',
+        createdAt: new Date(),
+      };
+      attachmentDb.set(usedObject.id, usedObject);
+      redisStore.set(`attachment:status:${usedObject.id}`, { value: 'CONFIRMED' });
+
+      const requests = await Promise.allSettled([
+        attachmentService.presignUpload('user-editor', {
+          filename: 'first-reservation.bin',
+          fileSize: 60 * 1024 * 1024,
+          mimeType: 'application/octet-stream',
+          fileSha256: 'first-reservation-sha',
+          docId: 'doc-1',
+        }),
+        attachmentService.presignUpload('user-editor', {
+          filename: 'second-reservation.bin',
+          fileSize: 60 * 1024 * 1024,
+          mimeType: 'application/octet-stream',
+          fileSha256: 'second-reservation-sha',
+          docId: 'doc-1',
+        }),
+      ]);
+
+      expect(requests.filter((request) => request.status === 'fulfilled')).toHaveLength(1);
+      expect(requests.filter((request) => request.status === 'rejected')).toHaveLength(1);
+      expect([...attachmentDb.values()].filter((attachment) => attachment.workspaceId === 'ws-1'))
+        .toHaveLength(2);
+    });
+
     it('generates 10-minute temporary S3 PUT presigned URL when deduplication misses', async () => {
       const dto: PresignUploadDto = {
         filename: 'presentation.pptx',
@@ -458,9 +595,10 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
 
       // 2. Client finishes direct upload and confirms
       s3Storage.add(initialUpload.fileKey);
-      await attachmentService.confirmUpload('user-editor', {
+      const confirmedInitial = await attachmentService.confirmUpload('user-editor', {
         attachmentId: initialUpload.attachmentId,
       });
+      expect(confirmedInitial.fileKey).not.toBe(initialKey);
 
       // 3. Another user uploads identical file with same SHA-256 in the same workspace
       const duplicateDto: PresignUploadDto = {
@@ -476,7 +614,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       // Hit deduplication!
       expect(deduplicated.isHitDeduplication).toBe(true);
       expect(deduplicated.uploadUrl).toBeUndefined();
-      expect(deduplicated.fileKey).toBe(initialKey); // Reused identical storage key!
+      expect(deduplicated.fileKey).toBe(confirmedInitial.fileKey); // Reuses the verified immutable object.
       expect(deduplicated.attachmentId).not.toBe(initialUpload.attachmentId);
 
       // Deduplicated record is immediately CONFIRMED
@@ -527,7 +665,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       });
       await expect(attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId }))
         .rejects.toThrow('尚未上传完成');
-      mockMinio.statObject.mockResolvedValueOnce({ size: 101 });
+      mockMinio.inspectObject.mockResolvedValueOnce({ size: 101, sha256: 'missing-hash' });
       await expect(attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId }))
         .rejects.toThrow('实际文件大小');
     });
@@ -569,10 +707,103 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       expect(confirmed.filename).toBe('spec.pdf');
       expect(confirmed.fileSize).toBe(500);
       expect(confirmed.mimeType).toBe('application/pdf');
-      expect(confirmed.fileKey).toBe(upload.fileKey);
+      expect(confirmed.fileKey).toContain('/attachments/verified/');
+      expect(confirmed.fileKey).not.toBe(upload.fileKey);
+      expect(s3Storage.has(upload.fileKey)).toBe(false);
 
       const status = await mockRedis.get(`attachment:status:${confirmed.id}`);
       expect(status).toBe('CONFIRMED');
+    });
+
+    it('rejects wrong content hash and removes the object so it cannot be downloaded or deduplicated', async () => {
+      const dto: PresignUploadDto = {
+        filename: 'tampered.pdf',
+        fileSize: 500,
+        mimeType: 'application/pdf',
+        fileSha256: 'expected-hash',
+        docId: 'doc-1',
+      };
+      const upload = await attachmentService.presignUpload('user-editor', dto);
+      s3Storage.add(upload.fileKey);
+      mockMinio.inspectObject.mockResolvedValueOnce({ size: 500, sha256: 'different-hash' });
+
+      await expect(
+        attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId }),
+      ).rejects.toThrow('SHA-256');
+
+      expect(attachmentDb.has(upload.attachmentId)).toBe(false);
+      expect(s3Storage.has(upload.fileKey)).toBe(false);
+      const retry = await attachmentService.presignUpload('user-editor', dto);
+      expect(retry.isHitDeduplication).toBe(false);
+    });
+
+    it('promotes a valid legacy attachment before signing a download URL', async () => {
+      const legacy = {
+        id: 'legacy-confirmed',
+        workspaceId: 'ws-1',
+        docId: 'doc-1',
+        filename: 'legacy.pdf',
+        fileKey: 'workspaces/ws-1/attachments/legacy.pdf',
+        fileSize: BigInt(500),
+        mimeType: 'application/pdf',
+        fileSha256: 'legacy-hash',
+        createdBy: 'user-editor',
+        createdAt: new Date(Date.now() - 2 * 60 * 1000),
+      };
+      attachmentDb.set(legacy.id, legacy);
+      s3Storage.add(legacy.fileKey);
+      redisStore.set(`attachment:status:${legacy.id}`, { value: 'CONFIRMED' });
+
+      const result = await attachmentService.getDownloadUrl('user-editor', legacy.id);
+
+      expect(legacy.fileKey).toContain('/attachments/verified/');
+      expect(result.downloadUrl).toContain('/attachments/verified/');
+      expect(s3Storage.has('workspaces/ws-1/attachments/legacy.pdf')).toBe(false);
+      expect(mockMinio.copyObject).toHaveBeenCalledWith(
+        'workspaces/ws-1/attachments/legacy.pdf',
+        legacy.fileKey,
+      );
+      const duplicate = await attachmentService.presignUpload('user-editor', {
+        filename: 'legacy-copy.pdf',
+        fileSize: 500,
+        mimeType: 'application/pdf',
+        fileSha256: 'legacy-hash',
+        docId: 'doc-1',
+      });
+      expect(duplicate.isHitDeduplication).toBe(true);
+      expect(duplicate.fileKey).toBe(legacy.fileKey);
+    });
+
+    it('revokes a legacy attachment with a mismatched digest before download', async () => {
+      const legacy = {
+        id: 'legacy-tampered',
+        workspaceId: 'ws-1',
+        docId: 'doc-1',
+        filename: 'legacy.pdf',
+        fileKey: 'workspaces/ws-1/attachments/legacy-tampered.pdf',
+        fileSize: BigInt(500),
+        mimeType: 'application/pdf',
+        fileSha256: 'expected-hash',
+        createdBy: 'user-editor',
+        createdAt: new Date(Date.now() - 2 * 60 * 1000),
+      };
+      attachmentDb.set(legacy.id, legacy);
+      s3Storage.add(legacy.fileKey);
+      mockMinio.inspectObject.mockResolvedValueOnce({ size: 500, sha256: 'wrong-hash' });
+
+      await expect(attachmentService.getDownloadUrl('user-editor', legacy.id))
+        .rejects.toThrow(NotFoundException);
+
+      expect(attachmentDb.has(legacy.id)).toBe(false);
+      expect(mockMinio.getPresignedGetUrl).not.toHaveBeenCalled();
+      const replacement = await attachmentService.presignUpload('user-editor', {
+        filename: 'replacement.pdf',
+        fileSize: 500,
+        mimeType: 'application/pdf',
+        fileSha256: 'expected-hash',
+        docId: 'doc-1',
+      });
+      expect(replacement.isHitDeduplication).toBe(false);
     });
   });
 
@@ -635,7 +866,10 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       expect(downloadRes.filename).toBe('download-me.docx');
       expect(downloadRes.downloadUrl).toContain('syncnote-assets');
       expect(downloadRes.downloadUrl).toContain('X-Amz-Expires=600');
-      expect(mockMinio.getPresignedGetUrl).toHaveBeenCalledWith(upload.fileKey, 600);
+      expect(mockMinio.getPresignedGetUrl).toHaveBeenCalledWith(
+        attachmentDb.get(upload.attachmentId).fileKey,
+        600,
+      );
     });
 
     it('allows guest with shareToken on document to download attachment', async () => {
@@ -659,6 +893,52 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
   });
 
   describe('7. Attachment Deletion DELETE /api/v1/attachments/:attId with Deduplication Safety', () => {
+    it('removes document attachment rows in the purge transaction and preserves shared objects', async () => {
+      const tx = {
+        attachment: {
+          findMany: jest.fn(async () => [
+            { id: 'purged-att', fileKey: 'shared-file' },
+            { id: 'purged-att-2', fileKey: 'orphan-file' },
+          ]),
+          deleteMany: jest.fn(async () => ({ count: 2 })),
+        },
+      } as any;
+
+      attachmentDb.set('live-shared-att', {
+        id: 'live-shared-att',
+        workspaceId: 'ws-1',
+        docId: 'doc-1',
+        fileKey: 'shared-file',
+      });
+
+      const keys = await attachmentService.deleteAttachmentsForDocuments(tx, ['doc-purge']);
+      await attachmentService.cleanupPurgedFileKeys(keys);
+
+      expect(tx.attachment.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ['purged-att', 'purged-att-2'] } },
+      });
+      expect(keys).toEqual(['shared-file', 'orphan-file']);
+      expect(mockMinio.deleteObject).toHaveBeenCalledTimes(1);
+      expect(mockMinio.deleteObject).toHaveBeenCalledWith('orphan-file');
+    });
+
+    it('retries failed orphan-object cleanup on a later reconciliation pass', async () => {
+      const staleObject = {
+        fileKey: 'workspaces/ws-1/attachments/old.png',
+        lastModified: new Date(Date.now() - 12 * 60 * 1000),
+      };
+      mockMinio.listObjects.mockResolvedValue([staleObject]);
+      mockMinio.deleteObject
+        .mockRejectedValueOnce(new Error('MinIO unavailable'))
+        .mockResolvedValueOnce(undefined);
+
+      await attachmentService.cleanupOrphanedStorageObjects();
+      await attachmentService.cleanupOrphanedStorageObjects();
+
+      expect(mockMinio.deleteObject).toHaveBeenCalledTimes(2);
+      expect(mockMinio.deleteObject).toHaveBeenCalledWith(staleObject.fileKey);
+    });
+
     it('throws 403 when user does not have edit permission on document', async () => {
       const upload = await attachmentService.presignUpload('user-editor', {
         filename: 'protected.pdf',
@@ -687,6 +967,8 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       });
       s3Storage.add(up1.fileKey);
       await attachmentService.confirmUpload('user-editor', { attachmentId: up1.attachmentId });
+      const confirmedFileKey = attachmentDb.get(up1.attachmentId).fileKey;
+      mockMinio.deleteObject.mockClear();
 
       // Second attachment (deduplicated)
       const up2 = await attachmentService.presignUpload('user-editor', {
@@ -697,7 +979,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         docId: 'doc-1',
       });
 
-      expect(up1.fileKey).toBe(up2.fileKey);
+      expect(confirmedFileKey).toBe(up2.fileKey);
 
       // Delete first attachment
       const del1 = await attachmentService.deleteAttachment('user-editor', up1.attachmentId);
@@ -711,7 +993,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       expect(del2.success).toBe(true);
 
       // Now that remaining count is 0, physical S3 deletion IS called!
-      expect(mockMinio.deleteObject).toHaveBeenCalledWith(up1.fileKey);
+      expect(mockMinio.deleteObject).toHaveBeenCalledWith(confirmedFileKey);
     });
 
     it('handles workspace-level attachments (docId = null) for download and deletion permissions', async () => {
@@ -731,8 +1013,15 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         attachmentService.getDownloadUrl('user-other-ws', wsUpload.attachmentId),
       ).rejects.toThrow(ForbiddenException);
 
-      // Workspace member download succeeds
-      const dl = await attachmentService.getDownloadUrl('user-viewer', wsUpload.attachmentId);
+      // Legacy rows without a document association are restricted to workspace admins/owners.
+      await expect(
+        attachmentService.getDownloadUrl('user-viewer', wsUpload.attachmentId),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        attachmentService.getDownloadUrl('user-editor', wsUpload.attachmentId),
+      ).rejects.toThrow(ForbiddenException);
+
+      const dl = await attachmentService.getDownloadUrl('user-admin', wsUpload.attachmentId);
       expect(dl.filename).toBe('workspace-guide.pdf');
 
       // Non-admin non-creator cannot delete
@@ -789,6 +1078,20 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
   });
 
   describe('9. MinioService Direct Unit Tests', () => {
+    it('streams an object to calculate its exact size and SHA-256 digest', async () => {
+      const realMinioService = new MinioService({
+        get: (key: string) => key === 'MINIO_BUCKET' ? 'syncnote-assets' : null,
+      } as any);
+      jest.spyOn(realMinioService.getClient(), 'getObject').mockResolvedValue(
+        Readable.from([Buffer.from('hel'), Buffer.from('lo')]) as any,
+      );
+
+      await expect(realMinioService.inspectObject('test/hello.txt')).resolves.toEqual({
+        size: 5,
+        sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824',
+      });
+    });
+
     it('initializes and generates offline AWS-V4 presigned PUT and GET URLs', async () => {
       const realMinioService = new MinioService({
         get: (key: string) => {
@@ -822,6 +1125,101 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
   });
 
   describe('10. Critical Edge Cases & Security Defenses', () => {
+    it('releases expired incomplete upload reservations and records the cleanup result', async () => {
+      const expired = {
+        id: 'expired-pending',
+        workspaceId: 'ws-1',
+        docId: 'doc-1',
+        filename: 'interrupted.bin',
+        fileKey: 'workspaces/ws-1/attachments/interrupted.bin',
+        fileSize: BigInt(4096),
+        mimeType: 'application/octet-stream',
+        fileSha256: 'interrupted-sha',
+        createdBy: 'user-editor',
+        createdAt: new Date(Date.now() - 12 * 60 * 1000),
+      };
+      attachmentDb.set(expired.id, expired);
+      redisStore.set(`attachment:status:${expired.id}`, { value: 'PENDING' });
+
+      await attachmentService.cleanupExpiredPendingUploads();
+
+      expect(attachmentDb.has(expired.id)).toBe(false);
+      expect(await mockRedis.get(`attachment:status:${expired.id}`)).toBeNull();
+      const cleanupLog = auditLogDb.find((log) => log.details.attachmentId === expired.id);
+      expect(cleanupLog.action).toBe(AuditAction.ATTACHMENT_DELETE);
+      expect(cleanupLog.details.cleanupReason).toBe('UPLOAD_EXPIRED_OR_INCOMPLETE');
+      expect(cleanupLog.details.cleanupResult).toBe('OBJECT_DELETED');
+    });
+
+    it('keeps a stale reservation when object storage cannot be checked', async () => {
+      const expired = {
+        id: 'expired-storage-unavailable',
+        workspaceId: 'ws-1',
+        docId: 'doc-1',
+        filename: 'maybe-uploaded.bin',
+        fileKey: 'workspaces/ws-1/attachments/maybe-uploaded.bin',
+        fileSize: BigInt(4096),
+        mimeType: 'application/octet-stream',
+        fileSha256: 'maybe-uploaded-sha',
+        createdBy: 'user-editor',
+        createdAt: new Date(Date.now() - 12 * 60 * 1000),
+      };
+      attachmentDb.set(expired.id, expired);
+      mockMinio.inspectObject.mockRejectedValueOnce(new Error('MinIO unavailable'));
+
+      await attachmentService.cleanupExpiredPendingUploads();
+
+      expect(attachmentDb.has(expired.id)).toBe(true);
+      expect(auditLogDb.some((log) => log.details.attachmentId === expired.id)).toBe(false);
+    });
+
+    it('promotes an expired reservation when the complete object is already present', async () => {
+      const expired = {
+        id: 'expired-upload-complete',
+        workspaceId: 'ws-1',
+        docId: 'doc-1',
+        filename: 'uploaded.bin',
+        fileKey: 'workspaces/ws-1/attachments/uploaded.bin',
+        fileSize: BigInt(4096),
+        mimeType: 'application/octet-stream',
+        fileSha256: 'uploaded-sha',
+        createdBy: 'user-editor',
+        createdAt: new Date(Date.now() - 12 * 60 * 1000),
+      };
+      attachmentDb.set(expired.id, expired);
+      s3Storage.add(expired.fileKey);
+      redisStore.set(`attachment:status:${expired.id}`, { value: 'PENDING' });
+
+      await attachmentService.cleanupExpiredPendingUploads();
+
+      expect(attachmentDb.has(expired.id)).toBe(true);
+      expect(await mockRedis.get(`attachment:status:${expired.id}`)).toBe('CONFIRMED');
+    });
+
+    it('does not rehash a verified immutable object during every maintenance pass', async () => {
+      const confirmed = {
+        id: 'confirmed-verified',
+        workspaceId: 'ws-1',
+        docId: 'doc-1',
+        filename: 'verified.bin',
+        fileKey: 'workspaces/ws-1/attachments/verified/verified.bin',
+        fileSize: BigInt(4096),
+        mimeType: 'application/octet-stream',
+        fileSha256: 'verified-sha',
+        createdBy: 'user-editor',
+        createdAt: new Date(Date.now() - 12 * 60 * 1000),
+      };
+      attachmentDb.set(confirmed.id, confirmed);
+      redisStore.set(`attachment:status:${confirmed.id}`, { value: 'CONFIRMED' });
+      redisStore.set(`attachment:integrity:${confirmed.id}`, { value: 'VERIFIED' });
+      mockMinio.inspectObject.mockClear();
+
+      await attachmentService.cleanupExpiredPendingUploads();
+
+      expect(mockMinio.inspectObject).not.toHaveBeenCalled();
+      expect(attachmentDb.has(confirmed.id)).toBe(true);
+    });
+
     it('abandoned uploads (whose Redis PENDING status expired) never hit deduplication and never appear in document attachments list', async () => {
       // 1. User starts presign upload
       const abandoned = await attachmentService.presignUpload('user-editor', {

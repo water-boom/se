@@ -13,6 +13,7 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
   const mockWorkspaces = new Map<string, any>();
   const mockMembers = new Map<string, any>(); // key: `${workspaceId}_${userId}`
   const mockDocuments = new Map<string, any>(); // key: doc.id
+  const mockAttachments = new Map<string, any>(); // key: attachment.id
   const mockVersions = new Map<string, any>();
   const mockAcls = new Map<string, any>();
   const mockTags = new Map<string, any>(); // key: tag.id
@@ -298,6 +299,7 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
           let match = true;
           if (where.workspaceId !== undefined && doc.workspaceId !== where.workspaceId) match = false;
           if (where.isDeleted !== undefined && doc.isDeleted !== where.isDeleted) match = false;
+          if (where.id?.in && !where.id.in.includes(id)) match = false;
           if (where.treePath && where.treePath.startsWith && !doc.treePath.startsWith(where.treePath.startsWith)) {
             match = false;
           }
@@ -307,6 +309,30 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
           }
         }
         return { count };
+      }),
+    },
+    attachment: {
+      findMany: jest.fn(async ({ where }: any) => {
+        return Array.from(mockAttachments.values()).filter((attachment) => {
+          if (where.docId?.in && !where.docId.in.includes(attachment.docId)) return false;
+          if (where.fileKey?.in && !where.fileKey.in.includes(attachment.fileKey)) return false;
+          return true;
+        });
+      }),
+      deleteMany: jest.fn(async ({ where }: any) => {
+        let count = 0;
+        for (const [id, attachment] of Array.from(mockAttachments.entries())) {
+          if (where.id?.in?.includes(id) || where.docId?.in?.includes(attachment.docId)) {
+            mockAttachments.delete(id);
+            count++;
+          }
+        }
+        return { count };
+      }),
+      count: jest.fn(async ({ where }: any) => {
+        return Array.from(mockAttachments.values()).filter(
+          (attachment) => attachment.fileKey === where.fileKey,
+        ).length;
       }),
     },
     documentVersion: {
@@ -585,6 +611,7 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
     mockWorkspaces.clear();
     mockMembers.clear();
     mockDocuments.clear();
+    mockAttachments.clear();
     mockVersions.clear();
     mockAcls.clear();
     mockTags.clear();
@@ -898,6 +925,22 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
           .set('Authorization', `Bearer ${ownerToken}`)
           .send({ workspaceId: wsId, parentId: rootDoc.id, title: 'Child To Purge' })
       ).body.data;
+      const liveDoc = (
+        await request(app.getHttpServer())
+          .post('/api/v1/documents')
+          .set('Authorization', `Bearer ${ownerToken}`)
+          .send({ workspaceId: wsId, title: 'Live shared attachment reference' })
+      ).body.data;
+
+      mockAttachments.set('purged-root-attachment', {
+        id: 'purged-root-attachment', docId: rootDoc.id, fileKey: 'shared-object',
+      });
+      mockAttachments.set('purged-child-attachment', {
+        id: 'purged-child-attachment', docId: childDoc.id, fileKey: 'shared-object',
+      });
+      mockAttachments.set('live-shared-attachment', {
+        id: 'live-shared-attachment', docId: liveDoc.id, fileKey: 'shared-object',
+      });
 
       // Editor attempts purge -> 403 Forbidden
       const editorPurgeRes = await request(app.getHttpServer())
@@ -917,6 +960,9 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
       // Both physically removed
       expect(mockDocuments.has(rootDoc.id)).toBe(false);
       expect(mockDocuments.has(childDoc.id)).toBe(false);
+      expect(mockAttachments.has('purged-root-attachment')).toBe(false);
+      expect(mockAttachments.has('purged-child-attachment')).toBe(false);
+      expect(mockAttachments.has('live-shared-attachment')).toBe(true);
     });
 
     it('API-24: Admin one-click empty trash', async () => {
@@ -947,11 +993,24 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
           .set('Authorization', `Bearer ${ownerToken}`)
           .send({ workspaceId: wsId, title: 'Doc B' })
       ).body.data;
+      const docC = (
+        await request(app.getHttpServer())
+          .post('/api/v1/documents')
+          .set('Authorization', `Bearer ${ownerToken}`)
+          .send({ workspaceId: wsId, title: 'Live shared attachment reference' })
+      ).body.data;
 
       // Soft delete docA
       await request(app.getHttpServer())
         .delete(`/api/v1/documents/${docA.id}`)
         .set('Authorization', `Bearer ${ownerToken}`);
+
+      mockAttachments.set('trash-attachment', {
+        id: 'trash-attachment', docId: docA.id, fileKey: 'shared-object',
+      });
+      mockAttachments.set('live-shared-attachment', {
+        id: 'live-shared-attachment', docId: docC.id, fileKey: 'shared-object',
+      });
 
       // Editor attempts empty trash -> 403 Forbidden
       const editorRes = await request(app.getHttpServer())
@@ -971,6 +1030,8 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
       // Doc A physically deleted, Doc B still active
       expect(mockDocuments.has(docA.id)).toBe(false);
       expect(mockDocuments.has(docB.id)).toBe(true);
+      expect(mockAttachments.has('trash-attachment')).toBe(false);
+      expect(mockAttachments.has('live-shared-attachment')).toBe(true);
     });
   });
 
