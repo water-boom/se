@@ -371,6 +371,50 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   };
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    if (typeof window === 'undefined') return 280;
+    const saved = localStorage.getItem('syncnote:sidebar-width');
+    if (saved) {
+      const parsed = parseInt(saved, 10);
+      if (!isNaN(parsed) && parsed >= 220 && parsed <= 460) return parsed;
+    }
+    return 280;
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const sidebarWidthRef = useRef(sidebarWidth);
+  sidebarWidthRef.current = sidebarWidth;
+
+  const handleSplitterMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizingSidebar(true);
+    const startX = e.clientX;
+    const startWidth = sidebarWidthRef.current;
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      const newWidth = Math.min(460, Math.max(220, startWidth + deltaX));
+      setSidebarWidth(newWidth);
+    };
+
+    const handleMouseUp = () => {
+      setIsResizingSidebar(false);
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('syncnote:sidebar-width', String(sidebarWidthRef.current));
+      }
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+  };
+
+  const handleResetSidebarWidth = () => {
+    setSidebarWidth(280);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('syncnote:sidebar-width', '280');
+    }
+  };
 
   // Keyboard shortcuts (Cmd/Ctrl + \ to toggle sidebar, Cmd/Ctrl + K for search)
   useEffect(() => {
@@ -403,11 +447,19 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       <aside
         aria-hidden={!isSidebarOpen}
         {...(!isSidebarOpen ? { inert: '' } : {})}
-        className={`sn-sidebar relative transition-[width] duration-200 ease-in-out bg-[#f2f5f0] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
-          isSidebarOpen ? 'w-[268px] sm:w-[280px] border-r border-[#dfe7e0]' : 'w-0 border-r-0'
+        style={{
+          width: isSidebarOpen ? `${sidebarWidth}px` : 0,
+        }}
+        className={`sn-sidebar relative ${
+          isResizingSidebar ? 'transition-none select-none' : 'transition-[width] duration-200 ease-in-out'
+        } bg-[#f2f5f0] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
+          isSidebarOpen ? 'border-r border-[#dfe7e0]' : 'border-r-0'
         }`}
       >
-        <div className="sn-sidebar-inner w-[268px] sm:w-[280px] h-full flex flex-col justify-between min-h-0 select-none">
+        <div
+          style={{ width: `${sidebarWidth}px` }}
+          className="sn-sidebar-inner h-full flex flex-col justify-between min-h-0 select-none"
+        >
           <div className="flex flex-col min-h-0 flex-1">
             <button className="sn-sidebar-brand" onClick={() => { setSelectedDocId(''); if (window.innerWidth < 1024) setIsSidebarOpen(false); }} aria-label="SyncNote 空间主页">
               <BrandMark /><span>SyncNote<span className="sn-brand-caption">团队知识工作空间</span></span><span className="sn-brand-dot" />
@@ -649,6 +701,29 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           </div>
         </div>
         </div>
+
+        {/* Elastic Resizable Splitter Handle */}
+        {isSidebarOpen && (
+          <div
+            onMouseDown={handleSplitterMouseDown}
+            onDoubleClick={handleResetSidebarWidth}
+            title="拖动调整侧栏宽度 (220px~460px)，双击重置为 280px"
+            className={`absolute right-0 top-0 bottom-0 w-2 cursor-col-resize z-40 group flex items-center justify-center transition-colors ${
+              isResizingSidebar ? 'bg-[#287d67]/20' : 'hover:bg-[#287d67]/15'
+            }`}
+          >
+            <div
+              className={`w-[2px] h-full transition-colors ${
+                isResizingSidebar ? 'bg-[#287d67]' : 'group-hover:bg-[#287d67]/60'
+              }`}
+            />
+            {isResizingSidebar && (
+              <div className="fixed left-1/2 top-4 -translate-x-1/2 bg-[#203d32] text-white text-[11px] font-mono px-2.5 py-1 rounded-md shadow-lg pointer-events-none z-50">
+                侧栏宽度: {sidebarWidth}px
+              </div>
+            )}
+          </div>
+        )}
       </aside>
 
       {/* Floating Reopen Sidebar Button (Visible whenever sidebar is closed, ensuring sidebar NEVER disappears) */}

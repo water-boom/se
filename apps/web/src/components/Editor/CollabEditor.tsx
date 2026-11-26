@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -34,6 +34,7 @@ import {
   Send,
   CheckCircle2,
   Trash2,
+  ListTree,
 } from 'lucide-react';
 import { CommentDto } from '@syncnote/shared';
 import { kbStore, LockState, BreadcrumbItem } from '../../services/knowledgeBaseStore';
@@ -43,6 +44,7 @@ import { FormulaExtension } from './FormulaExtension';
 import { CalloutExtension, CalloutType } from './CalloutExtension';
 import { CodeBlockExtension } from './CodeBlockExtension';
 import { CommentMark } from './extensions/CommentExtension';
+import { DocumentOutline } from '../Outline/DocumentOutline';
 import { markdownToHtml } from './markdownToHtml';
 
 export { markdownToHtml };
@@ -58,6 +60,15 @@ export interface CollabUser {
   name: string;
   color: string;
   avatar?: string;
+}
+
+export interface SlashCommandItem {
+  id: string;
+  category: string;
+  label: string;
+  keywords: string[];
+  icon: React.ReactNode;
+  action: () => void;
 }
 
 export interface CollabEditorProps {
@@ -158,6 +169,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
     const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [slashMenuPos, setSlashMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [slashQuery, setSlashQuery] = useState('');
+  const [slashStartPos, setSlashStartPos] = useState<number | null>(null);
+  const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
+  const [isOutlineOpen, setIsOutlineOpen] = useState(false);
+  const canvasScrollRef = useRef<HTMLDivElement>(null);
 
     const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -518,6 +534,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     return () => window.removeEventListener('scroll', handleScroll, true);
   }, []);
 
+  const showSlashMenuRef = useRef(showSlashMenu);
+  showSlashMenuRef.current = showSlashMenu;
+  const filteredSlashCommandsRef = useRef<any[]>([]);
+  const selectedSlashIndexRef = useRef(selectedSlashIndex);
+  selectedSlashIndexRef.current = selectedSlashIndex;
+  const executeSlashCommandRef = useRef<((action: () => void) => void) | null>(null);
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -538,6 +561,39 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       CommentMark,
     ],
     editable: !isEditorReadOnly,
+    editorProps: {
+      handleKeyDown: (_view, event) => {
+        if (!showSlashMenuRef.current || filteredSlashCommandsRef.current.length === 0) {
+          return false;
+        }
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          setSelectedSlashIndex((prev) => (prev + 1) % filteredSlashCommandsRef.current.length);
+          return true;
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          setSelectedSlashIndex((prev) => (prev - 1 + filteredSlashCommandsRef.current.length) % filteredSlashCommandsRef.current.length);
+          return true;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          const targetCmd = filteredSlashCommandsRef.current[selectedSlashIndexRef.current];
+          if (targetCmd) {
+            executeSlashCommandRef.current?.(targetCmd.action);
+          }
+          return true;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setShowSlashMenu(false);
+          setSlashQuery('');
+          setSlashStartPos(null);
+          return true;
+        }
+        return false;
+      },
+    },
     onSelectionUpdate: ({ editor: ed }) => {
       if (isEditorReadOnly) {
         setIsTextSelected(false);
@@ -550,9 +606,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           const range = domSelection.getRangeAt(0);
           const rect = range.getBoundingClientRect();
           if (rect && rect.width > 0 && rect.top > 0) {
+            const BUBBLE_HEIGHT = 44;
+            const HEADER_OFFSET = 92;
+            let top = rect.top - BUBBLE_HEIGHT - 6;
+            if (top < HEADER_OFFSET) {
+              top = rect.bottom + 8;
+            }
+            const left = Math.max(140, Math.min(window.innerWidth - 180, rect.left + rect.width / 2));
             setBubblePos({
-              top: rect.top - 46,
-              left: Math.max(120, rect.left + rect.width / 2),
+              top,
+              left,
             });
             setIsTextSelected(true);
             return;
@@ -568,26 +631,210 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         kbStore.updateContentMd(docId, text);
       }
 
-            const { from } = ed.state.selection;
-      const charBefore = ed.state.doc.textBetween(Math.max(0, from - 1), from, '\n', '\0');
-      if (charBefore === '/') {
-        const domSelection = window.getSelection();
-        if (domSelection && domSelection.rangeCount > 0) {
-          const range = domSelection.getRangeAt(0);
-          const rect = range.getBoundingClientRect();
-          if (rect && rect.top > 0) {
-            setSlashMenuPos({
-              top: rect.bottom + 6,
-              left: Math.min(window.innerWidth - 260, Math.max(20, rect.left)),
-            });
-            setShowSlashMenu(true);
-            return;
+      const { from } = ed.state.selection;
+      const resolved = ed.state.doc.resolve(from);
+      const lineStart = resolved.start();
+      const textBefore = ed.state.doc.textBetween(lineStart, from, '\n', '\0');
+      const lastSlashIndex = textBefore.lastIndexOf('/');
+      if (lastSlashIndex !== -1) {
+        const query = textBefore.slice(lastSlashIndex + 1);
+        if (!/\s/.test(query)) {
+          const slashPos = lineStart + lastSlashIndex;
+          setSlashStartPos(slashPos);
+          setSlashQuery(query);
+
+          const domSelection = window.getSelection();
+          if (domSelection && domSelection.rangeCount > 0) {
+            const range = domSelection.getRangeAt(0);
+            const rect = range.getBoundingClientRect();
+            if (rect && rect.top > 0) {
+              setSlashMenuPos({
+                top: Math.min(window.innerHeight - 380, rect.bottom + 6),
+                left: Math.min(window.innerWidth - 270, Math.max(20, rect.left)),
+              });
+              setShowSlashMenu(true);
+              return;
+            }
           }
         }
       }
       setShowSlashMenu(false);
+      setSlashQuery('');
+      setSlashStartPos(null);
     },
   }, [internalYdoc, provider]);
+
+  const slashCommands: SlashCommandItem[] = useMemo(() => [
+    {
+      id: 'paragraph',
+      category: '基础块格式',
+      label: '普通正文',
+      keywords: ['text', 'p', 'paragraph', 'putong', 'zhengwen', '正文'],
+      icon: <Type size={14} />,
+      action: () => editor?.chain().focus().setParagraph().run(),
+    },
+    {
+      id: 'h1',
+      category: '基础块格式',
+      label: '大标题 (一级)',
+      keywords: ['h1', 'heading1', 'title', 'dabiaoti', '1', '标题'],
+      icon: <Heading1 size={14} />,
+      action: () => editor?.chain().focus().toggleHeading({ level: 1 }).run(),
+    },
+    {
+      id: 'h2',
+      category: '基础块格式',
+      label: '中标题 (二级)',
+      keywords: ['h2', 'heading2', 'subtitle', 'zhongbiaoti', '2'],
+      icon: <Heading2 size={14} />,
+      action: () => editor?.chain().focus().toggleHeading({ level: 2 }).run(),
+    },
+    {
+      id: 'h3',
+      category: '基础块格式',
+      label: '小标题 (三级)',
+      keywords: ['h3', 'heading3', 'xiaobiaoti', '3'],
+      icon: <Heading3 size={14} />,
+      action: () => editor?.chain().focus().toggleHeading({ level: 3 }).run(),
+    },
+    {
+      id: 'bullet-list',
+      category: '列表与引用',
+      label: '圆点列表',
+      keywords: ['ul', 'bullet', 'list', 'yuandian', 'liebiao'],
+      icon: <List size={14} />,
+      action: () => editor?.chain().focus().toggleBulletList().run(),
+    },
+    {
+      id: 'ordered-list',
+      category: '列表与引用',
+      label: '数字序号列表',
+      keywords: ['ol', 'ordered', 'number', 'shuzi', 'xuhao'],
+      icon: <ListOrdered size={14} />,
+      action: () => editor?.chain().focus().toggleOrderedList().run(),
+    },
+    {
+      id: 'blockquote',
+      category: '列表与引用',
+      label: '引用块',
+      keywords: ['quote', 'blockquote', 'yinyong'],
+      icon: <Quote size={14} />,
+      action: () => editor?.chain().focus().toggleBlockquote().run(),
+    },
+    {
+      id: 'hr',
+      category: '列表与引用',
+      label: '水平分割线',
+      keywords: ['hr', 'line', 'divider', 'fengexian'],
+      icon: <Minus size={14} />,
+      action: () => editor?.chain().focus().setHorizontalRule().run(),
+    },
+    {
+      id: 'inline-math',
+      category: '高级与媒体',
+      label: '行内数学公式',
+      keywords: ['math', 'latex', 'katex', 'gongshi', 'formula'],
+      icon: <span className="font-serif italic text-xs font-semibold">ƒ</span>,
+      action: () => editor?.chain().focus().insertContent('$E=mc^2$').run(),
+    },
+    {
+      id: 'block-math',
+      category: '高级与媒体',
+      label: '独立段落公式',
+      keywords: ['math', 'blockmath', 'display', 'katex', 'duanluo'],
+      icon: <span className="font-serif italic text-xs font-semibold">∑</span>,
+      action: () => editor?.chain().focus().insertContent('$$\\frac{a}{b}$$').run(),
+    },
+    {
+      id: 'code-block',
+      category: '高级与媒体',
+      label: '程序代码块',
+      keywords: ['code', 'codeblock', 'daima', 'chengxu', 'js', 'ts'],
+      icon: <Code size={14} />,
+      action: () => editor?.chain().focus().toggleCodeBlock().run(),
+    },
+    {
+      id: 'callout-info',
+      category: '提示框',
+      label: '提示框 (蓝色信息)',
+      keywords: ['callout', 'info', 'blue', 'tishi', 'xinxi'],
+      icon: <AlertCircle size={14} className="text-blue-600" />,
+      action: () => (editor?.chain().focus() as any)?.setCallout({ type: 'info' })?.run(),
+    },
+    {
+      id: 'callout-success',
+      category: '提示框',
+      label: '提示框 (绿色成功)',
+      keywords: ['callout', 'success', 'green', 'chenggong'],
+      icon: <AlertCircle size={14} className="text-emerald-600" />,
+      action: () => (editor?.chain().focus() as any)?.setCallout({ type: 'success' })?.run(),
+    },
+    {
+      id: 'callout-warning',
+      category: '提示框',
+      label: '提示框 (橙色注意)',
+      keywords: ['callout', 'warning', 'amber', 'orange', 'zhuyi'],
+      icon: <AlertCircle size={14} className="text-amber-600" />,
+      action: () => (editor?.chain().focus() as any)?.setCallout({ type: 'warning' })?.run(),
+    },
+    {
+      id: 'callout-danger',
+      category: '提示框',
+      label: '提示框 (红色警示)',
+      keywords: ['callout', 'danger', 'red', 'error', 'jingshi'],
+      icon: <AlertCircle size={14} className="text-rose-600" />,
+      action: () => (editor?.chain().focus() as any)?.setCallout({ type: 'danger' })?.run(),
+    },
+    {
+      id: 'image-upload',
+      category: '高级与媒体',
+      label: '上传图片',
+      keywords: ['image', 'img', 'upload', 'picture', 'tupian', 'shangchuan'],
+      icon: <ImageIcon size={14} />,
+      action: () => fileInputRef.current?.click(),
+    },
+  ], [editor]);
+
+  const filteredSlashCommands: SlashCommandItem[] = useMemo(() => {
+    if (!slashQuery.trim()) return slashCommands;
+    const q = slashQuery.toLowerCase().trim();
+    return slashCommands.filter(
+      (cmd: SlashCommandItem) =>
+        cmd.label.toLowerCase().includes(q) ||
+        cmd.id.toLowerCase().includes(q) ||
+        cmd.keywords.some((k: string) => k.toLowerCase().includes(q))
+    );
+  }, [slashCommands, slashQuery]);
+
+  filteredSlashCommandsRef.current = filteredSlashCommands;
+
+  useEffect(() => {
+    setSelectedSlashIndex(0);
+  }, [slashQuery]);
+
+  const executeSlashCommand = useCallback((action: () => void) => {
+    if (!editor) return;
+    const { from } = editor.state.selection;
+    const deleteFrom = slashStartPos !== null ? slashStartPos : Math.max(0, from - 1);
+    editor.commands.deleteRange({ from: deleteFrom, to: from });
+    action();
+    setShowSlashMenu(false);
+    setSlashQuery('');
+    setSlashStartPos(null);
+  }, [editor, slashStartPos]);
+
+  executeSlashCommandRef.current = executeSlashCommand;
+
+  useEffect(() => {
+    if (editor && typeof window !== 'undefined') {
+      (window as any).__syncnoteEditor = editor;
+    }
+    return () => {
+      if (typeof window !== 'undefined' && (window as any).__syncnoteEditor === editor) {
+        delete (window as any).__syncnoteEditor;
+      }
+    };
+  }, [editor]);
 
     useEffect(() => {
     if (!editor || !isSynced) return;
@@ -633,13 +880,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     }
   };
 
-  const executeSlashCommand = (action: () => void) => {
-    if (!editor) return;
-    const { from } = editor.state.selection;
-    editor.commands.deleteRange({ from: Math.max(0, from - 1), to: from });
-    action();
-    setShowSlashMenu(false);
-  };
 
   const handleEditorMouseMove = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -961,7 +1201,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           {activeUsers.length > 0 && (
             <div className="flex items-center gap-1 mr-1">
               <div className="flex -space-x-1.5 overflow-hidden">
-                {activeUsers.map((user, idx) => (
+                {activeUsers.slice(0, 4).map((user, idx) => (
                   <div
                     key={idx}
                     title={user.name}
@@ -971,6 +1211,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                     {user.name.slice(0, 1).toUpperCase()}
                   </div>
                 ))}
+                {activeUsers.length > 4 && (
+                  <div
+                    title={`还有 ${activeUsers.length - 4} 位协作者`}
+                    className="inline-block h-5 w-5 rounded-full ring-2 ring-white bg-[#64748b] flex items-center justify-center text-[9px] text-white font-semibold shadow-xs"
+                  >
+                    +{activeUsers.length - 4}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1062,6 +1310,21 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             title="历史里程碑版本"
           >
             <History size={14} />
+          </button>
+
+          {/* Document Outline Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsOutlineOpen((prev) => !prev)}
+            className={`p-1.5 rounded transition-colors ${
+              isOutlineOpen
+                ? 'bg-[#e6f0e8] text-[#195a47]'
+                : 'text-[#748079] hover:text-[#263c35] hover:bg-[rgba(55,53,47,0.08)]'
+            }`}
+            title={isOutlineOpen ? '收起文档大纲' : '展开文档大纲'}
+            aria-label="文档大纲"
+          >
+            <ListTree size={14} />
           </button>
 
           {/* Export Menu */}
@@ -1353,13 +1616,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       )}
 
       {/* 3. Notion Document Canvas with Optional Cover Banner */}
-      <div className="flex-1 overflow-y-auto w-full relative">
-        {/* Cover Banner (Notion Style) */}
-        {coverGradient && (
-          <div
-            style={{ background: coverGradient }}
-            className="h-36 w-full relative group transition-all"
-          >
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        <div ref={canvasScrollRef} className="flex-1 overflow-y-auto w-full relative">
+        {/* Cover Banner (Notion Style) — pre-reserved placeholder eliminates CLS */}
+        <div
+          style={{ background: coverGradient || 'transparent' }}
+          className={`w-full relative group transition-all duration-300 ease-out ${
+            coverGradient ? 'h-36 opacity-100' : 'h-0 opacity-0'
+          }`}
+        >
             {!isEditorReadOnly && (
               <div className="absolute right-4 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 bg-black/40 backdrop-blur-sm px-2 py-1 rounded-md text-white text-xs">
                 <button
@@ -1382,7 +1647,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               </div>
             )}
           </div>
-        )}
 
         {/* Uploading & Error Banners */}
         {isUploadingImage && (
@@ -1585,7 +1849,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         </div>
       </div>
 
-      {/* 4. Floating Slash Command Palette (Notion Signature '/' feature) */}
+      {/* Document Outline Right Panel / Drawer */}
+      <DocumentOutline
+        editor={editor}
+        isOpen={isOutlineOpen}
+        onClose={() => setIsOutlineOpen(false)}
+        scrollContainerRef={canvasScrollRef}
+      />
+    </div>
+
+      {/* 4. Floating Slash Command Palette (Notion Signature '/' feature with live query & keyboard navigation) */}
       {showSlashMenu && slashMenuPos && !isEditorReadOnly && (
         <div
           role="menu"
@@ -1596,175 +1869,48 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             left: `${slashMenuPos.left}px`,
             zIndex: 60,
           }}
-          className="w-64 bg-white/95 backdrop-blur-md border border-[#e2e8e1] rounded-xl shadow-[0_12px_36px_-6px_rgba(28,63,45,0.18)] py-2 overflow-hidden text-xs text-[#203d32] animate-in fade-in zoom-in-95 duration-100 max-h-[380px] overflow-y-auto"
+          className="w-64 bg-white/95 backdrop-blur-md border border-[#e2e8e1] rounded-xl shadow-[0_12px_36px_-6px_rgba(28,63,45,0.18)] py-1.5 overflow-hidden text-xs text-[#203d32] animate-in fade-in zoom-in-95 duration-100 max-h-[360px] overflow-y-auto select-none"
         >
-          <div className="px-3 py-1.5 text-[11px] font-semibold text-[#78867d] uppercase tracking-wider">
-            基础块格式
-          </div>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().setParagraph().run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <Type size={14} />
+          {slashQuery ? (
+            <div className="px-3 py-1.5 text-[11px] text-[#78867d] bg-[#f7f9f5] border-b border-[#edf2eb] flex items-center justify-between font-medium">
+              <span>检索指令: <strong className="text-[#203d32] font-mono">/{slashQuery}</strong></span>
+              <span className="font-mono text-[10px] text-[#9aa59d]">{filteredSlashCommands.length} 项</span>
             </div>
-            <span>普通正文</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 1 }).run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <Heading1 size={14} />
+          ) : (
+            <div className="px-3 py-1 text-[11px] font-semibold text-[#78867d] uppercase tracking-wider">
+              快捷块指令
             </div>
-            <span>大标题 (一级)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 2 }).run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <Heading2 size={14} />
+          )}
+
+          {filteredSlashCommands.length === 0 ? (
+            <div className="px-3 py-5 text-center text-xs text-[#9aa59d]">
+              未找到匹配块指令
             </div>
-            <span>中标题 (二级)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleHeading({ level: 3 }).run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <Heading3 size={14} />
-            </div>
-            <span>小标题 (三级)</span>
-          </button>
-          <div className="my-1.5 border-t border-[#e2e8e1]" />
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleBulletList().run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <List size={14} />
-            </div>
-            <span>圆点列表</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleOrderedList().run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <ListOrdered size={14} />
-            </div>
-            <span>数字序号列表</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleBlockquote().run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <Quote size={14} />
-            </div>
-            <span>引用块</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().setHorizontalRule().run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <Minus size={14} />
-            </div>
-            <span>水平分割线</span>
-          </button>
-          <div className="my-1.5 border-t border-[#e2e8e1]" />
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().insertContent('$E=mc^2$').run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors font-serif italic text-xs font-semibold">
-              ƒ
-            </div>
-            <span>行内数学公式</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().insertContent('$$\\frac{a}{b}$$').run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors font-serif italic text-xs font-semibold">
-              ∑
-            </div>
-            <span>独立段落公式</span>
-          </button>
-          <div className="my-1.5 border-t border-[#e2e8e1]" />
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => editor.chain().focus().toggleCodeBlock().run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <Code size={14} />
-            </div>
-            <span>程序代码块</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'info' }).run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-blue-50 flex items-center justify-center text-blue-600 flex-shrink-0">
-              <AlertCircle size={14} />
-            </div>
-            <span>提示框 (蓝色信息)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'success' }).run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-emerald-50 flex items-center justify-center text-emerald-600 flex-shrink-0">
-              <AlertCircle size={14} />
-            </div>
-            <span>提示框 (绿色成功)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'warning' }).run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-amber-50 flex items-center justify-center text-amber-600 flex-shrink-0">
-              <AlertCircle size={14} />
-            </div>
-            <span>提示框 (橙色注意)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => (editor.chain().focus() as any).setCallout({ type: 'danger' }).run())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-rose-50 flex items-center justify-center text-rose-600 flex-shrink-0">
-              <AlertCircle size={14} />
-            </div>
-            <span>提示框 (红色警示)</span>
-          </button>
-          <div className="my-1.5 border-t border-[#e2e8e1]" />
-          <button
-            type="button"
-            onClick={() => executeSlashCommand(() => fileInputRef.current?.click())}
-            className="w-full px-3 py-2 text-left hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2.5 transition-colors group"
-          >
-            <div className="w-6 h-6 rounded-md bg-[#f0f7f4] group-hover:bg-[#dbece1] flex items-center justify-center text-[#287d67] flex-shrink-0 transition-colors">
-              <ImageIcon size={14} />
-            </div>
-            <span>上传图片</span>
-          </button>
+          ) : (
+            filteredSlashCommands.map((cmd: SlashCommandItem, idx: number) => {
+              const isSelected = selectedSlashIndex === idx;
+              return (
+                <button
+                  key={cmd.id}
+                  type="button"
+                  onClick={() => executeSlashCommand(cmd.action)}
+                  onMouseEnter={() => setSelectedSlashIndex(idx)}
+                  className={`w-full px-3 py-1.5 text-left flex items-center gap-2.5 transition-colors group ${
+                    isSelected
+                      ? 'bg-[#e6f0e8] text-[#195a47] font-medium'
+                      : 'hover:bg-[#f0f5f2] text-[#203d32]'
+                  }`}
+                >
+                  <div className={`w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0 transition-colors ${
+                    isSelected ? 'bg-[#dbece1] text-[#195a47]' : 'bg-[#f0f7f4] text-[#287d67]'
+                  }`}>
+                    {cmd.icon}
+                  </div>
+                  <span className="flex-1 truncate">{cmd.label}</span>
+                </button>
+              );
+            })
+          )}
         </div>
       )}
 

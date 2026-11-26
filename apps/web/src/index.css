@@ -61,8 +61,8 @@
     --sn-canvas-subtle: #f4f7f1;
     --sn-mint: #e6f0e8;
     --sn-ink: #203d32;
-    --sn-muted: #78867d;
-    --sn-subtle: #9aa59d;
+    --sn-muted: #5a6860;
+    --sn-subtle: #6b7a72;
     --sn-line: #e2e8e1;
     --sn-shadow: 0 10px 32px -22px rgba(28, 63, 45, 0.24);
 
@@ -77,8 +77,8 @@
     --notion-bg: #ffffff;
     --notion-sidebar: #f7f9f5;
     --notion-text: #203d32;
-    --notion-text-muted: #78867d;
-    --notion-text-subtle: #9aa59d;
+    --notion-text-muted: #5a6860;
+    --notion-text-subtle: #6b7a72;
     --notion-hover: #e6f0e8;
     --notion-active: #dceddf;
     --notion-border: #e2e8e1;
@@ -152,6 +152,7 @@
   line-height: 1.3;
   letter-spacing: -0.025em;
   text-wrap: balance;
+  scroll-margin-top: 84px;
 }
 
 .ProseMirror h2 {
@@ -163,6 +164,7 @@
   line-height: 1.35;
   letter-spacing: -0.02em;
   text-wrap: balance;
+  scroll-margin-top: 84px;
 }
 
 .ProseMirror h3 {
@@ -174,6 +176,29 @@
   line-height: 1.4;
   letter-spacing: -0.015em;
   text-wrap: balance;
+  scroll-margin-top: 84px;
+}
+
+/* Heading Navigation Visual Pulse Cue */
+@keyframes heading-highlight-pulse {
+  0% {
+    background-color: transparent;
+  }
+  20% {
+    background-color: rgba(40, 125, 103, 0.22);
+    border-radius: 6px;
+    box-shadow: 0 0 0 4px rgba(40, 125, 103, 0.12);
+  }
+  100% {
+    background-color: transparent;
+    border-radius: 6px;
+    box-shadow: none;
+  }
+}
+
+.heading-pulsing,
+.ProseMirror .heading-pulsing {
+  animation: heading-highlight-pulse 1.5s ease-out;
 }
 
 .ProseMirror p {
@@ -384,6 +409,8 @@
 .syncnote-callout.callout-info {
   background-color: #f1f7fe;
   border-color: rgba(35, 131, 226, 0.2);
+  border-left-width: 3.5px !important;
+  border-left-color: #2563eb !important;
 }
 
 /* Success (Green) */
@@ -391,6 +418,8 @@
 .syncnote-callout.callout-success {
   background-color: #f0fdf4;
   border-color: rgba(34, 197, 94, 0.22);
+  border-left-width: 3.5px !important;
+  border-left-color: #16a34a !important;
 }
 
 /* Warning (Yellow / Amber) */
@@ -398,6 +427,8 @@
 .syncnote-callout.callout-warning {
   background-color: #fffbeb;
   border-color: rgba(245, 158, 11, 0.25);
+  border-left-width: 3.5px !important;
+  border-left-color: #d97706 !important;
 }
 
 /* Danger (Red) */
@@ -405,6 +436,54 @@
 .syncnote-callout.callout-danger {
   background-color: #fef2f2;
   border-color: rgba(239, 68, 68, 0.22);
+  border-left-width: 3.5px !important;
+  border-left-color: #dc2626 !important;
+}
+
+/* Modern Document Table Styling */
+.ProseMirror table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 1.25rem 0;
+  font-size: 0.875rem;
+  border: 1px solid var(--sn-line, #e2e8e1);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+.ProseMirror th {
+  background-color: var(--sn-canvas-subtle, #f4f7f1);
+  color: var(--sn-ink, #203d32);
+  font-weight: 600;
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--sn-line, #e2e8e1);
+  border-right: 1px solid var(--sn-line, #e2e8e1);
+}
+
+.ProseMirror th:last-child {
+  border-right: none;
+}
+
+.ProseMirror td {
+  padding: 10px 14px;
+  border-bottom: 1px solid #edf2eb;
+  border-right: 1px solid #edf2eb;
+  color: var(--sn-ink, #203d32);
+}
+
+.ProseMirror td:last-child {
+  border-right: none;
+}
+
+.ProseMirror tr:last-child td {
+  border-bottom: none;
+}
+
+.ProseMirror tr:hover td {
+  background-color: rgba(40, 125, 103, 0.035);
 }
 
 .ProseMirror hr {

@@ -354,7 +354,10 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
       <div key={node.id} className="relative select-none text-sm font-normal">
         {/* Drop indicator top */}
         {isOver && dropPosition === 'top' && (
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-[#287d67] shadow-[0_0_8px_rgba(40,125,103,0.5)] rounded-full z-10" />
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-[#287d67] shadow-[0_0_8px_rgba(40,125,103,0.7)] rounded-full z-10 flex items-center justify-between pointer-events-none">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#287d67] -ml-0.5 shadow-[0_0_4px_#287d67]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#287d67] -mr-0.5 shadow-[0_0_4px_#287d67]" />
+          </div>
         )}
 
         <div
@@ -379,7 +382,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             isSelected
               ? 'bg-[#e6f0e8] text-[#195a47] font-semibold'
               : 'text-[#78867d] hover:bg-[#e6f0e8] hover:text-[#203d32]'
-          } ${isOver && dropPosition === 'inside' ? 'outline outline-2 outline-[#287d67] bg-[#e6f0e8]' : ''}`}
+          } ${isOver && dropPosition === 'inside' ? 'outline outline-2 outline-[#287d67] bg-[#e6f0e8] ring-1 ring-[#287d67]/30 shadow-[0_0_8px_rgba(40,125,103,0.2)]' : ''}`}
         >
           {/* Collapse/Expand Toggle */}
           <button
@@ -489,13 +492,28 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
         {/* Drop indicator bottom */}
         {isOver && dropPosition === 'bottom' && (
-          <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#287d67] shadow-[0_0_8px_rgba(40,125,103,0.5)] rounded-full z-10" />
+          <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#287d67] shadow-[0_0_8px_rgba(40,125,103,0.7)] rounded-full z-10 flex items-center justify-between pointer-events-none">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#287d67] -ml-0.5 shadow-[0_0_4px_#287d67]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#287d67] -mr-0.5 shadow-[0_0_4px_#287d67]" />
+          </div>
         )}
 
-        {/* Children Render */}
-        {hasChildren && isExpanded && (
-          <div role="group" className="flex flex-col">
-            {(node.children as ExtendedDocNode[]).map((child) => renderNode(child, level + 1))}
+        {/* Children Render with Smooth CSS Grid Transition and Vertical Connector Guide Lines */}
+        {hasChildren && (
+          <div
+            role="group"
+            className={`grid transition-all duration-200 ease-in-out ${
+              isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+            }`}
+          >
+            <div className="overflow-hidden flex flex-col relative">
+              {/* Vertical connector guide line for nested children */}
+              <div
+                className="absolute top-0 bottom-1 border-l border-[#e2e8e1] pointer-events-none"
+                style={{ left: `${level * 16 + 15}px` }}
+              />
+              {(node.children as ExtendedDocNode[]).map((child) => renderNode(child, level + 1))}
+            </div>
           </div>
         )}
       </div>

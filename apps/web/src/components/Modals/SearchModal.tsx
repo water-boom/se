@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Search, FileText, ArrowRight, X } from 'lucide-react';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 export function HighlightedSnippet({ text }: { text: string }) {
   return <>{text.split(/(<em>.*?<\/em>)/gi).map((part, index) =>
@@ -22,6 +23,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<{ doc: ExtendedDocNode; matchedSnippet: string }[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useFocusTrap(dialogRef, isOpen, onClose);
 
   useEffect(() => {
     if (isOpen) {
@@ -87,6 +91,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       className="fixed inset-0 z-50 flex items-start justify-center pt-24 bg-black/40 backdrop-blur-sm animate-in fade-in duration-150 overscroll-contain"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="全局文档搜索"

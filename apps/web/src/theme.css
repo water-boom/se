@@ -1,7 +1,7 @@
 /* SyncNote — a quiet, green workspace for reading and writing. */
 :root {
   --sn-ink: #203d32;
-  --sn-muted: #78867d;
+  --sn-muted: #5a6860;
   --sn-green: #287d67;
   --sn-green-dark: #195a47;
   --sn-mint: #e6f0e8;
@@ -772,12 +772,26 @@ button:disabled { cursor: not-allowed; }
   background: #ffffff;
   border: 1px solid var(--sn-line);
   border-radius: 16px;
-  margin-block: 28px;
-  padding: 48px 64px 40px;
+  margin-block: 14px;
+  padding: 24px 16px 28px;
   box-shadow: 0 4px 24px -10px rgba(28, 63, 45, 0.08), 0 1px 3px rgba(0, 0, 0, 0.03);
   max-width: 880px;
   margin-inline: auto;
-  transition: box-shadow .2s ease;
+  transition: box-shadow .2s ease, padding .2s ease;
+}
+
+@media (min-width: 640px) {
+  .sn-editor-canvas {
+    margin-block: 20px;
+    padding: 36px 36px 32px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .sn-editor-canvas {
+    margin-block: 28px;
+    padding: 48px 64px 40px;
+  }
 }
 
 .sn-editor-canvas .ProseMirror {
