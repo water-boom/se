@@ -1,4 +1,4 @@
-import { CalloutType } from './CalloutExtension';
+import { CalloutType } from './extensions/CalloutExtension';
 
 const CALLOUT_DEFAULT_ICONS: Record<CalloutType, string> = {
   info: '💡',

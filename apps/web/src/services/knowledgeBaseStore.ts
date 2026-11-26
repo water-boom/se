@@ -12,7 +12,7 @@ import {
 } from '@syncnote/shared';
 import { apiClient, ApiRequestError } from './apiClient';
 
-export interface ExtendedDocNode extends Omit<DocumentTreeNode, 'children'> {
+export interface ExtendedDocNode extends Omit<DocumentTreeNode, 'children' | 'tags'> {
   contentMd?: string;
   tags?: string[];
   isFavorite?: boolean;
@@ -41,6 +41,7 @@ export interface DocShareItem {
   shareToken: string;
   permission: SharePermission;
   allowExport: boolean;
+  disableCopy?: boolean;
   hasPassword: boolean;
   expiresAt: string | null;
   createdAt: string;
@@ -51,7 +52,8 @@ export interface LockState {
   isLocked: boolean;
   lockedBy: string | null;
   lockedByName: string | null;
-  expiresAt: number | null;
+  lockedAt: string | null;
+  lockReason: string | null;
 }
 
 export interface TagItem {
@@ -63,10 +65,10 @@ export interface TagItem {
 const STORAGE_KEY = 'syncnote_local_cache_v2';
 
 const defaultTags: TagItem[] = [
-  { id: 'tag-arch', name: '系统架构', color: '#2563eb' },
-  { id: 'tag-spec', name: '需求规范', color: '#059669' },
-  { id: 'tag-crdt', name: 'CRDT算法', color: '#7c3aed' },
-  { id: 'tag-core', name: '核心技术', color: '#ea580c' },
+  { id: 'tag-arch', name: '核心架构', color: '#B8422C' },
+  { id: 'tag-spec', name: '设计系统', color: '#2F6F4E' },
+  { id: 'tag-crdt', name: 'CRDT', color: '#5C5B57' },
+  { id: 'tag-core', name: '指南', color: '#8B6F47' },
 ];
 
 function isOfflineOrUnavailableError(e: any): boolean {
@@ -207,8 +209,8 @@ export class KnowledgeBaseStore {
       if (generation !== this.sessionGeneration) return;
       if (!wsList || wsList.length === 0) {
         const defaultWs = await apiClient.createWorkspace(
-          'SyncNote 核心研发团队',
-          `syncnote-core-${Date.now().toString(36)}`,
+          'SyncNote 研发工坊',
+          `syncnote-studio-${Date.now().toString(36)}`,
         );
         if (generation !== this.sessionGeneration) return;
         wsList = [defaultWs];
@@ -228,10 +230,10 @@ export class KnowledgeBaseStore {
         this.workspaces = [
           {
             id: 'ws-default',
-            name: 'SyncNote 团队工作空间',
+            name: 'SyncNote 知识工坊',
             slug: 'workspace-default',
             ownerId: 'user-current',
-            icon: '🏢',
+            icon: 'emblem:folio',
             role: UserRole.OWNER,
             createdAt: new Date().toISOString(),
           },
@@ -243,9 +245,9 @@ export class KnowledgeBaseStore {
           {
             id: 'doc-welcome',
             workspaceId: this.activeWorkspaceId,
-            title: '欢迎使用 SyncNote 团队知识库 (Notion 风格)',
-            icon: '👋',
-            cover: null,
+            title: '2026 架构蓝图与协作工坊概览',
+            icon: 'emblem:compass',
+            cover: 'plate:topo',
             parentId: null,
             rank: '0|hzzzzz:',
             treePath: 'doc-welcome',
@@ -254,16 +256,17 @@ export class KnowledgeBaseStore {
             lockedBy: null,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
-            contentMd: '# 欢迎来到 SyncNote\n\n这是一个采用 **Notion 极简纸面美学** 的协同知识库系统。\n\n- ✏️ 实时多人富文本协同与光标感知\n- 📁 无限层级文档目录树与 LexoRank 排序\n- 🔒 细粒度权限管控与独占编辑锁\n- 🗃️ 历史版本快照与一键回滚',
+            contentMd:
+              '一座经得起时间考验的团队知识库，应当如精装建筑年鉴般静谧、克制而秩序井然。SyncNote 将本地优先协同引擎与编辑级排版融合，让深度写作与团队评审回归文字本身。\n\n## 核心设计原则\n\n- **实时协同编辑**：多人并发编辑与亚秒级状态收敛\n- **层级知识目录**：Base-36 LexoRank 排序与自由块级拖拽\n- **定稿治理保护**：三层复合权限模型与独立定稿锁定\n- **版本快照回溯**：前向版本历史与逐行差异审阅',
             tags: ['tag-arch', 'tag-spec'],
             isFavorite: true,
             children: [
               {
                 id: 'doc-guide',
                 workspaceId: this.activeWorkspaceId,
-                title: '快速上手指南与快捷键',
-                icon: '🚀',
-                cover: null,
+                title: '快捷键与静谧编辑指南',
+                icon: 'emblem:folio',
+                cover: 'plate:washi',
                 parentId: 'doc-welcome',
                 rank: '0|i00000:',
                 treePath: 'doc-welcome.doc-guide',
@@ -272,7 +275,8 @@ export class KnowledgeBaseStore {
                 lockedBy: null,
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
-                contentMd: '## 快捷键指南\n\n- 输入 `/` 唤出斜杠快捷指令菜单\n- 按 `Ctrl+K` 全局搜索文档\n- 支持 Markdown 语法即时渲染',
+                contentMd:
+                  '## 常用排版与导航\n\n- 在段落行首键入 `/` 呼出排版块指令菜单\n- 使用 `Ctrl+K` 唤醒全局命令与文稿检索\n- 使用 `Ctrl+.` 隐去侧边边界进入专注写作模式',
                 tags: ['tag-core'],
                 isFavorite: false,
                 children: [],
@@ -280,9 +284,9 @@ export class KnowledgeBaseStore {
               {
                 id: 'doc-arch',
                 workspaceId: this.activeWorkspaceId,
-                title: '系统架构设计规格',
-                icon: '📐',
-                cover: null,
+                title: '系统架构与 CRDT 收敛规范',
+                icon: 'emblem:layers',
+                cover: 'plate:bauhaus',
                 parentId: 'doc-welcome',
                 rank: '0|i00001:',
                 treePath: 'doc-welcome.doc-arch',
@@ -291,7 +295,8 @@ export class KnowledgeBaseStore {
                 lockedBy: null,
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
-                contentMd: '## 架构核心组件\n\n1. Web 端：React 18 + Tiptap + TailwindCSS\n2. 服务端：NestJS + Prisma + PostgreSQL\n3. 实时协同：Hocuspocus + Yjs + Redis',
+                contentMd:
+                  '## 分层架构概览\n\n1. 前端编辑画布：React 18 + Tiptap v3 + 纸墨设计系统\n2. 核心业务服务：NestJS + Prisma + PostgreSQL\n3. 实时协同引擎：Hocuspocus + Yjs + Redis Pub/Sub',
                 tags: ['tag-arch', 'tag-crdt'],
                 isFavorite: true,
                 children: [],
@@ -314,7 +319,7 @@ export class KnowledgeBaseStore {
         // Create initial welcome documents
         const welcomeDoc = await apiClient.createDocument({
           workspaceId: wsId,
-          title: '欢迎使用 SyncNote 团队知识库',
+          title: 'SyncNote 协作工坊概览',
         });
         if (!isCurrent()) return;
         await apiClient.createDocument({
@@ -326,7 +331,15 @@ export class KnowledgeBaseStore {
         rawTree = await apiClient.getTree(wsId);
         if (!isCurrent()) return;
       }
-      this.tree = (rawTree as ExtendedDocNode[]) || [];
+      const mapRawNodes = (nodes: any[]): ExtendedDocNode[] =>
+        (nodes || []).map((n: any) => ({
+          ...n,
+          tags: Array.isArray(n.tags)
+            ? n.tags.map((t: any) => (typeof t === 'string' ? t : t.id))
+            : [],
+          children: n.children ? mapRawNodes(n.children) : [],
+        }));
+      this.tree = mapRawNodes(rawTree as any[]);
       const initLocks = (nodes: ExtendedDocNode[]) => {
         for (const n of nodes) {
           if (n.isLocked) {
@@ -334,8 +347,18 @@ export class KnowledgeBaseStore {
               docId: n.id,
               isLocked: true,
               lockedBy: n.lockedBy,
-              lockedByName: '其他成员',
-              expiresAt: Date.now() + 60000,
+              lockedByName: this.locks[n.id]?.lockedByName || '协作者',
+              lockedAt: n.lockedAt ?? null,
+              lockReason: n.lockReason ?? null,
+            };
+          } else {
+            this.locks[n.id] = {
+              docId: n.id,
+              isLocked: false,
+              lockedBy: null,
+              lockedByName: null,
+              lockedAt: null,
+              lockReason: null,
             };
           }
           if (n.children && n.children.length > 0) {
@@ -459,7 +482,7 @@ export class KnowledgeBaseStore {
 
   public async updateWorkspace(
     wsId: string,
-    dto: { name?: string; icon?: string },
+    dto: { name?: string; icon?: string; storageQuotaBytes?: number },
   ): Promise<WorkspaceSummary> {
     const ws = this.workspaces.find((w) => w.id === wsId);
     if (!ws) {
@@ -467,21 +490,25 @@ export class KnowledgeBaseStore {
     }
     const prevName = ws.name;
     const prevIcon = ws.icon;
+    const prevQuota = ws.storageQuotaBytes;
 
     if (dto.name !== undefined) ws.name = dto.name;
     if (dto.icon !== undefined) ws.icon = dto.icon;
+    if (dto.storageQuotaBytes !== undefined) ws.storageQuotaBytes = dto.storageQuotaBytes;
     this.notify();
 
     try {
       const realWs = await apiClient.updateWorkspace(wsId, dto);
       ws.name = realWs.name;
       ws.icon = realWs.icon;
+      if (realWs.storageQuotaBytes !== undefined) ws.storageQuotaBytes = realWs.storageQuotaBytes;
       this.notify();
       return realWs;
     } catch (e: any) {
       if (!isOfflineOrUnavailableError(e)) {
         ws.name = prevName;
         ws.icon = prevIcon;
+        ws.storageQuotaBytes = prevQuota;
         this.notify();
         console.warn('Workspace update rejected by backend:', e);
         throw e;
@@ -574,14 +601,10 @@ export class KnowledgeBaseStore {
       for (const node of nodes) {
         const state = this.locks[node.id];
         if (state) {
-          if (state.isLocked && state.expiresAt && state.expiresAt < Date.now()) {
-            state.isLocked = false;
-            state.lockedBy = null;
-            state.lockedByName = null;
-            state.expiresAt = null;
-          }
           node.isLocked = state.isLocked;
           node.lockedBy = state.lockedBy;
+          node.lockedAt = state.lockedAt;
+          node.lockReason = state.lockReason;
         }
         if (node.children && node.children.length > 0) {
           syncLockToNodes(node.children as ExtendedDocNode[]);
@@ -1016,13 +1039,32 @@ export class KnowledgeBaseStore {
     });
   }
 
-    public applyLockEvent(docId: string, event: { type: string; lockedBy?: string; username?: string }): void {
+  public applyLockEvent(
+    docId: string,
+    event: {
+      type: string;
+      lockedBy?: string;
+      username?: string;
+      lockedAt?: string;
+      lockReason?: string | null;
+    },
+  ): void {
     const locked = event.type === 'DOC_LOCKED';
-    this.locks[docId] = { docId, isLocked: locked, lockedBy: locked ? event.lockedBy || null : null,
+    this.locks[docId] = {
+      docId,
+      isLocked: locked,
+      lockedBy: locked ? event.lockedBy || null : null,
       lockedByName: locked ? event.username || '其他成员' : null,
-      expiresAt: null };
+      lockedAt: locked ? event.lockedAt || new Date().toISOString() : null,
+      lockReason: locked ? event.lockReason ?? null : null,
+    };
     const node = this.findDoc(docId);
-    if (node) { node.isLocked = locked; node.lockedBy = this.locks[docId].lockedBy; }
+    if (node) {
+      node.isLocked = locked;
+      node.lockedBy = this.locks[docId].lockedBy;
+      node.lockedAt = this.locks[docId].lockedAt;
+      node.lockReason = this.locks[docId].lockReason;
+    }
     this.notify();
   }
 
@@ -1033,40 +1075,40 @@ export class KnowledgeBaseStore {
         docId,
         isLocked: doc?.isLocked || false,
         lockedBy: doc?.lockedBy || null,
-        lockedByName: doc?.isLocked ? '其他成员' : null,
-        expiresAt: doc?.isLocked ? Date.now() + 60000 : null,
+        lockedByName: doc?.isLocked ? '协作者' : null,
+        lockedAt: doc?.lockedAt ?? null,
+        lockReason: doc?.lockReason ?? null,
       };
     }
-    const state = this.locks[docId];
-    if (state.isLocked && state.expiresAt && state.expiresAt < Date.now()) {
-      state.isLocked = false;
-      state.lockedBy = null;
-      state.lockedByName = null;
-      state.expiresAt = null;
-      const node = this.findDoc(docId);
-      if (node) {
-        node.isLocked = false;
-        node.lockedBy = null;
-      }
-      this.notify();
-    }
-    return state;
+    return this.locks[docId];
   }
 
-  public async acquireLock(docId: string, _userId?: string, userName?: string): Promise<void> {
-    const res = await apiClient.acquireLock(docId);
-    if (!res.isLocked || !res.lockedBy || !res.expiresInSeconds) {
-      throw new Error('服务端未确认锁定状态');
+  public async acquireLock(
+    docId: string,
+    _userId?: string,
+    userName?: string,
+    reason?: string,
+  ): Promise<void> {
+    const res = await apiClient.acquireLock(docId, reason);
+    if (!res.isLocked || !res.lockedBy) {
+      throw new Error('服务端未确认定稿锁定状态');
     }
     this.locks[docId] = {
       docId,
       isLocked: true,
       lockedBy: res.lockedBy,
-      lockedByName: userName || apiClient.getCurrentUser()?.username || '当前用户',
-      expiresAt: Date.now() + res.expiresInSeconds * 1000,
+      lockedByName:
+        res.lockedByName || userName || apiClient.getCurrentUser()?.username || '当前用户',
+      lockedAt: res.lockedAt || new Date().toISOString(),
+      lockReason: res.lockReason ?? reason ?? null,
     };
     const node = this.findDoc(docId);
-    if (node) { node.isLocked = true; node.lockedBy = res.lockedBy; }
+    if (node) {
+      node.isLocked = true;
+      node.lockedBy = res.lockedBy;
+      node.lockedAt = this.locks[docId].lockedAt;
+      node.lockReason = this.locks[docId].lockReason;
+    }
     this.notify();
   }
 
@@ -1076,21 +1118,23 @@ export class KnowledgeBaseStore {
 
   public async releaseLock(docId: string): Promise<void> {
     const res = await apiClient.releaseLock(docId);
-    if (!res.success) throw new Error('服务端未确认解除锁定');
-    this.locks[docId] = { docId, isLocked: false, lockedBy: null, lockedByName: null, expiresAt: null };
+    if (!res.success) throw new Error('服务端未确认解除定稿锁定');
+    this.locks[docId] = {
+      docId,
+      isLocked: false,
+      lockedBy: null,
+      lockedByName: null,
+      lockedAt: null,
+      lockReason: null,
+    };
     const node = this.findDoc(docId);
-    if (node) { node.isLocked = false; node.lockedBy = null; }
-    this.notify();
-  }
-
-  public async renewLock(docId: string): Promise<void> {
-    const res = await apiClient.renewLock(docId);
-    if (!res.success || !res.expiresInSeconds) throw new Error('文档锁续期失败');
-    const state = this.locks[docId];
-    if (state?.isLocked) {
-      state.expiresAt = Date.now() + res.expiresInSeconds * 1000;
-      this.notify();
+    if (node) {
+      node.isLocked = false;
+      node.lockedBy = null;
+      node.lockedAt = null;
+      node.lockReason = null;
     }
+    this.notify();
   }
 
     public getVersions(docId: string): DocumentVersionDetail[] {
@@ -1243,6 +1287,7 @@ export class KnowledgeBaseStore {
     allowExportOrPassword?: boolean | string,
     passwordOrExpires?: string | number | null,
     expiresInDays?: number | null,
+    disableCopy?: boolean,
   ): Promise<DocShareItem> {
     let allowExport = false;
     let password: string | undefined = undefined;
@@ -1262,6 +1307,7 @@ export class KnowledgeBaseStore {
       password,
       expiresInDays: expiresDays,
       allowExport,
+      ...(disableCopy !== undefined ? { disableCopy } : {}),
     });
     const item: DocShareItem = { ...result };
     if (generation === this.sessionGeneration) {

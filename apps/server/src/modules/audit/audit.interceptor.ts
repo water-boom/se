@@ -21,6 +21,9 @@ export class AuditInterceptor implements NestInterceptor {
     const req = context.switchToHttp().getRequest();
     const route = String(req.route?.path || "");
     const actions: Record<string, string> = {
+      title: "DOC_TITLE_UPDATE",
+      meta: "DOC_META_UPDATE",
+      versions: "VERSION_CREATE",
       lock: "DOC_LOCK",
       unlock: "DOC_UNLOCK",
       "lock/force": "DOC_FORCE_UNLOCK",

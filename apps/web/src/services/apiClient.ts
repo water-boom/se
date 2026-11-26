@@ -14,10 +14,11 @@ import {
   ShareItemDto,
   CreateShareDto,
   LockDocumentResponse,
-  LockHeartbeatResponse,
   UpdateProfileDto,
   UpdatePasswordDto,
   UpdateWorkspaceDto,
+  TransferWorkspaceOwnerDto,
+  ReorderFavoritesDto,
   AuditLogDto,
   WorkspaceStorageStatsDto,
   AttachmentDto,
@@ -201,6 +202,19 @@ export class ApiClient {
     });
   }
 
+  async transferWorkspaceOwner(
+    wsId: string,
+    dto: TransferWorkspaceOwnerDto,
+  ): Promise<{ success: boolean; newOwnerId: string }> {
+    return this.request<{ success: boolean; newOwnerId: string }>(
+      `/workspaces/${wsId}/transfer-owner`,
+      {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      },
+    );
+  }
+
   async listMembers(wsId: string): Promise<WorkspaceMemberDto[]> {
     return this.request<WorkspaceMemberDto[]>(`/workspaces/${wsId}/members`);
   }
@@ -349,10 +363,20 @@ export class ApiClient {
     });
   }
 
-    async acquireLock(docId: string): Promise<LockDocumentResponse> {
+  async reorderFavorites(wsId: string, dto: ReorderFavoritesDto): Promise<FavoriteItemDto[]> {
+    return this.request<FavoriteItemDto[]>(`/workspaces/${wsId}/favorites/reorder`, {
+      method: 'PATCH',
+      body: JSON.stringify(dto),
+    });
+  }
+
+  async acquireLock(docId: string, reason?: string): Promise<LockDocumentResponse> {
     return this.request<LockDocumentResponse>(
       `/documents/${docId}/lock`,
-      { method: 'POST' },
+      {
+        method: 'POST',
+        body: JSON.stringify(reason ? { reason } : {}),
+      },
     );
   }
 
@@ -360,13 +384,6 @@ export class ApiClient {
     return this.request<{ success: boolean }>(`/documents/${docId}/unlock`, {
       method: 'POST',
     });
-  }
-
-  async renewLock(docId: string): Promise<LockHeartbeatResponse> {
-    return this.request<LockHeartbeatResponse>(
-      `/documents/${docId}/lock/heartbeat`,
-      { method: 'POST' },
-    );
   }
 
   async forceUnlock(docId: string): Promise<{ success: boolean }> {
@@ -488,6 +505,16 @@ export class ApiClient {
     if (query?.offset !== undefined) params.append('offset', String(query.offset));
     const qs = params.toString() ? `?${params.toString()}` : '';
     return this.request<AuditLogDto[]>(`/workspaces/${wsId}/audit-logs${qs}`);
+  }
+
+  async getDocumentAuditLogs(docId: string, limit = 50, offset = 0): Promise<AuditLogDto[]> {
+    return this.request<AuditLogDto[]>(
+      `/documents/${docId}/audit-logs?limit=${limit}&offset=${offset}`,
+    );
+  }
+
+  async getDocumentAttachments(docId: string): Promise<AttachmentDto[]> {
+    return this.request<AttachmentDto[]>(`/documents/${docId}/attachments`);
   }
 
     async getWorkspaceStorageStats(wsId: string): Promise<WorkspaceStorageStatsDto> {

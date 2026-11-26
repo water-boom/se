@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CreateCommentDto } from '@syncnote/shared';
 
 export class CreateCommentRequestDto implements CreateCommentDto {
@@ -13,4 +13,9 @@ export class CreateCommentRequestDto implements CreateCommentDto {
   @IsOptional()
   @IsString()
   anchorMarkId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50, { message: '访客昵称不能超过 50 个字符' })
+  guestName?: string | null;
 }

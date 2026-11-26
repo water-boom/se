@@ -148,13 +148,13 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#dfe7e0]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[var(--nt-line)]">
         <div>
-          <h3 className="text-base font-semibold text-[#263c35] flex items-center gap-2">
-            <Shield size={17} className="text-[#263c35]" />
+          <h3 className="text-base font-semibold text-[var(--nt-ink)] flex items-center gap-2">
+            <Shield size={17} className="text-[var(--nt-accent)]" />
             全局操作审计日志
           </h3>
-          <p className="text-xs text-[#263c35]/60 mt-1">
+          <p className="text-xs text-[var(--nt-muted)] mt-1">
             企业级只读操作流水，详尽追溯文档生命周期、敏感加锁与权限更迭
           </p>
         </div>
@@ -163,11 +163,11 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         <div className="flex items-center gap-2 flex-wrap">
           {/* Action Filter */}
           <div className="relative flex items-center">
-            <Filter size={13} className="absolute left-2.5 text-[#263c35]/40 pointer-events-none" />
+            <Filter size={13} className="absolute left-2.5 text-[var(--nt-subtle)] pointer-events-none" />
             <select
               value={selectedAction}
               onChange={(e) => setSelectedAction(e.target.value)}
-              className="pl-8 pr-7 py-1 text-xs bg-white border border-[#dfe7e0] rounded text-[#263c35] hover:bg-[#e5eee7] focus:outline-none focus:border-[#287d67] transition-colors cursor-pointer appearance-none"
+              className="nt-input pl-8 pr-7 py-1 text-xs hover:bg-[var(--nt-hover)] cursor-pointer appearance-none"
             >
               <option value="ALL">全部操作类型</option>
               <option value="DOC_CREATE">新建文档 (DOC_CREATE)</option>
@@ -192,7 +192,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
             type="button"
             onClick={handleExportCsv}
             disabled={logs.length === 0}
-            className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[#263c35] bg-white border border-[#dfe7e0] rounded hover:bg-[#e5eee7] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[var(--nt-ink)] bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-md hover:bg-[var(--nt-hover)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Download size={13} />
             <span>导出 CSV</span>
@@ -203,19 +203,19 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
             type="button"
             onClick={handleRefresh}
             disabled={loading}
-            className="p-1.5 text-[#263c35]/60 hover:text-[#263c35] hover:bg-[#e5eee7] rounded transition-colors border border-[#dfe7e0]"
+            className="nt-icon-btn p-1.5 border border-[var(--nt-line)]"
             title="刷新日志"
           >
-            <RefreshCw size={13} className={loading ? 'animate-spin text-[#287d67]' : ''} />
+            <RefreshCw size={13} className={loading ? 'animate-spin text-[var(--nt-accent)]' : ''} />
           </button>
         </div>
       </div>
 
       {/* Main Table */}
-      <div className="bg-white border border-[#dfe7e0] rounded overflow-hidden">
+      <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#f2f5f0] border-b border-[#dfe7e0] text-[#263c35]/60 font-medium select-none">
+            <thead className="bg-[var(--nt-surface)] border-b border-[var(--nt-line)] text-[var(--nt-muted)] font-medium select-none">
               <tr>
                 <th className="py-2.5 px-3.5">时间</th>
                 <th className="py-2.5 px-3.5">操作者</th>
@@ -225,18 +225,18 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
                 <th className="py-2.5 px-3.5 text-right">详情</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#dfe7e0] text-[#263c35]">
+            <tbody className="divide-y divide-[var(--nt-line)] text-[var(--nt-ink)]">
               {loading && logs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-[#263c35]/40">
-                    <RefreshCw size={18} className="animate-spin mx-auto mb-2 text-[#287d67]" />
+                  <td colSpan={6} className="py-12 text-center text-[var(--nt-subtle)]">
+                    <RefreshCw size={18} className="animate-spin mx-auto mb-2 text-[var(--nt-accent)]" />
                     正在拉取空间审计流水...
                   </td>
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-[#263c35]/40">
-                    <AlertCircle size={18} className="mx-auto mb-2 text-[#263c35]/30" />
+                  <td colSpan={6} className="py-12 text-center text-[var(--nt-subtle)]">
+                    <AlertCircle size={18} className="mx-auto mb-2 text-[var(--nt-subtle)]" />
                     当前筛选条件下暂无审计操作流水
                   </td>
                 </tr>
@@ -244,16 +244,16 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
                 logs.map((log) => {
                   const meta = ACTION_LABELS[log.action] || {
                     label: log.action,
-                    color: 'text-[#263c35]',
-                    bg: 'bg-[#f2f5f0]',
-                    border: 'border-[#dfe7e0]',
+                    color: 'text-[var(--nt-ink)]',
+                    bg: 'bg-[var(--nt-surface)]',
+                    border: 'border-[var(--nt-line)]',
                   };
                   return (
-                    <tr key={log.id} className="hover:bg-[#e5eee7] transition-colors">
+                    <tr key={log.id} className="hover:bg-[var(--nt-hover)] transition-colors">
                       {/* Timestamp */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[#263c35]/60 whitespace-nowrap">
+                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-muted)] whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
-                          <Clock size={12} className="text-[#263c35]/40 flex-shrink-0" />
+                          <Clock size={12} className="text-[var(--nt-subtle)] flex-shrink-0" />
                           <span>{formatDate(log.createdAt)}</span>
                         </div>
                       </td>
@@ -265,14 +265,14 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
                             <img
                               src={log.userAvatar}
                               alt={log.username || 'avatar'}
-                              className="w-5 h-5 rounded-full object-cover border border-[#dfe7e0]"
+                              className="w-5 h-5 rounded-full object-cover border border-[var(--nt-line)]"
                             />
                           ) : (
-                            <div className="w-5 h-5 rounded-full bg-[#e5eee7] text-[#263c35] flex items-center justify-center text-[10px] font-bold">
+                            <div className="w-5 h-5 rounded-full bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] flex items-center justify-center text-[10px] font-bold">
                               {(log.username || 'U')[0].toUpperCase()}
                             </div>
                           )}
-                          <span className="font-medium text-[#263c35] text-xs">
+                          <span className="font-medium text-[var(--nt-ink)] text-xs">
                             {log.username || '系统/匿名'}
                           </span>
                         </div>
@@ -291,24 +291,24 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
                       <td className="py-2 px-3.5 max-w-[200px] truncate">
                         {log.docId ? (
                           <div className="flex items-center gap-1.5" title={`Doc ID: ${log.docId}`}>
-                            <FileText size={12} className="text-[#263c35]/40 flex-shrink-0" />
-                            <span className="truncate text-[#263c35] font-medium">
+                            <FileText size={12} className="text-[var(--nt-subtle)] flex-shrink-0" />
+                            <span className="truncate text-[var(--nt-ink)] font-medium">
                               {log.docTitle || log.docId.slice(0, 8) + '...'}
                             </span>
                           </div>
                         ) : (
-                          <span className="text-[#263c35]/40 italic">空间级操作</span>
+                          <span className="text-[var(--nt-subtle)] italic">空间级操作</span>
                         )}
                       </td>
 
                       {/* Client IP */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[#263c35]/60 whitespace-nowrap">
+                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-muted)] whitespace-nowrap">
                         {log.ipAddress ? (
-                          <span className="px-1.5 py-0.5 bg-[#f2f5f0] rounded border border-[#dfe7e0]">
+                          <span className="px-1.5 py-0.5 bg-[var(--nt-surface)] rounded border border-[var(--nt-line)]">
                             {log.ipAddress}
                           </span>
                         ) : (
-                          <span className="text-[#263c35]/30">-</span>
+                          <span className="text-[var(--nt-subtle)]">-</span>
                         )}
                       </td>
 
@@ -318,13 +318,13 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
                           <button
                             type="button"
                             onClick={() => setDetailModalLog(log)}
-                            className="text-[#287d67] hover:underline flex items-center gap-1 ml-auto text-[11px]"
+                            className="text-[var(--nt-accent)] hover:underline flex items-center gap-1 ml-auto text-[11px]"
                           >
                             <Code size={11} />
                             <span>查看</span>
                           </button>
                         ) : (
-                          <span className="text-[#263c35]/30 text-[11px]">-</span>
+                          <span className="text-[var(--nt-subtle)] text-[11px]">-</span>
                         )}
                       </td>
                     </tr>
@@ -336,7 +336,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         </div>
 
         {/* Pagination Bar */}
-        <div className="flex items-center justify-between px-4 py-2 bg-[#f2f5f0] border-t border-[#dfe7e0] text-xs text-[#263c35]/60">
+        <div className="flex items-center justify-between px-4 py-2 bg-[var(--nt-surface)] border-t border-[var(--nt-line)] text-xs text-[var(--nt-muted)]">
           <div>
             <span>第 {page} 页</span>
             {logs.length > 0 && <span className="ml-1">（展示 {logs.length} 条记录）</span>}
@@ -346,7 +346,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
               type="button"
               onClick={handlePrevPage}
               disabled={page <= 1 || loading}
-              className="p-1 rounded border border-[#dfe7e0] bg-white hover:bg-[#e5eee7] text-[#263c35] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="p-1 rounded border border-[var(--nt-line)] bg-[var(--nt-canvas)] hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               title="上一页"
             >
               <ChevronLeft size={14} />
@@ -355,7 +355,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
               type="button"
               onClick={handleNextPage}
               disabled={!hasMore || loading}
-              className="p-1 rounded border border-[#dfe7e0] bg-white hover:bg-[#e5eee7] text-[#263c35] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="p-1 rounded border border-[var(--nt-line)] bg-[var(--nt-canvas)] hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               title="下一页"
             >
               <ChevronRight size={14} />
@@ -367,29 +367,29 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
       {/* JSON Details Modal */}
       {detailModalLog && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 p-4 animate-in fade-in duration-100"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 animate-in fade-in duration-100"
           onClick={() => setDetailModalLog(null)}
         >
           <div
-            className="w-full max-w-lg bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#dfe7e0] overflow-hidden"
+            className="nt-popover w-full max-w-lg rounded-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#dfe7e0] bg-[#f2f5f0]">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--nt-line)] bg-[var(--nt-surface)]">
               <div className="flex items-center gap-2">
-                <Code size={15} className="text-[#263c35]" />
-                <span className="font-semibold text-xs text-[#263c35]">
+                <Code size={15} className="text-[var(--nt-accent)]" />
+                <span className="font-semibold text-xs text-[var(--nt-ink)]">
                   操作详情：{detailModalLog.action}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setDetailModalLog(null)}
-                className="text-[#263c35]/60 hover:text-[#263c35] p-1 rounded hover:bg-[#e5eee7] transition-colors"
+                className="nt-icon-btn p-1"
               >
                 <X size={15} />
               </button>
             </div>
-            <div className="p-4 bg-[#2f343b] text-[#f2f5f0] text-xs font-mono max-h-[360px] overflow-auto">
+            <div className="p-4 bg-[#141418] text-zinc-100 text-xs font-mono max-h-[360px] overflow-auto">
               <pre>{JSON.stringify(detailModalLog.details, null, 2)}</pre>
             </div>
           </div>

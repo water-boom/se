@@ -1,11 +1,14 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { UserRole, WorkspaceMemberDto, WorkspaceSummary } from '@syncnote/shared';
+import { AuditAction, UserRole, WorkspaceMemberDto, WorkspaceSummary } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RedisService } from '../../redis/redis.service';
 import { CreateWorkspaceRequestDto } from './dto/create-workspace.dto';
 import { UpdateWorkspaceRequestDto } from './dto/update-workspace.dto';
 import { AddMemberRequestDto } from './dto/add-member.dto';
@@ -13,7 +16,10 @@ import { UpdateMemberRoleRequestDto } from './dto/update-member-role.dto';
 
 @Injectable()
 export class WorkspaceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly redis?: RedisService,
+  ) {}
 
   async create(userId: string, dto: CreateWorkspaceRequestDto): Promise<WorkspaceSummary> {
     const normalizedSlug = dto.slug.toLowerCase().trim();
@@ -52,6 +58,7 @@ export class WorkspaceService {
       slug: created.slug,
       ownerId: created.ownerId,
       icon: created.icon,
+      storageQuotaBytes: Number((created as any).storageQuotaBytes ?? 1073741824),
       role: UserRole.OWNER,
       createdAt: created.createdAt.toISOString(),
     };
@@ -72,6 +79,7 @@ export class WorkspaceService {
       slug: m.workspace.slug,
       ownerId: m.workspace.ownerId,
       icon: m.workspace.icon,
+      storageQuotaBytes: Number((m.workspace as any).storageQuotaBytes ?? 1073741824),
       role: m.role as UserRole,
       createdAt: m.workspace.createdAt.toISOString(),
     }));
@@ -100,6 +108,7 @@ export class WorkspaceService {
       slug: ws.slug,
       ownerId: ws.ownerId,
       icon: ws.icon,
+      storageQuotaBytes: Number((ws as any).storageQuotaBytes ?? 1073741824),
       role: member.role as UserRole,
       createdAt: ws.createdAt.toISOString(),
     };
@@ -131,6 +140,9 @@ export class WorkspaceService {
       data: {
         ...(dto.name !== undefined && { name: dto.name.trim() }),
         ...(dto.icon !== undefined && { icon: dto.icon }),
+        ...(dto.storageQuotaBytes !== undefined && {
+          storageQuotaBytes: BigInt(dto.storageQuotaBytes),
+        }),
       },
     });
 
@@ -140,6 +152,7 @@ export class WorkspaceService {
       slug: updated.slug,
       ownerId: updated.ownerId,
       icon: updated.icon,
+      storageQuotaBytes: Number((updated as any).storageQuotaBytes ?? 1073741824),
       role: UserRole.OWNER,
       createdAt: updated.createdAt.toISOString(),
     };
@@ -445,6 +458,73 @@ export class WorkspaceService {
       where: { id: targetMember.id },
     });
 
+    this.redis
+      ?.publish?.(
+        'channel:ws:member_removed',
+        JSON.stringify({ workspaceId, userId: targetMember.userId }),
+      )
+      ?.catch?.(() => {});
+
     return { success: true };
+  }
+
+  async transferOwner(
+    workspaceId: string,
+    operatorUserId: string,
+    targetUserId: string,
+  ): Promise<{ success: boolean; newOwnerId: string }> {
+    const ws = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+    });
+    if (!ws) {
+      throw new NotFoundException('工作空间不存在');
+    }
+
+    const operatorMember = await this.prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: { workspaceId, userId: operatorUserId },
+      },
+    });
+    if (!operatorMember || operatorMember.role !== UserRole.OWNER) {
+      throw new ForbiddenException('仅当前所有者 (Owner) 可执行所有权转让');
+    }
+
+    if (operatorUserId === targetUserId) {
+      throw new BadRequestException('不能将所有权转让给当前本人');
+    }
+
+    const targetMember = await this.prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: { workspaceId, userId: targetUserId },
+      },
+    });
+    if (!targetMember) {
+      throw new NotFoundException('目标成员不属于该工作空间');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.workspace.update({
+        where: { id: workspaceId },
+        data: { ownerId: targetUserId },
+      });
+      await tx.workspaceMember.update({
+        where: { id: targetMember.id },
+        data: { role: UserRole.OWNER },
+      });
+      await tx.workspaceMember.update({
+        where: { id: operatorMember.id },
+        data: { role: UserRole.ADMIN },
+      });
+      await tx.auditLog?.create?.({
+        data: {
+          workspaceId,
+          userId: operatorUserId,
+          action: AuditAction.WORKSPACE_OWNER_TRANSFER,
+          details: { fromUserId: operatorUserId, toUserId: targetUserId },
+        },
+      });
+    });
+
+    return { success: true, newOwnerId: targetUserId };
   }
 }

@@ -41,6 +41,9 @@ export enum AuditAction {
   SHARE_REVOKE = 'SHARE_REVOKE',
   ATTACHMENT_UPLOAD = 'ATTACHMENT_UPLOAD',
   ATTACHMENT_DELETE = 'ATTACHMENT_DELETE',
+  DOC_META_UPDATE = 'DOC_META_UPDATE',
+  WORKSPACE_OWNER_TRANSFER = 'WORKSPACE_OWNER_TRANSFER',
+  TRASH_EMPTY = 'TRASH_EMPTY',
 }
 
 export interface ApiResponse<T = any> {
@@ -115,6 +118,11 @@ export interface CreateWorkspaceDto {
 export interface UpdateWorkspaceDto {
   name?: string;
   icon?: string;
+  storageQuotaBytes?: number;
+}
+
+export interface TransferWorkspaceOwnerDto {
+  targetUserId: string;
 }
 
 export interface WorkspaceSummary {
@@ -123,6 +131,7 @@ export interface WorkspaceSummary {
   slug: string;
   ownerId: string;
   icon: string | null;
+  storageQuotaBytes?: number;
   role: UserRole;
   createdAt: string;
 }
@@ -181,8 +190,11 @@ export interface DocumentTreeNode {
   isRestricted: boolean;
   isLocked: boolean;
   lockedBy: string | null;
+  lockedAt?: string | null;
+  lockReason?: string | null;
   icon?: string | null;
   cover?: string | null;
+  tags?: TagDto[];
   children?: DocumentTreeNode[];
   createdAt: string;
   updatedAt: string;
@@ -203,26 +215,30 @@ export interface DocumentDetailResponse {
   isRestricted: boolean;
   isLocked: boolean;
   lockedBy: string | null;
+  lockedByName?: string | null;
+  lockedAt?: string | null;
+  lockReason?: string | null;
   isDeleted: boolean;
   createdBy: string;
   effectivePermission: DocPermission;
   icon?: string | null;
   cover?: string | null;
+  tags?: TagDto[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LockDocumentDto {
+  reason?: string;
 }
 
 export interface LockDocumentResponse {
   docId: string;
   isLocked: boolean;
   lockedBy: string;
+  lockedByName?: string | null;
   lockedAt: string;
-  expiresInSeconds: number;
-}
-
-export interface LockHeartbeatResponse {
-  success: boolean;
-  expiresInSeconds: number;
+  lockReason?: string | null;
 }
 
 export interface CreateVersionSnapshotDto {
@@ -320,6 +336,7 @@ export interface CreateCommentDto {
   content: string;
   parentId?: string | null;
   anchorMarkId?: string | null;
+  guestName?: string | null;
 }
 
 export interface CommentDto {
@@ -329,9 +346,11 @@ export interface CommentDto {
   anchorMarkId: string | null;
   content: string;
   isResolved: boolean;
-  authorId: string;
+  authorId: string | null;
   authorName: string;
   authorAvatar: string | null;
+  guestName?: string | null;
+  isGuest?: boolean;
   replies?: CommentDto[];
   createdAt: string;
   updatedAt: string;
@@ -356,6 +375,7 @@ export interface CreateShareDto {
   password?: string;
   permission?: SharePermission;
   allowExport?: boolean;
+  disableCopy?: boolean;
   expiresInDays?: number | null; // 1, 7, 30 或 null
 }
 
@@ -366,6 +386,7 @@ export interface ShareItemDto {
   hasPassword: boolean;
   permission: SharePermission;
   allowExport: boolean;
+  disableCopy?: boolean;
   expiresAt: string | null;
   createdAt: string;
 }
@@ -376,6 +397,7 @@ export interface PublicShareMetadata {
   hasPassword: boolean;
   permission: SharePermission;
   allowExport: boolean;
+  disableCopy?: boolean;
   expiresAt: string | null;
 }
 
@@ -388,6 +410,7 @@ export interface ShareAuthResponse {
   expiresAt: string | null;
   permission: SharePermission;
   allowExport: boolean;
+  disableCopy?: boolean;
 }
 
 export interface PresignUploadDto {
@@ -454,6 +477,8 @@ export interface WsDocLockedEvent {
   docId: string;
   lockedBy: string;
   username: string;
+  lockedAt?: string;
+  lockReason?: string | null;
 }
 
 export interface WsDocUnlockedEvent {

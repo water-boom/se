@@ -3,10 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
-    <title>SyncNote - 在线文档与团队知识库</title>
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var savedScheme = localStorage.getItem('color-scheme');
+        if (savedScheme === 'light' || savedScheme === 'dark') {
+          document.querySelector('meta[name="color-scheme"]').setAttribute('content', savedScheme);
+          document.documentElement.setAttribute('data-theme', savedScheme);
+        }
+      } catch (e) {}
+    </script>
+    <title>SyncNote — 静谧编辑与协作知识工坊</title>
   </head>
-  <body class="bg-white text-gray-900 antialiased">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

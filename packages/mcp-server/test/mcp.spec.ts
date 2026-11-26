@@ -11,7 +11,6 @@ import type {
   WorkspaceSummary,
   DocumentTreeNode,
   DocumentDetailResponse,
-  LockDocumentResponse,
   SearchResultItem,
 } from '../src/index.js';
 
@@ -120,7 +119,7 @@ describe('SyncNoteClient (HTTP & Authentication)', () => {
     expect(callUrl).toBe('http://api.syncnote.test/api/v1/workspaces/ws-1/tree');
   });
 
-  it('reads document content and metadata with readDocument', async () => {
+  it('reads document content and freeze lock status with readDocument', async () => {
     const mockDoc: DocumentDetailResponse = {
       id: 'doc-1',
       workspaceId: 'ws-1',
@@ -132,8 +131,10 @@ describe('SyncNoteClient (HTTP & Authentication)', () => {
       contentMd: '# Architecture Spec\n\nContent here.',
       currentVersion: 1,
       isRestricted: false,
-      isLocked: false,
-      lockedBy: null,
+      isLocked: true,
+      lockedBy: 'user-owner',
+      lockedAt: '2026-11-26T00:00:00.000Z',
+      lockReason: '定稿归档',
       isDeleted: false,
       createdBy: 'user-1',
       effectivePermission: 'EDIT' as any,
@@ -152,51 +153,11 @@ describe('SyncNoteClient (HTTP & Authentication)', () => {
     expect(doc.id).toBe('doc-1');
     expect(doc.title).toBe('Architecture Spec');
     expect(doc.contentMd).toContain('# Architecture Spec');
+    expect(doc.isLocked).toBe(true);
+    expect(doc.lockReason).toBe('定稿归档');
 
     const [callUrl] = mockFetch.mock.calls[0] as [string, RequestInit];
     expect(callUrl).toBe('http://api.syncnote.test/api/v1/documents/doc-1');
-  });
-
-  it('acquires 60s lease lock with acquireLeaseLock', async () => {
-    const mockLock: LockDocumentResponse = {
-      docId: 'doc-1',
-      isLocked: true,
-      lockedBy: 'user-agent-1',
-      lockedAt: new Date().toISOString(),
-      expiresInSeconds: 60,
-    };
-
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ code: 0, data: mockLock }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-
-    const lock = await client.acquireLeaseLock('doc-1');
-    expect(lock.isLocked).toBe(true);
-    expect(lock.expiresInSeconds).toBe(60);
-    expect(lock.lockedBy).toBe('user-agent-1');
-
-    const [callUrl, callOptions] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(callUrl).toBe('http://api.syncnote.test/api/v1/documents/doc-1/lock');
-    expect(callOptions.method).toBe('POST');
-  });
-
-  it('releases lease lock with releaseLeaseLock', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ code: 0, data: { success: true } }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-
-    const res = await client.releaseLeaseLock('doc-1');
-    expect(res.success).toBe(true);
-
-    const [callUrl, callOptions] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(callUrl).toBe('http://api.syncnote.test/api/v1/documents/doc-1/unlock');
-    expect(callOptions.method).toBe('POST');
   });
 
   it('searches workspace documents with searchWorkspace', async () => {
@@ -228,19 +189,19 @@ describe('SyncNoteClient (HTTP & Authentication)', () => {
     mockFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          statusCode: 409,
-          message: '当前文档已被他人锁定',
-          code: 409,
+          statusCode: 403,
+          message: '无权访问该工作区',
+          code: 403,
         }),
         {
-          status: 409,
-          statusText: 'Conflict',
+          status: 403,
+          statusText: 'Forbidden',
           headers: { 'Content-Type': 'application/json' },
         },
       ),
     );
 
-    await expect(client.acquireLeaseLock('doc-locked')).rejects.toThrowError(SyncNoteApiError);
+    await expect(client.getPageTree('ws-restricted')).rejects.toThrowError(SyncNoteApiError);
 
     mockFetch.mockResolvedValueOnce(
       new Response(
@@ -268,8 +229,6 @@ describe('SyncNoteClient (HTTP & Authentication)', () => {
   it('validates client method inputs when required arguments are empty', async () => {
     await expect(client.getPageTree('')).rejects.toThrow('workspaceId is required');
     await expect(client.readDocument('')).rejects.toThrow('documentId is required');
-    await expect(client.acquireLeaseLock('')).rejects.toThrow('documentId is required');
-    await expect(client.releaseLeaseLock('')).rejects.toThrow('documentId is required');
     await expect(client.searchWorkspace('', 'query')).rejects.toThrow('workspaceId is required');
     await expect(client.searchWorkspace('ws-1', '')).rejects.toThrow('query keyword is required');
   });
@@ -310,20 +269,21 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
     await mcpServer.close();
   });
 
-  it('registers all 6 standard core tools in MCP listTools', async () => {
+  it('registers the 4 read-only / status-aware core tools in MCP listTools', async () => {
     const toolList = await mcpClient.listTools();
     const names = toolList.tools.map((t) => t.name);
 
     expect(names).toContain('list_workspaces');
     expect(names).toContain('get_page_tree');
     expect(names).toContain('read_document');
-    expect(names).toContain('acquire_lease_lock');
-    expect(names).toContain('release_lease_lock');
     expect(names).toContain('search_workspace');
-    expect(names).toHaveLength(6);
+    expect(names).not.toContain('acquire_lease_lock');
+    expect(names).not.toContain('release_lease_lock');
+    expect(names).toHaveLength(4);
 
     const readDocTool = toolList.tools.find((t) => t.name === 'read_document');
     expect(readDocTool?.description).toContain('Get document content');
+    expect(readDocTool?.description).toContain('isLocked');
     expect(readDocTool?.inputSchema?.properties).toHaveProperty('documentId');
   });
 
@@ -418,58 +378,6 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
     expect(parsed.contentMd).toContain('# Title');
   });
 
-  it('executes acquire_lease_lock tool and returns 60s lease info', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          code: 0,
-          data: {
-            docId: 'doc-999',
-            isLocked: true,
-            lockedBy: 'agent-alice',
-            lockedAt: new Date().toISOString(),
-            expiresInSeconds: 60,
-          },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
-
-    const result = await mcpClient.callTool({
-      name: 'acquire_lease_lock',
-      arguments: { documentId: 'doc-999' },
-    });
-
-    expect(result.isError).toBeFalsy();
-    const content = result.content[0] as { type: string; text: string };
-    const parsed = JSON.parse(content.text);
-    expect(parsed.isLocked).toBe(true);
-    expect(parsed.expiresInSeconds).toBe(60);
-    expect(parsed.lockedBy).toBe('agent-alice');
-  });
-
-  it('executes release_lease_lock tool successfully', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          code: 0,
-          data: { success: true },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
-
-    const result = await mcpClient.callTool({
-      name: 'release_lease_lock',
-      arguments: { documentId: 'doc-999' },
-    });
-
-    expect(result.isError).toBeFalsy();
-    const content = result.content[0] as { type: string; text: string };
-    const parsed = JSON.parse(content.text);
-    expect(parsed.success).toBe(true);
-  });
-
   it('executes search_workspace tool with query and limit', async () => {
     mockFetch.mockResolvedValueOnce(
       new Response(
@@ -500,25 +408,25 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
     expect(callUrl).toContain('limit=5');
   });
 
-  it('returns isError: true when backend API fails (e.g. 409 Conflict / document locked)', async () => {
+  it('returns isError: true when backend API fails (e.g. 403 Forbidden)', async () => {
     mockFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          statusCode: 409,
-          message: '当前文档已被他人锁定',
+          statusCode: 403,
+          message: '无权访问该文档或工作区',
         }),
-        { status: 409, statusText: 'Conflict', headers: { 'Content-Type': 'application/json' } },
+        { status: 403, statusText: 'Forbidden', headers: { 'Content-Type': 'application/json' } },
       ),
     );
 
     const result = await mcpClient.callTool({
-      name: 'acquire_lease_lock',
-      arguments: { documentId: 'doc-locked' },
+      name: 'get_page_tree',
+      arguments: { workspaceId: 'ws-forbidden' },
     });
 
     expect(result.isError).toBe(true);
     const content = result.content[0] as { type: string; text: string };
-    expect(content.text).toContain('当前文档已被他人锁定');
+    expect(content.text).toContain('无权访问该文档或工作区');
   });
 
   it('returns isError: true when document is not found (404)', async () => {

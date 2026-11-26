@@ -224,6 +224,7 @@ export class TagService {
     if (perm !== DocPermission.EDIT && perm !== DocPermission.ADMIN && perm !== DocPermission.OWNER) {
       throw new ForbiddenException('只读成员无权为文档添加标签');
     }
+    this.permissionGuard.assertUnlocked(doc);
 
     const tag = await this.prisma.tag.findUnique({
       where: { id: dto.tagId },
@@ -269,6 +270,7 @@ export class TagService {
     if (perm !== DocPermission.EDIT && perm !== DocPermission.ADMIN && perm !== DocPermission.OWNER) {
       throw new ForbiddenException('只读成员无权解绑文档标签');
     }
+    this.permissionGuard.assertUnlocked(doc);
 
     await this.prisma.relDocumentTag.deleteMany({
       where: {

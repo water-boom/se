@@ -16,6 +16,10 @@ import {
   WsDocLockedEvent,
   UpdateProfileDto,
   UpdatePasswordDto,
+  LockDocumentResponse,
+  CreateCommentDto,
+  CommentDto,
+  TransferWorkspaceOwnerDto,
 } from '../src/index.js';
 
 
@@ -96,6 +100,43 @@ describe('@syncnote/shared contracts', () => {
     };
     expect(passDto.oldPassword).toBe('OldPassword123!');
     expect(passDto.newPassword).toBe('NewPassword123!');
+  });
+
+  it('verifies v2 freeze lock, guest comment, and workspace owner transfer DTOs', () => {
+    const lockRes: LockDocumentResponse = {
+      docId: 'doc-1',
+      isLocked: true,
+      lockedBy: 'u1',
+      lockedByName: 'Alice',
+      lockedAt: new Date().toISOString(),
+      lockReason: 'v1.0 定稿归档',
+    };
+    expect(lockRes.lockReason).toBe('v1.0 定稿归档');
+
+    const guestCommentReq: CreateCommentDto = {
+      content: '建议补充性能指标',
+      guestName: '外部评审员',
+    };
+    const guestComment: CommentDto = {
+      id: 'c1',
+      docId: 'doc-1',
+      parentId: null,
+      anchorMarkId: null,
+      content: guestCommentReq.content,
+      isResolved: false,
+      authorId: null,
+      authorName: '外部评审员',
+      authorAvatar: null,
+      guestName: '外部评审员',
+      isGuest: true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    expect(guestComment.authorId).toBeNull();
+    expect(guestComment.isGuest).toBe(true);
+
+    const transferDto: TransferWorkspaceOwnerDto = { targetUserId: 'u2' };
+    expect(transferDto.targetUserId).toBe('u2');
   });
 });
 

@@ -3,7 +3,6 @@ import type {
   WorkspaceSummary,
   DocumentTreeNode,
   DocumentDetailResponse,
-  LockDocumentResponse,
   SearchResultItem,
   ApiResponse,
 } from './types.js';
@@ -152,33 +151,13 @@ export class SyncNoteClient {
     });
   }
 
-  /** 读取文档详情与富文本内容。 */
+  /** 读取文档详情、内容与定稿锁状态。 */
   public async readDocument(documentId: string): Promise<DocumentDetailResponse> {
     if (!documentId) {
       throw new Error('documentId is required');
     }
     return this.request<DocumentDetailResponse>(`/documents/${encodeURIComponent(documentId)}`, {
       method: 'GET',
-    });
-  }
-
-  /** 申请文档排他租约锁。 */
-  public async acquireLeaseLock(documentId: string): Promise<LockDocumentResponse> {
-    if (!documentId) {
-      throw new Error('documentId is required');
-    }
-    return this.request<LockDocumentResponse>(`/documents/${encodeURIComponent(documentId)}/lock`, {
-      method: 'POST',
-    });
-  }
-
-  /** 释放文档排他租约锁。 */
-  public async releaseLeaseLock(documentId: string): Promise<{ success: boolean }> {
-    if (!documentId) {
-      throw new Error('documentId is required');
-    }
-    return this.request<{ success: boolean }>(`/documents/${encodeURIComponent(documentId)}/unlock`, {
-      method: 'POST',
     });
   }
 

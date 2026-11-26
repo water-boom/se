@@ -181,7 +181,15 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           let count = 0;
           for (const att of attachmentDb.values()) {
             let match = true;
+            if (where.workspaceId && att.workspaceId !== where.workspaceId) match = false;
             if (where.fileKey && att.fileKey !== where.fileKey) match = false;
+            if (where.OR && Array.isArray(where.OR)) {
+              const orMatch = where.OR.some((clause: any) =>
+                (clause.fileKey && att.fileKey === clause.fileKey) ||
+                (clause.fileSha256 && att.fileSha256 === clause.fileSha256),
+              );
+              if (!orMatch) match = false;
+            }
             if (where.id && where.id.not && att.id === where.id.not) match = false;
             if (match) count++;
           }
@@ -195,6 +203,17 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           }
           throw new NotFoundException();
         }),
+      },
+      workspace: {
+        findUnique: jest.fn(async ({ where }: any) => {
+          if (where.id === 'ws-quota-small') {
+            return { id: 'ws-quota-small', storageQuotaBytes: BigInt(10 * 1024) };
+          }
+          return { id: where.id, storageQuotaBytes: BigInt(1024 * 1024 * 1024) };
+        }),
+      },
+      documentVersion: {
+        findFirst: jest.fn(async () => null),
       },
       auditLog: {
         create: jest.fn(async ({ data }: any) => {
@@ -923,6 +942,67 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       await expect(
         attachmentController.deleteAttachment(guestUser, 'att-some-id'),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('enforces hard workspace storage quota on non-deduplicated presign uploads', async () => {
+      workspaceMemberDb.set('ws-quota-small_user-editor', {
+        workspaceId: 'ws-quota-small',
+        userId: 'user-editor',
+        role: UserRole.EDITOR,
+      });
+
+      const first = await attachmentService.presignUpload('user-editor', {
+        filename: 'fits-quota.bin',
+        fileSize: 8 * 1024,
+        mimeType: 'application/octet-stream',
+        fileSha256: 'quota-sha-1',
+        workspaceId: 'ws-quota-small',
+      });
+      expect(first.attachmentId).toBeDefined();
+
+      await expect(
+        attachmentService.presignUpload('user-editor', {
+          filename: 'exceeds-quota.bin',
+          fileSize: 4 * 1024,
+          mimeType: 'application/octet-stream',
+          fileSha256: 'quota-sha-2',
+          workspaceId: 'ws-quota-small',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('garbage-collects physical MinIO object only when refcount across rows and active versions drops to 0', async () => {
+      const upload = await attachmentService.presignUpload('user-editor', {
+        filename: 'shared-asset.png',
+        fileSize: 2048,
+        mimeType: 'image/png',
+        fileSha256: 'gc-shared-sha',
+        docId: 'doc-1',
+      });
+      s3Storage.add(upload.fileKey);
+      await attachmentService.confirmUpload('user-editor', {
+        attachmentId: upload.attachmentId,
+      });
+
+      const dedup = await attachmentService.presignUpload('user-editor', {
+        filename: 'shared-asset-copy.png',
+        fileSize: 2048,
+        mimeType: 'image/png',
+        fileSha256: 'gc-shared-sha',
+        docId: 'doc-1',
+      });
+      expect(dedup.isHitDeduplication).toBe(true);
+      expect(s3Storage.has(upload.fileKey)).toBe(true);
+
+      // Delete first reference -> second reference still exists, MinIO object must stay
+      await attachmentService.deleteAttachment('user-editor', upload.attachmentId);
+      expect(minioService.deleteObject).not.toHaveBeenCalled();
+      expect(s3Storage.has(upload.fileKey)).toBe(true);
+
+      // Delete last reference -> refcount hits 0 -> MinIO object physically deleted
+      await attachmentService.deleteAttachment('user-editor', dedup.attachmentId);
+      expect(minioService.deleteObject).toHaveBeenCalledWith(upload.fileKey);
+      expect(s3Storage.has(upload.fileKey)).toBe(false);
     });
   });
 });

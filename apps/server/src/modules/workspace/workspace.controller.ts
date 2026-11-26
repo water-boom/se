@@ -18,6 +18,7 @@ import { CreateWorkspaceRequestDto } from './dto/create-workspace.dto';
 import { UpdateWorkspaceRequestDto } from './dto/update-workspace.dto';
 import { AddMemberRequestDto } from './dto/add-member.dto';
 import { UpdateMemberRoleRequestDto } from './dto/update-member-role.dto';
+import { TransferWorkspaceOwnerRequestDto } from './dto/transfer-owner.dto';
 import { WorkspaceRoleGuard } from './workspace-role.guard';
 import { RequireWorkspaceRole } from './workspace-role.decorator';
 
@@ -104,5 +105,16 @@ export class WorkspaceController {
     @CurrentUser('id') userId: string,
   ): Promise<{ success: boolean }> {
     return this.workspaceService.removeMember(wsId, userId, memberId);
+  }
+
+  @Post(':wsId/transfer-owner')
+  @RequireWorkspaceRole(UserRole.OWNER)
+  @HttpCode(HttpStatus.OK)
+  async transferOwner(
+    @Param('wsId') wsId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: TransferWorkspaceOwnerRequestDto,
+  ): Promise<{ success: boolean; newOwnerId: string }> {
+    return this.workspaceService.transferOwner(wsId, userId, dto.targetUserId);
   }
 }

@@ -19,6 +19,7 @@ import { LexoRankService } from '../tree/lexorank.service';
 import { DocumentPermissionGuard } from './document-permission.guard';
 import { publicDocumentAst } from '../../common/public-document-ast';
 import { SearchService } from '../search/search.service';
+import { RedisService } from '../../redis/redis.service';
 import { CreateDocumentRequestDto } from './dto/create-document.dto';
 import { UpdateDocumentTitleRequestDto } from './dto/update-document-title.dto';
 import { MoveDocumentRequestDto } from './dto/move-document.dto';
@@ -30,6 +31,7 @@ export class DocumentService {
     private readonly lexoRankService: LexoRankService,
     private readonly permissionGuard: DocumentPermissionGuard,
     @Optional() private readonly searchService?: SearchService,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   /** 创建新文档并生成初始版本快照。 */
@@ -58,6 +60,8 @@ export class DocumentService {
           treePath,
           rank,
           title: docTitle,
+          icon: dto.icon || null,
+          cover: dto.cover || null,
           contentAst,
           contentMd,
           currentVersion,
@@ -66,6 +70,13 @@ export class DocumentService {
           lockedBy: null,
           isDeleted: false,
           createdBy: userId,
+        },
+      });
+
+      await tx.documentCollabState?.create?.({
+        data: {
+          docId,
+          collabRevision: randomUUID(),
         },
       });
 
@@ -155,18 +166,10 @@ export class DocumentService {
   }
 
   private buildInitialContentAst(dto: CreateDocumentRequestDto) {
-    const initialMeta: Record<string, any> = {};
-    if (dto.icon) initialMeta.icon = dto.icon;
-    if (dto.cover) initialMeta.cover = dto.cover;
-    const contentAst = dto.initialAst || {
+    return dto.initialAst ? publicDocumentAst(dto.initialAst) : {
       type: 'doc',
-      ...(Object.keys(initialMeta).length > 0 ? { meta: initialMeta } : {}),
       content: [],
     };
-    if (dto.initialAst && (dto.icon || dto.cover)) {
-      (contentAst as any).meta = { ...((contentAst as any).meta || {}), ...initialMeta };
-    }
-    return contentAst;
   }
 
   private async resolveInitialRank(
@@ -222,12 +225,22 @@ export class DocumentService {
         parentId: true,
         workspaceId: true,
         title: true,
+        icon: true,
+        cover: true,
         treePath: true,
         rank: true,
         isRestricted: true,
         isLocked: true,
         lockedBy: true,
+        lockedAt: true,
+        lockReason: true,
+        createdBy: true,
         contentAst: true,
+        tags: {
+          include: {
+            tag: true,
+          },
+        },
         createdAt: true,
         updatedAt: true,
       },
@@ -264,7 +277,7 @@ export class DocumentService {
       },
     });
     const allowedAclDocIds = new Set(acls.map((a: any) => a.docId));
-    const restrictedSet = new Set(restrictedDocIds);
+    const restrictedMap = new Map(restrictedDocs.map((d) => [d.id, d]));
 
     return docs.filter((doc) => {
       const pathIds = doc.treePath ? doc.treePath.split('/').filter(Boolean) : [];
@@ -272,9 +285,12 @@ export class DocumentService {
         pathIds.push(doc.id);
       }
       const reversePathIds = [...pathIds].reverse();
-      const nearestRestrictedId = reversePathIds.find((id) => restrictedSet.has(id));
-      if (nearestRestrictedId && !allowedAclDocIds.has(nearestRestrictedId)) {
-        return false;
+      const nearestRestrictedId = reversePathIds.find((id) => restrictedMap.has(id));
+      if (nearestRestrictedId) {
+        const nearestRestricted = restrictedMap.get(nearestRestrictedId);
+        if (!allowedAclDocIds.has(nearestRestrictedId) && nearestRestricted?.createdBy !== userId) {
+          return false;
+        }
       }
       return true;
     });
@@ -285,7 +301,7 @@ export class DocumentService {
     const rootNodes: DocumentTreeNode[] = [];
 
     for (const doc of visibleDocs) {
-      const meta = (doc.contentAst as any)?.meta;
+      const legacyMeta = (doc.contentAst as any)?.meta;
       nodeMap.set(doc.id, {
         id: doc.id,
         parentId: doc.parentId,
@@ -296,8 +312,19 @@ export class DocumentService {
         isRestricted: doc.isRestricted,
         isLocked: doc.isLocked,
         lockedBy: doc.lockedBy,
-        icon: meta?.icon || null,
-        cover: meta?.cover || null,
+        lockedAt: doc.lockedAt ? (typeof doc.lockedAt.toISOString === 'function' ? doc.lockedAt.toISOString() : String(doc.lockedAt)) : null,
+        lockReason: doc.lockReason ?? null,
+        icon: doc.icon ?? legacyMeta?.icon ?? null,
+        cover: doc.cover ?? legacyMeta?.cover ?? null,
+        tags: Array.isArray(doc.tags)
+          ? doc.tags.map((rel: any) => ({
+              id: rel.tag.id,
+              workspaceId: rel.tag.workspaceId,
+              name: rel.tag.name,
+              color: rel.tag.color,
+              createdAt: typeof rel.tag.createdAt?.toISOString === 'function' ? rel.tag.createdAt.toISOString() : String(rel.tag.createdAt),
+            }))
+          : undefined,
         children: [],
         createdAt: typeof doc.createdAt?.toISOString === 'function' ? doc.createdAt.toISOString() : String(doc.createdAt),
         updatedAt: typeof doc.updatedAt?.toISOString === 'function' ? doc.updatedAt.toISOString() : String(doc.updatedAt),
@@ -324,6 +351,11 @@ export class DocumentService {
   ): Promise<DocumentDetailResponse> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
+      include: {
+        collabState: true,
+        locker: { select: { username: true } },
+        tags: { include: { tag: true } },
+      },
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档不存在或已被删除');
@@ -366,6 +398,11 @@ export class DocumentService {
   ): Promise<DocumentDetailResponse> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
+      include: {
+        collabState: true,
+        locker: { select: { username: true } },
+        tags: { include: { tag: true } },
+      },
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档不存在或已被删除');
@@ -392,9 +429,7 @@ export class DocumentService {
       throw new ForbiddenException('只读权限无法修改文档标题');
     }
 
-        if (doc.isLocked && doc.lockedBy && doc.lockedBy !== userId) {
-      throw new ForbiddenException('文档已被其他用户锁定，无法修改');
-    }
+    this.permissionGuard.assertUnlocked(doc);
 
     const title = dto.title?.trim();
     if (!title) {
@@ -464,6 +499,11 @@ export class DocumentService {
   private async assertDocumentAccessible(docId: string, userId: string) {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
+      include: {
+        collabState: true,
+        locker: { select: { username: true } },
+        tags: { include: { tag: true } },
+      },
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档不存在或已被删除');
@@ -536,10 +576,8 @@ export class DocumentService {
     return targetParent;
   }
 
-  private async assertDocumentAndSubtreeUnlocked(doc: any, oldTreePath: string, userId: string) {
-    if (doc.isLocked && doc.lockedBy && doc.lockedBy !== userId) {
-      throw new ForbiddenException('当前文档或其子孙节点已被其他用户锁定，无法移动');
-    }
+  private async assertDocumentAndSubtreeUnlocked(doc: any, oldTreePath: string, _userId: string) {
+    this.permissionGuard.assertUnlocked(doc);
 
     const subtreeDocs = await this.prisma.document.findMany({
       where: {
@@ -558,11 +596,8 @@ export class DocumentService {
       },
     });
 
-    const lockedByOther = subtreeDocs.find(
-      (d) => d.isLocked && d.lockedBy && d.lockedBy !== userId,
-    );
-    if (lockedByOther) {
-      throw new ForbiddenException('当前文档或其子孙节点已被其他用户锁定，无法移动');
+    if (subtreeDocs.some((d) => d.isLocked)) {
+      throw new ForbiddenException('当前文档或其子孙节点处于定稿锁定状态，禁止移动');
     }
   }
 
@@ -651,7 +686,7 @@ export class DocumentService {
   }
 
   private mapToDetailResponse(doc: any, permission: DocPermission): DocumentDetailResponse {
-    const meta = (doc.contentAst as any)?.meta;
+    const legacyMeta = (doc.contentAst as any)?.meta;
     return {
       id: doc.id,
       workspaceId: doc.workspaceId,
@@ -660,23 +695,35 @@ export class DocumentService {
       rank: doc.rank,
       title: doc.title,
       contentAst: publicDocumentAst(doc.contentAst),
-      collabRevision: (doc.contentAst as any)?._syncnoteResetId || 'initial',
+      collabRevision: doc.collabState?.collabRevision || (doc.contentAst as any)?._syncnoteResetId || 'initial',
       contentMd: doc.contentMd,
       currentVersion: doc.currentVersion,
       isRestricted: doc.isRestricted,
       isLocked: doc.isLocked,
       lockedBy: doc.lockedBy,
+      lockedByName: doc.locker?.username ?? null,
+      lockedAt: doc.lockedAt ? (typeof doc.lockedAt.toISOString === 'function' ? doc.lockedAt.toISOString() : String(doc.lockedAt)) : null,
+      lockReason: doc.lockReason ?? null,
       isDeleted: doc.isDeleted,
       createdBy: doc.createdBy,
       effectivePermission: permission,
-      icon: meta?.icon || null,
-      cover: meta?.cover || null,
+      icon: 'icon' in doc && doc.icon !== undefined ? doc.icon : (legacyMeta?.icon ?? null),
+      cover: 'cover' in doc && doc.cover !== undefined ? doc.cover : (legacyMeta?.cover ?? null),
+      tags: Array.isArray(doc.tags)
+        ? doc.tags.map((rel: any) => ({
+            id: rel.tag.id,
+            workspaceId: rel.tag.workspaceId,
+            name: rel.tag.name,
+            color: rel.tag.color,
+            createdAt: typeof rel.tag.createdAt?.toISOString === 'function' ? rel.tag.createdAt.toISOString() : String(rel.tag.createdAt),
+          }))
+        : undefined,
       createdAt: typeof doc.createdAt?.toISOString === 'function' ? doc.createdAt.toISOString() : String(doc.createdAt),
       updatedAt: typeof doc.updatedAt?.toISOString === 'function' ? doc.updatedAt.toISOString() : String(doc.updatedAt),
     };
   }
 
-  /** 更新文档图标、封面与描述元数据。 */
+  /** 更新文档图标、封面元数据。 */
   async updateDocumentMeta(
     docId: string,
     userId: string,
@@ -685,6 +732,11 @@ export class DocumentService {
   ): Promise<DocumentDetailResponse> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
+      include: {
+        collabState: true,
+        locker: { select: { username: true } },
+        tags: { include: { tag: true } },
+      },
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档记录不存在或已被删除');
@@ -704,32 +756,34 @@ export class DocumentService {
       throw new ForbiddenException('没有该文档的编辑权限');
     }
 
-    const currentAst = (doc.contentAst as Record<string, any>) || { type: 'doc', content: [] };
-    const currentMeta = currentAst.meta || {};
-    const nextMeta = { ...currentMeta };
+    this.permissionGuard.assertUnlocked(doc);
 
-    if (meta.icon !== undefined) {
-      if (meta.icon === null || meta.icon === '') {
-        delete nextMeta.icon;
+    const cleanedAst =
+      doc.contentAst && typeof doc.contentAst === 'object'
+        ? { ...(doc.contentAst as Record<string, any>) }
+        : undefined;
+    if (cleanedAst?.meta) {
+      const nextLegacyMeta = { ...cleanedAst.meta };
+      if (meta.icon !== undefined) delete nextLegacyMeta.icon;
+      if (meta.cover !== undefined) delete nextLegacyMeta.cover;
+      if (Object.keys(nextLegacyMeta).length === 0) {
+        delete cleanedAst.meta;
       } else {
-        nextMeta.icon = meta.icon;
+        cleanedAst.meta = nextLegacyMeta;
       }
     }
-
-    if (meta.cover !== undefined) {
-      if (meta.cover === null || meta.cover === '') {
-        delete nextMeta.cover;
-      } else {
-        nextMeta.cover = meta.cover;
-      }
-    }
-
-    currentAst.meta = nextMeta;
 
     const updatedDoc = await this.prisma.document.update({
       where: { id: docId },
       data: {
-        contentAst: currentAst,
+        ...(meta.icon !== undefined && { icon: meta.icon || null }),
+        ...(meta.cover !== undefined && { cover: meta.cover || null }),
+        ...(cleanedAst && { contentAst: cleanedAst }),
+      },
+      include: {
+        collabState: true,
+        locker: { select: { username: true } },
+        tags: { include: { tag: true } },
       },
     });
 
@@ -742,6 +796,11 @@ export class DocumentService {
   ): Promise<{ isRestricted: boolean; whitelist: AclItemDto[] }> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
+      include: {
+        collabState: true,
+        locker: { select: { username: true } },
+        tags: { include: { tag: true } },
+      },
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档记录不存在或已被删除');
@@ -779,6 +838,11 @@ export class DocumentService {
   ): Promise<{ isRestricted: boolean; whitelist: AclItemDto[] }> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
+      include: {
+        collabState: true,
+        locker: { select: { username: true } },
+        tags: { include: { tag: true } },
+      },
     });
     if (!doc || doc.isDeleted) {
       throw new NotFoundException('文档记录不存在或已被删除');
@@ -836,6 +900,7 @@ export class DocumentService {
     }
 
     this.searchService?.syncDocuments(syncDocIds).catch(() => {});
+    this.redis?.publish('channel:doc:acl_changed', JSON.stringify({ docId, affectedDocIds: syncDocIds })).catch(() => {});
 
     return this.getAcls(docId, userId);
   }

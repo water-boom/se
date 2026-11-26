@@ -83,6 +83,7 @@ export class ShareService {
         passwordHash,
         permission: dto.permission || SharePermission.READ,
         allowExport: dto.allowExport !== undefined ? dto.allowExport : true,
+        disableCopy: dto.disableCopy !== undefined ? dto.disableCopy : false,
         expiresAt,
         createdBy: userId,
       },
@@ -95,6 +96,7 @@ export class ShareService {
       hasPassword: !!passwordHash,
       permission: (share.permission as SharePermission) || SharePermission.READ,
       allowExport: share.allowExport,
+      disableCopy: share.disableCopy ?? false,
       expiresAt: share.expiresAt ? share.expiresAt.toISOString() : null,
       createdAt: share.createdAt.toISOString(),
     };
@@ -116,6 +118,7 @@ export class ShareService {
       hasPassword: !!s.passwordHash,
       permission: (s.permission as SharePermission) || SharePermission.READ,
       allowExport: s.allowExport,
+      disableCopy: s.disableCopy ?? false,
       expiresAt: s.expiresAt ? s.expiresAt.toISOString() : null,
       createdAt: s.createdAt.toISOString(),
     }));
@@ -164,6 +167,7 @@ export class ShareService {
       hasPassword: !!share.passwordHash,
       permission: (share.permission as SharePermission) || SharePermission.READ,
       allowExport: share.allowExport,
+      disableCopy: share.disableCopy ?? false,
       expiresAt: share.expiresAt ? share.expiresAt.toISOString() : null,
     };
   }
@@ -216,6 +220,7 @@ export class ShareService {
       shareToken: share.shareToken,
       permission: share.permission,
       allowExport: share.allowExport,
+      disableCopy: share.disableCopy ?? false,
       tokenType: 'share',
     };
 
@@ -235,6 +240,7 @@ export class ShareService {
       expiresAt: share.expiresAt ? share.expiresAt.toISOString() : null,
       permission: (share.permission as SharePermission) || SharePermission.READ,
       allowExport: share.allowExport,
+      disableCopy: share.disableCopy ?? false,
     };
   }
 }

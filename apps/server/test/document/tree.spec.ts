@@ -1132,14 +1132,14 @@ describe('Document Tree & Page Creation Module (Tree Path, LexoRank, Retrieval &
         .send({ title: 'Editor Hack' })
         .expect(HttpStatus.FORBIDDEN);
 
-      expect(res.body.message).toContain('文档已被其他用户锁定');
+      expect(res.body.message).toContain('定稿锁定');
 
-      // 持锁人自己可以正常修改
+      // 定稿治理锁对加锁人本人同样正交拦截，解锁后才可修改
       await request(app.getHttpServer())
         .patch(`/api/v1/documents/${lockedDoc.id}/title`)
         .set('Authorization', `Bearer ${owner.token}`)
-        .send({ title: 'Owner Modified' })
-        .expect(HttpStatus.OK);
+        .send({ title: 'Owner Blocked While Frozen' })
+        .expect(HttpStatus.FORBIDDEN);
     });
   });
 });

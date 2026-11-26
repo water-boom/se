@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { HttpStatus, ConflictException } from '@nestjs/common';
+import { HttpStatus, ConflictException, ForbiddenException } from '@nestjs/common';
 import { BusinessException } from '../../src/common';
 import { UserRole, DocPermission, SharePermission } from '@syncnote/shared';
 import { AppModule } from '../../src/app.module';
@@ -388,27 +388,24 @@ describe('SyncNote Full-Pipeline End-to-End Smoke & Acceptance (Task-24)', () =>
       expect(childDoc.treePath).toBe(`/${rootDoc.id}/${childDoc.id}/`);
     });
 
-    it('Step 4: Distributed Exclusive Lease Lock Management (FR-07)', async () => {
-      // Alice acquires exclusive lock
-      const lockRes = await lockService.acquireLock(rootDoc.id, aliceUser.user.id);
+    it('Step 4: Persistent Freeze Lock Governance Management (FR-06)', async () => {
+      // Alice enables freeze lock with optional reason
+      const lockRes = await lockService.acquireLock(rootDoc.id, aliceUser.user.id, 'v1.0 评审定稿');
       expect(lockRes.isLocked).toBe(true);
       expect(lockRes.lockedBy).toBe(aliceUser.user.id);
-      expect(lockRes.expiresInSeconds).toBe(60);
+      expect(lockRes.lockReason).toBe('v1.0 评审定稿');
 
-      // Bob attempts to acquire lock while Alice holds it -> Expected 409 Conflict
+      // While frozen, locking again throws ConflictException and Bob cannot unlock Alice's freeze lock
       await expect(
         lockService.acquireLock(rootDoc.id, bobUser.user.id),
       ).rejects.toThrow(ConflictException);
-
-      // Alice sends heartbeat renewal (20s interval)
-      const heartbeatRes = await lockService.heartbeat(rootDoc.id, aliceUser.user.id);
-      expect(heartbeatRes.success).toBe(true);
-      expect(heartbeatRes.expiresInSeconds).toBe(60);
+      await expect(
+        lockService.unlock(rootDoc.id, bobUser.user.id),
+      ).rejects.toThrow(ForbiddenException);
 
       // Alice unlocks
       const unlockRes = await lockService.unlock(rootDoc.id, aliceUser.user.id);
       expect(unlockRes).toBe(true);
-      expect(redisMap.has(`lock:doc:${rootDoc.id}`)).toBe(false);
     });
 
     it('Step 5: Document Content Editing & Milestone Version Snapshot (FR-08)', async () => {

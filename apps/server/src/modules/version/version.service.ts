@@ -25,7 +25,7 @@ export class VersionService {
     private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
-  private async authorize(docId: string, userId: string, edit = false): Promise<void> {
+  private async authorize(docId: string, userId: string, edit = true): Promise<void> {
     const permission = await this.permissionGuard.resolveEffectivePermission(
       docId,
       userId ? { userId } : undefined,
@@ -33,8 +33,11 @@ export class VersionService {
     if (permission === DocPermission.NONE) {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
-    if (edit && ![DocPermission.EDIT, DocPermission.ADMIN, DocPermission.OWNER].includes(permission)) {
-      throw new ForbiddenException('需要文档编辑权限才能管理版本');
+    if (
+      edit &&
+      ![DocPermission.EDIT, DocPermission.ADMIN, DocPermission.OWNER].includes(permission)
+    ) {
+      throw new ForbiddenException('需要文档编辑权限才能访问或管理版本历史');
     }
   }
 
@@ -52,18 +55,31 @@ export class VersionService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { username: true } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { username: true },
+    });
     const snapshot = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM document WHERE id = ${docId} FOR UPDATE`;
       const current = await tx.document.findUnique({ where: { id: docId } });
       if (!current || current.isDeleted) throw new NotFoundException('文档不存在');
       const nextVersionNum = current.currentVersion + 1;
-      const created = await tx.documentVersion.create({ data: {
-        docId, versionNum: nextVersionNum, title: current.title,
-        contentAst: (current.contentAst as any) || { type: 'doc', content: [] },
-        contentMd: current.contentMd || '', changeNote: dto.changeNote || null, authorId: userId,
-      } });
-      await tx.document.update({ where: { id: docId }, data: { currentVersion: nextVersionNum } });
+      const cleanAst = publicDocumentAst(current.contentAst);
+      const created = await tx.documentVersion.create({
+        data: {
+          docId,
+          versionNum: nextVersionNum,
+          title: current.title,
+          contentAst: Object.keys(cleanAst).length > 0 ? cleanAst : { type: 'doc', content: [] },
+          contentMd: current.contentMd || '',
+          changeNote: dto.changeNote || null,
+          authorId: userId,
+        },
+      });
+      await tx.document.update({
+        where: { id: docId },
+        data: { currentVersion: nextVersionNum },
+      });
       return created;
     });
 
@@ -79,9 +95,9 @@ export class VersionService {
     };
   }
 
-  /** 获取文档的历史版本列表。 */
+  /** 获取文档的历史版本列表（仅内部编辑及以上成员可见）。 */
   async getVersions(docId: string, userId: string): Promise<DocumentVersionSummary[]> {
-    await this.authorize(docId, userId);
+    await this.authorize(docId, userId, true);
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
     });
@@ -111,13 +127,13 @@ export class VersionService {
     }));
   }
 
-  /** 获取指定历史版本的快照详情。 */
+  /** 获取指定历史版本的快照详情（仅内部编辑及以上成员可见）。 */
   async getVersionDetail(
     docId: string,
     vId: string,
     userId: string,
   ): Promise<DocumentVersionDetail> {
-    await this.authorize(docId, userId);
+    await this.authorize(docId, userId, true);
     const isNum = !isNaN(Number(vId));
     const version = await this.prisma.documentVersion.findFirst({
       where: {
@@ -149,14 +165,14 @@ export class VersionService {
     };
   }
 
-  /** 计算两历史版本间的 Myers Diff 文本差异。 */
+  /** 计算两历史版本间的 Myers Diff 文本差异（仅内部编辑及以上成员可见）。 */
   async diffVersions(
     docId: string,
     baseVersionNum: number,
     targetVersionNum: number,
     userId: string,
   ): Promise<VersionDiffResult> {
-    await this.authorize(docId, userId);
+    await this.authorize(docId, userId, true);
     const base = await this.prisma.documentVersion.findUnique({
       where: {
         docId_versionNum: {
@@ -188,12 +204,17 @@ export class VersionService {
     };
   }
 
-  /** 前向追加恢复历史版本。单调递增生成新版本快照，保留中间历史记录。 */
+  /**
+   * 前向追加恢复历史版本：
+   * 1. 若存在未入库快照的当前修改，先自动备份当前态快照；
+   * 2. 追加生成单调递增版本 Vn+1；
+   * 3. 更新 document_collab_state.collabRevision 并清除旧 yjsState，广播热重置。
+   */
   async restoreVersion(
     docId: string,
     vId: string,
     userId: string,
-  ): Promise<{ newVersion: number }> {
+  ): Promise<{ newVersion: number; collabRevision: string }> {
     await this.authorize(docId, userId, true);
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
@@ -202,9 +223,7 @@ export class VersionService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    if (doc.isLocked && doc.lockedBy !== userId) {
-      throw new ForbiddenException('文档处于锁定状态，禁止回滚');
-    }
+    this.permissionGuard.assertUnlocked(doc);
 
     const isNum = !isNaN(Number(vId));
     const snapshot = await this.prisma.documentVersion.findFirst({
@@ -218,33 +237,96 @@ export class VersionService {
       throw new NotFoundException('历史版本不存在');
     }
 
+    const nextCollabRevision = randomUUID();
+    const cleanTargetAst = publicDocumentAst(snapshot.contentAst);
+    const targetAstPayload =
+      Object.keys(cleanTargetAst).length > 0 ? cleanTargetAst : { type: 'doc', content: [] };
+
     const nextVersionNum = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM document WHERE id = ${docId} FOR UPDATE`;
       const current = await tx.document.findUnique({ where: { id: docId } });
       if (!current || current.isDeleted) throw new NotFoundException('文档不存在');
-      if (current.isLocked && current.lockedBy !== userId) throw new ForbiddenException('文档处于锁定状态，禁止回滚');
-      const versionNum = current.currentVersion + 1;
-      const restoredAst = { ...(snapshot.contentAst as Record<string, any>), _syncnoteResetId: randomUUID() };
-      await tx.document.update({ where: { id: docId }, data: {
-        contentAst: restoredAst, contentMd: snapshot.contentMd, currentVersion: versionNum,
-      } });
-      await tx.documentVersion.create({ data: {
-        docId, versionNum, title: current.title, contentAst: snapshot.contentAst as any,
-        contentMd: snapshot.contentMd, changeNote: `回滚自历史版本 V${snapshot.versionNum}`, authorId: userId,
-      } });
-      return versionNum;
+      this.permissionGuard.assertUnlocked(current);
+
+      let workingVersion = current.currentVersion;
+      const existingVersions = await tx.documentVersion.findMany({
+        where: { docId },
+        orderBy: { versionNum: 'desc' },
+      });
+      const latestSnapshot = existingVersions[0];
+
+      const currentCleanAst = publicDocumentAst(current.contentAst);
+      const hasUnsnapshottedEdits =
+        !latestSnapshot ||
+        (current.contentMd || '') !== (latestSnapshot.contentMd || '') ||
+        JSON.stringify(currentCleanAst) !==
+          JSON.stringify(publicDocumentAst(latestSnapshot.contentAst));
+
+      if (hasUnsnapshottedEdits) {
+        workingVersion += 1;
+        await tx.documentVersion.create({
+          data: {
+            docId,
+            versionNum: workingVersion,
+            title: current.title,
+            contentAst:
+              Object.keys(currentCleanAst).length > 0
+                ? currentCleanAst
+                : { type: 'doc', content: [] },
+            contentMd: current.contentMd || '',
+            changeNote: `恢复至 V${snapshot.versionNum} 前自动备份`,
+            authorId: userId,
+          },
+        });
+      }
+
+      const restoredVersionNum = workingVersion + 1;
+      await tx.document.update({
+        where: { id: docId },
+        data: {
+          contentAst: targetAstPayload,
+          contentMd: snapshot.contentMd,
+          currentVersion: restoredVersionNum,
+        },
+      });
+
+      await tx.documentCollabState?.upsert?.({
+        where: { docId },
+        create: {
+          docId,
+          yjsState: null,
+          collabRevision: nextCollabRevision,
+        },
+        update: {
+          yjsState: null,
+          collabRevision: nextCollabRevision,
+        },
+      });
+
+      await tx.documentVersion.create({
+        data: {
+          docId,
+          versionNum: restoredVersionNum,
+          title: current.title,
+          contentAst: targetAstPayload,
+          contentMd: snapshot.contentMd,
+          changeNote: `回滚自历史版本 V${snapshot.versionNum}`,
+          authorId: userId,
+        },
+      });
+      return restoredVersionNum;
     });
 
-    // 广播重置信令通知网关与客户端重载协同文档
     await this.redis.publish(
       'channel:doc:reset',
       JSON.stringify({
         type: 'VERSION_RESTORED_RESET',
         docId,
         newVersion: nextVersionNum,
+        collabRevision: nextCollabRevision,
       }),
     );
 
-    return { newVersion: nextVersionNum };
+    return { newVersion: nextVersionNum, collabRevision: nextCollabRevision };
   }
 }

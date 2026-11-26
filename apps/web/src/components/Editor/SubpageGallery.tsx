@@ -1,13 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import {
-  FolderTree,
-  Plus,
-  FileText,
-  Clock,
-  ChevronRight,
-  Sparkles,
-} from 'lucide-react';
+import { FolderTree, Plus, ChevronRight } from 'lucide-react';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
+import { DocEmblemIcon } from './emblems';
 
 export interface SubpageGalleryProps {
   docId: string;
@@ -38,7 +32,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
     if (readOnly || isCreating) return;
     setIsCreating(true);
     try {
-      const newDoc = await kbStore.createDoc(docId, '新建子页面');
+      const newDoc = await kbStore.createDoc(docId, '新建子文稿');
       if (onSelectDoc && newDoc?.id) {
         onSelectDoc(newDoc.id);
       }
@@ -68,135 +62,79 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
     return null;
   }
 
+  /* Quiet end-of-document composer bar when there are no child pages yet */
+  if (subpages.length === 0) {
+    return (
+      <div className="mt-8 pt-4 border-t border-dashed border-[var(--nt-line)] flex items-center justify-between gap-3 text-xs text-[var(--nt-subtle)] select-none">
+        <span>
+          在段落行首输入 <span className="font-mono-tabular text-[var(--nt-muted)]">/</span> 呼出排版指令
+        </span>
+        <button
+          type="button"
+          onClick={handleCreateSubpage}
+          disabled={isCreating}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-[5px] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] transition-colors"
+        >
+          <Plus size={12.5} />
+          <span>{isCreating ? '创建中…' : '新建子页面'}</span>
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="mt-8 pt-6 border-t border-[#dfe7e0] select-none">
-      {/* Gallery Section Header */}
+    <div className="mt-10 pt-5 border-t border-[var(--nt-line)] select-none">
       <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <FolderTree size={14} className="text-[#748079]" />
-          <h4 className="text-xs font-semibold text-[#748079] uppercase tracking-wider">
-            子页面与下级资产
-          </h4>
-          <span className="px-1.5 py-0.2 rounded text-[11px] font-mono bg-[#e5eee7] text-[#748079] font-medium">
-            {subpages.length}
-          </span>
+        <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--nt-subtle)] uppercase tracking-wider">
+          <FolderTree size={13} />
+          <span>下级文稿</span>
+          <span className="font-mono-tabular">({subpages.length})</span>
         </div>
 
-        {!readOnly && subpages.length > 0 && (
+        {!readOnly && (
           <button
             type="button"
             onClick={handleCreateSubpage}
             disabled={isCreating}
-            className="flex items-center gap-1 text-xs text-[#748079] hover:text-[#263c35] hover:bg-[#e5eee7] px-2 py-1 rounded transition-colors duration-150"
+            className="flex items-center gap-1 text-xs text-[var(--nt-muted)] hover:text-[var(--nt-ink)] hover:bg-[var(--nt-hover)] px-2 py-1 rounded-[5px] transition-colors"
           >
-            <Plus size={13} />
+            <Plus size={12.5} />
             <span>新建子页面</span>
           </button>
         )}
       </div>
 
-      {/* Subpage Card Grid */}
-      {subpages.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-          {subpages.map((child) => {
-            const hasGrandchildren = child.children && child.children.length > 0;
-            return (
-              <div
-                key={child.id}
-                onClick={() => onSelectDoc?.(child.id)}
-                className="group relative bg-white border border-[#dfe7e0] hover:bg-[#e5eee7] rounded p-3 cursor-pointer transition-colors duration-150 flex flex-col justify-between overflow-hidden shadow-none"
-              >
-                {/* Optional Cover Top Accent Bar */}
-                {child.cover && (
-                  <div
-                    style={{ background: child.cover }}
-                    className="absolute top-0 left-0 right-0 h-1 opacity-90"
-                  />
-                )}
-
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-1.5">
-                    {/* Emoji Badge */}
-                    <div className="w-7 h-7 rounded bg-[#f2f5f0] border border-[#dfe7e0] flex items-center justify-center text-sm flex-shrink-0">
-                      {child.icon || '📄'}
-                    </div>
-
-                    {hasGrandchildren && (
-                      <span className="text-[10px] text-[#748079] bg-[#f2f5f0] px-1.5 py-0.5 rounded border border-[#dfe7e0] flex items-center gap-0.5 font-mono">
-                        <FileText size={10} />
-                        {child.children?.length}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Title */}
-                  <h5 className="font-medium text-xs text-[#263c35] truncate mb-1">
-                    {child.title || '无标题文档'}
-                  </h5>
-
-                  {/* Snippet / Subtitle */}
-                  {child.contentMd ? (
-                    <p className="text-[11px] text-[#748079] line-clamp-2 leading-relaxed">
-                      {child.contentMd.slice(0, 60)}
-                    </p>
-                  ) : (
-                    <p className="text-[11px] text-[#9aa59d] italic">空白文档</p>
-                  )}
-                </div>
-
-                {/* Footer Info */}
-                <div className="flex items-center justify-between text-[10px] text-[#9aa59d] pt-2 border-t border-[#dfe7e0] mt-2">
-                  <div className="flex items-center gap-1 font-mono">
-                    <Clock size={10} />
-                    <span>{formatRelativeTime(child.updatedAt)}</span>
-                  </div>
-                  <ChevronRight size={12} className="text-[#9aa59d]" />
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Quick Create Subpage Card (Appended to Grid) */}
-          {!readOnly && (
-            <button
-              type="button"
-              onClick={handleCreateSubpage}
-              disabled={isCreating}
-              className="border border-dashed border-[#dfe7e0] hover:bg-[#e5eee7] rounded p-3 flex flex-col items-center justify-center text-center gap-1.5 text-[#748079] hover:text-[#263c35] transition-colors duration-150 min-h-[90px]"
-            >
-              <div className="w-6 h-6 rounded bg-[#f2f5f0] border border-[#dfe7e0] flex items-center justify-center text-[#748079]">
-                <Plus size={13} />
-              </div>
-              <span className="text-xs font-medium">新建子页面</span>
-              <span className="text-[10px] text-[#9aa59d]">挂载下级分支</span>
-            </button>
-          )}
-        </div>
-      ) : (
-        /* Empty Subpages State with Prompt to Add */
-        !readOnly && (
-          <div className="bg-[#f2f5f0] border border-[#dfe7e0] rounded p-5 text-center space-y-2">
-            <div className="w-7 h-7 rounded bg-white border border-[#dfe7e0] mx-auto flex items-center justify-center text-[#748079]">
-              <Sparkles size={13} />
+      <div className="divide-y divide-[var(--nt-line)] border border-[var(--nt-line)] rounded-[8px] bg-[var(--nt-surface)] overflow-hidden">
+        {subpages.map((child) => (
+          <button
+            key={child.id}
+            type="button"
+            onClick={() => onSelectDoc?.(child.id)}
+            className="w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 hover:bg-[var(--nt-hover)] transition-colors group"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <DocEmblemIcon
+                icon={child.icon}
+                size={14}
+                className="text-[var(--nt-muted)] group-hover:text-[var(--nt-accent)] flex-shrink-0 transition-colors"
+              />
+              <span className="text-[13px] font-medium text-[var(--nt-ink)] truncate">
+                {child.title || '无标题文稿'}
+              </span>
+              {child.children && child.children.length > 0 && (
+                <span className="text-[10.5px] font-mono-tabular text-[var(--nt-subtle)]">
+                  +{child.children.length}
+                </span>
+              )}
             </div>
-            <div>
-              <p className="text-xs font-medium text-[#263c35]">当前页面暂无下级子页面</p>
-              <p className="text-[11px] text-[#748079] mt-0.5">
-                可将此页面作为主题容器，自由创建并聚合多篇子文档
-              </p>
+
+            <div className="flex items-center gap-2 flex-shrink-0 text-[11px] font-mono-tabular text-[var(--nt-subtle)]">
+              <span>{formatRelativeTime(child.updatedAt)}</span>
+              <ChevronRight size={13} className="opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
             </div>
-            <button
-              type="button"
-              onClick={handleCreateSubpage}
-              disabled={isCreating}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#dfe7e0] hover:bg-[#e5eee7] text-xs font-medium text-[#263c35] rounded transition-colors duration-150"
-            >
-              <Plus size={13} />
-              <span>新建第一篇子页面</span>
-            </button>
-          </div>
-        )
-      )}
+          </button>
+        ))}
+      </div>
     </div>
   );
 };

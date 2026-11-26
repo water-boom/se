@@ -494,6 +494,10 @@ describe('Task-23: Document Inline Comment Tree & Multi-format Offline Export (e
 
       expect(c1.id).toBeDefined();
       expect(c2.id).toBeDefined();
+      expect(c1.authorId).toBeNull();
+      expect(c2.authorId).toBeNull();
+      expect(c1.isGuest).toBe(true);
+      expect(c2.isGuest).toBe(true);
       expect(c1.authorName).toBe('评审人甲');
       expect(c2.authorName).toBe('评审人乙');
     });

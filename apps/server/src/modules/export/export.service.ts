@@ -182,6 +182,9 @@ export class ExportService {
       /<img ([^>]+)>/g,
       '<img $1 style="max-width:100%; border-radius: 8px">',
     );
+    body = body
+      .replace(/<li>\[x\]\s*/gi, '<li style="list-style:none"><input type="checkbox" checked disabled /> ')
+      .replace(/<li>\[\s\]\s*/g, '<li style="list-style:none"><input type="checkbox" disabled /> ');
     return Buffer.from(
       '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>' +
         escape(title) +

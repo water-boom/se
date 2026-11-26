@@ -131,21 +131,21 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
 
   // Determine progress bar color based on usage
   const getProgressColor = () => {
-    if (usedPercentage >= 90) return 'bg-rose-500';
-    if (usedPercentage >= 75) return 'bg-amber-500';
-    return 'bg-blue-600';
+    if (usedPercentage >= 90) return 'bg-rose-600';
+    if (usedPercentage >= 75) return 'bg-amber-600';
+    return 'bg-[var(--nt-accent)]';
   };
 
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#dfe7e0]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[var(--nt-line)]">
         <div>
-          <h3 className="text-base font-semibold text-[#263c35] flex items-center gap-2">
-            <HardDrive size={17} className="text-[#263c35]" />
+          <h3 className="text-base font-semibold text-[var(--nt-ink)] flex items-center gap-2">
+            <HardDrive size={17} className="text-[var(--nt-accent)]" />
             存储用量与附件资产
           </h3>
-          <p className="text-xs text-[#263c35]/60 mt-1">
+          <p className="text-xs text-[var(--nt-muted)] mt-1">
             监控 MinIO 对象存储用量，管理团队空间内上传的文档图片、附件与二进制资产
           </p>
         </div>
@@ -154,62 +154,62 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
           type="button"
           onClick={fetchData}
           disabled={loading}
-          className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[#263c35] bg-white border border-[#dfe7e0] rounded hover:bg-[#e5eee7] transition-colors self-start sm:self-auto"
+          className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[var(--nt-ink)] bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-md hover:bg-[var(--nt-hover)] transition-colors self-start sm:self-auto"
         >
-          <RefreshCw size={13} className={loading ? 'animate-spin text-[#287d67]' : ''} />
+          <RefreshCw size={13} className={loading ? 'animate-spin text-[var(--nt-accent)]' : ''} />
           <span>刷新数据</span>
         </button>
       </div>
 
       {/* Alerts */}
       {errorMsg && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex items-center gap-2">
+        <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-lg text-xs text-rose-500 flex items-center gap-2">
           <AlertCircle size={14} className="flex-shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {successMsg && (
-        <div className="p-3 bg-green-50 border border-green-200 rounded text-xs text-green-700 flex items-center gap-2">
+        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs text-emerald-500 flex items-center gap-2">
           <CheckCircle2 size={14} className="flex-shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {/* Quota Progress Card */}
-      <div className="p-4 bg-white border border-[#dfe7e0] rounded space-y-4">
+      <div className="p-4 bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl space-y-4">
         <div className="flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2 text-[#263c35] font-medium">
-            <Database size={14} className="text-[#263c35]/70" />
+          <div className="flex items-center gap-2 text-[var(--nt-ink)] font-medium">
+            <Database size={14} className="text-[var(--nt-accent)]" />
             <span>MinIO 对象存储配额进度</span>
           </div>
-          <div className="font-mono text-[#263c35]/70 text-xs">
-            <span className="font-semibold text-[#263c35]">{formatBytes(usedBytes)}</span> / {formatBytes(quotaBytes)}
-            <span className="ml-2 font-medium text-[#287d67]">({usedPercentage.toFixed(1)}%)</span>
+          <div className="font-mono text-[var(--nt-muted)] text-xs">
+            <span className="font-semibold text-[var(--nt-ink)]">{formatBytes(usedBytes)}</span> / {formatBytes(quotaBytes)}
+            <span className="ml-2 font-medium text-[var(--nt-accent)]">({usedPercentage.toFixed(1)}%)</span>
           </div>
         </div>
 
         {/* Progress Bar */}
-        <div className="w-full h-2 bg-[#e5eee7] rounded overflow-hidden">
+        <div className="w-full h-2 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-full overflow-hidden">
           <div
-            className={`h-full rounded transition-all duration-300 ${getProgressColor()}`}
+            className={`h-full rounded-full transition-all duration-300 ${getProgressColor()}`}
             style={{ width: `${Math.max(usedPercentage, 1)}%` }}
           />
         </div>
 
         {/* 3 Metric Mini Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-          <div className="p-3 bg-[#f2f5f0] border border-[#dfe7e0] rounded">
-            <div className="text-[11px] text-[#263c35]/50 font-medium">已消耗存储</div>
-            <div className="text-base font-bold text-[#263c35] mt-0.5">{formatBytes(usedBytes)}</div>
+          <div className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-lg">
+            <div className="text-[11px] text-[var(--nt-muted)] font-medium">已消耗存储</div>
+            <div className="text-base font-bold text-[var(--nt-ink)] mt-0.5">{formatBytes(usedBytes)}</div>
           </div>
-          <div className="p-3 bg-[#f2f5f0] border border-[#dfe7e0] rounded">
-            <div className="text-[11px] text-[#263c35]/50 font-medium">累计附件总数</div>
-            <div className="text-base font-bold text-[#263c35] mt-0.5">{stats?.totalFiles ?? attachments.length} 个</div>
+          <div className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-lg">
+            <div className="text-[11px] text-[var(--nt-muted)] font-medium">累计附件总数</div>
+            <div className="text-base font-bold text-[var(--nt-ink)] mt-0.5">{stats?.totalFiles ?? attachments.length} 个</div>
           </div>
-          <div className="p-3 bg-[#f2f5f0] border border-[#dfe7e0] rounded">
-            <div className="text-[11px] text-[#263c35]/50 font-medium">剩余可用容量</div>
-            <div className="text-base font-bold text-[#263c35] mt-0.5">
+          <div className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-lg">
+            <div className="text-[11px] text-[var(--nt-muted)] font-medium">剩余可用容量</div>
+            <div className="text-base font-bold text-[var(--nt-ink)] mt-0.5">
               {formatBytes(Math.max(0, quotaBytes - usedBytes))}
             </div>
           </div>
@@ -219,28 +219,28 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
       {/* Attachments Section */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="text-xs font-semibold text-[#263c35]">
+          <div className="text-xs font-semibold text-[var(--nt-ink)]">
             空间附件清单 ({attachments.length})
           </div>
 
           {/* Search Bar */}
           <div className="relative w-full sm:w-64">
-            <Search size={13} className="absolute left-2.5 top-2 text-[#263c35]/40" />
+            <Search size={13} className="absolute left-2.5 top-2 text-[var(--nt-subtle)]" />
             <input
               type="text"
               placeholder="按文件名筛选附件..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1 text-xs bg-white border border-[#dfe7e0] rounded text-[#263c35] placeholder-[#263c35]/40 outline-none focus:border-[#287d67] transition-colors"
+              className="nt-input w-full pl-8 pr-3 py-1 text-xs"
             />
           </div>
         </div>
 
         {/* Attachments Table */}
-        <div className="bg-white border border-[#dfe7e0] rounded overflow-hidden">
+        <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#f2f5f0] border-b border-[#dfe7e0] text-[#263c35]/60 font-medium select-none">
+              <thead className="bg-[var(--nt-surface)] border-b border-[var(--nt-line)] text-[var(--nt-muted)] font-medium select-none">
                 <tr>
                   <th className="py-2.5 px-3.5">文件名</th>
                   <th className="py-2.5 px-3.5">挂载页面</th>
@@ -250,26 +250,26 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
                   <th className="py-2.5 px-3.5 text-right">操作</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#dfe7e0] text-[#263c35]">
+              <tbody className="divide-y divide-[var(--nt-line)] text-[var(--nt-ink)]">
                 {loading && attachments.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-[#263c35]/40">
-                      <RefreshCw size={18} className="animate-spin mx-auto mb-2 text-[#287d67]" />
+                    <td colSpan={6} className="py-12 text-center text-[var(--nt-subtle)]">
+                      <RefreshCw size={18} className="animate-spin mx-auto mb-2 text-[var(--nt-accent)]" />
                       正在扫描空间附件资产...
                     </td>
                   </tr>
                 ) : attachments.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-[#263c35]/40">
-                      <AlertTriangle size={18} className="mx-auto mb-2 text-[#263c35]/30" />
+                    <td colSpan={6} className="py-12 text-center text-[var(--nt-subtle)]">
+                      <AlertTriangle size={18} className="mx-auto mb-2 text-[var(--nt-subtle)]" />
                       当前工作空间暂无已挂载的附件
                     </td>
                   </tr>
                 ) : (
                   attachments.map((att) => (
-                    <tr key={att.id} className="hover:bg-[#e5eee7] transition-colors">
+                    <tr key={att.id} className="hover:bg-[var(--nt-hover)] transition-colors">
                       {/* Filename & Icon */}
-                      <td className="py-2 px-3.5 font-medium text-[#263c35] max-w-[220px]">
+                      <td className="py-2 px-3.5 font-medium text-[var(--nt-ink)] max-w-[220px]">
                         <div className="flex items-center gap-2 truncate">
                           <span className="flex-shrink-0">{getFileIcon(att.mimeType)}</span>
                           <span className="truncate" title={att.filename}>
@@ -279,29 +279,29 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
                       </td>
 
                       {/* Associated Document */}
-                      <td className="py-2 px-3.5 max-w-[160px] truncate text-[#263c35]/70">
+                      <td className="py-2 px-3.5 max-w-[160px] truncate text-[var(--nt-muted)]">
                         {att.docId ? (
                           <div className="flex items-center gap-1.5 truncate" title={`Doc: ${att.docTitle || att.docId}`}>
-                            <FileText size={12} className="text-[#263c35]/40 flex-shrink-0" />
+                            <FileText size={12} className="text-[var(--nt-subtle)] flex-shrink-0" />
                             <span className="truncate">{att.docTitle || att.docId.slice(0, 8) + '...'}</span>
                           </div>
                         ) : (
-                          <span className="text-[#263c35]/40 italic">空间孤立附件</span>
+                          <span className="text-[var(--nt-subtle)] italic">空间孤立附件</span>
                         )}
                       </td>
 
                       {/* File Size */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[#263c35]/70 whitespace-nowrap">
+                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-muted)] whitespace-nowrap">
                         {formatBytes(att.fileSize)}
                       </td>
 
                       {/* Uploader */}
-                      <td className="py-2 px-3.5 text-[#263c35]/70 whitespace-nowrap">
+                      <td className="py-2 px-3.5 text-[var(--nt-muted)] whitespace-nowrap">
                         {att.uploaderName || '团队成员'}
                       </td>
 
                       {/* Upload Time */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[#263c35]/40 whitespace-nowrap">
+                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-subtle)] whitespace-nowrap">
                         {formatDate(att.createdAt)}
                       </td>
 
@@ -311,7 +311,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
                           <button
                             type="button"
                             onClick={() => handleDownload(att)}
-                            className="p-1 text-[#263c35]/60 hover:text-[#263c35] hover:bg-white rounded transition-colors"
+                            className="nt-icon-btn p-1"
                             title="下载附件"
                           >
                             <Download size={13} />
@@ -320,7 +320,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
                             type="button"
                             onClick={() => handleDelete(att)}
                             disabled={deletingId === att.id}
-                            className="p-1 text-[#263c35]/60 hover:text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-40"
+                            className="p-1 text-[var(--nt-subtle)] hover:text-rose-500 hover:bg-rose-500/15 rounded transition-colors disabled:opacity-40"
                             title="彻底删除以释放空间"
                           >
                             <Trash2 size={13} className={deletingId === att.id ? 'animate-spin' : ''} />

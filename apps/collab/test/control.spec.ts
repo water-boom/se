@@ -1,25 +1,27 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { DocPermission } from "@syncnote/shared";
-import { CollaborationControl } from "../src/control.js";
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DocPermission } from '@syncnote/shared';
+import { CollaborationControl } from '../src/control.js';
 import {
   setCustomPermissionChecker,
   setCustomSessionChecker,
-} from "../src/auth.js";
+} from '../src/auth.js';
 
 afterEach(() => {
   setCustomPermissionChecker(null);
   setCustomSessionChecker(null);
 });
+
 function setup() {
-  let holder: string | null = "owner";
-  const redis = { get: vi.fn(async () => holder) };
+  let isLocked = false;
   const prisma = {
-    document: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    document: {
+      findUnique: vi.fn(async () => ({ isLocked, isDeleted: false })),
+    },
   };
   const connection = {
     context: {
-      user: { id: "editor" },
-      sessionPayload: { sub: "editor" },
+      user: { id: 'editor' },
+      sessionPayload: { sub: 'editor' },
       permission: DocPermission.EDIT,
     },
     readOnly: false,
@@ -32,64 +34,76 @@ function setup() {
     getConnections: () => [connection],
     broadcastStateless: vi.fn(),
   };
-  const instance = { documents: new Map([["doc", document]]) };
+  const instance = { documents: new Map([['doc', document]]) };
   return {
-    control: new CollaborationControl(redis, prisma),
+    control: new CollaborationControl({}, prisma),
     instance,
     document,
     connection,
     prisma,
-    unlock: () => {
-      holder = null;
+    setLocked: (val: boolean) => {
+      isLocked = val;
     },
   };
 }
 
-describe("Live collaboration control", () => {
-  it("enforces the lock on writers and heals the expired database flag", async () => {
+describe('Live collaboration control (Freeze Lock & Event-driven revocation)', () => {
+  it('freezes all active connections when DOC_LOCKED fires and restores write on DOC_UNLOCKED', async () => {
     const s = setup();
+    s.setLocked(true);
     await s.control.handleEvent(
       s.instance,
-      "channel:doc:lock",
-      JSON.stringify({ docId: "doc", lockedBy: "owner" }),
+      'channel:doc:lock',
+      JSON.stringify({ docId: 'doc', lockedBy: 'owner' }),
     );
     expect(s.connection.readOnly).toBe(true);
-    s.unlock();
-    await s.control.reconcile(s.instance);
-    expect(s.connection.readOnly).toBe(false);
-    expect(s.prisma.document.updateMany).toHaveBeenCalled();
     expect(s.document.broadcastStateless).toHaveBeenCalledWith(
-      JSON.stringify({ type: "DOC_UNLOCKED", docId: "doc" }),
+      JSON.stringify({ docId: 'doc', lockedBy: 'owner', type: 'DOC_LOCKED' }),
+    );
+
+    s.setLocked(false);
+    await s.control.handleEvent(
+      s.instance,
+      'channel:doc:unlock',
+      JSON.stringify({ docId: 'doc' }),
+    );
+    expect(s.connection.readOnly).toBe(false);
+    expect(s.document.broadcastStateless).toHaveBeenCalledWith(
+      JSON.stringify({ docId: 'doc', type: 'DOC_UNLOCKED' }),
     );
   });
 
-  it("rejects a message immediately after membership or ACL revocation", async () => {
+  it('rejects a message or removes connection immediately after ACL/member revocation', async () => {
     const s = setup();
     setCustomPermissionChecker(async () => DocPermission.NONE);
-    expect(await s.control.refreshConnection("doc", s.connection)).toBe(false);
+    await s.control.handleEvent(
+      s.instance,
+      'channel:ws:member_removed',
+      JSON.stringify({ workspaceId: 'ws', userId: 'editor' }),
+    );
     expect(s.connection.close).toHaveBeenCalledWith({
       code: 4403,
-      reason: "Document access revoked",
+      reason: 'Document access revoked',
     });
   });
 
-  it("evicts the old CRDT room before closing its clients on restore", async () => {
+  it('evicts the old CRDT room before closing its clients on restore', async () => {
     const s = setup();
     await s.control.handleEvent(
       s.instance,
-      "channel:doc:reset",
-      JSON.stringify({ docId: "doc", newVersion: 5 }),
+      'channel:doc:reset',
+      JSON.stringify({ docId: 'doc', newVersion: 5 }),
     );
-    expect(s.instance.documents.has("doc")).toBe(false);
+    expect(s.instance.documents.has('doc')).toBe(false);
     expect(s.connection.close).toHaveBeenCalledWith({
       code: 4409,
-      reason: "Document restored; reload required",
+      reason: 'Document restored; reload required',
     });
     expect(s.document.broadcastStateless).toHaveBeenCalledWith(
       JSON.stringify({
-        docId: "doc",
+        docId: 'doc',
         newVersion: 5,
-        type: "VERSION_RESTORED_RESET",
+        type: 'VERSION_RESTORED_RESET',
       }),
     );
   });

@@ -152,6 +152,26 @@ describe('DocumentOutline System Unit Tests', () => {
       expect(html).toBe('');
     });
 
+    it('renders floating minimap HUD when isOpen is false and headings exist', () => {
+      const mockEditor: any = {
+        state: {
+          doc: {
+            textContent: '测试文档正文内容',
+            descendants: (callback: any) => {
+              callback({ type: { name: 'heading' }, attrs: { level: 1 }, textContent: '总览' }, 0);
+              callback({ type: { name: 'heading' }, attrs: { level: 2 }, textContent: '细节' }, 10);
+            },
+          },
+        },
+        on: () => {},
+        off: () => {},
+      };
+
+      const html = renderToStaticMarkup(<DocumentOutline editor={mockEditor} isOpen={false} />);
+      expect(html).toContain('data-testid="floating-outline-minimap"');
+      expect(html).toContain('总览');
+    });
+
     it('renders navigation drawer and reading radar when isOpen is true', () => {
       const html = renderToStaticMarkup(<DocumentOutline editor={null} isOpen={true} />);
       expect(html).toContain('role="navigation"');

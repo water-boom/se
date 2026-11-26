@@ -70,38 +70,38 @@ export const TrashModal: React.FC<TrashModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="trash-modal-title"
-        className="w-full max-w-lg bg-white rounded-2xl shadow-[0_20px_60px_-15px_rgba(28,63,45,0.22)] border border-[#e2e8e1] overflow-hidden flex flex-col"
+        className="nt-popover w-full max-w-lg rounded-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#e2e8e1]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--nt-line)] bg-[var(--nt-surface)]">
           <div className="flex items-center gap-2">
             <Trash2 size={16} className="text-rose-500" aria-hidden="true" />
-            <h2 id="trash-modal-title" className="text-sm font-semibold text-[#203d32]">回收站</h2>
+            <h2 id="trash-modal-title" className="text-sm font-semibold text-[var(--nt-ink)]">回收站</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭回收站"
-            className="p-1 hover:bg-[#e6f0e8] rounded-md text-[#78867d] hover:text-[#203d32] transition-colors duration-150"
+            className="nt-icon-btn p-1"
           >
             <X size={15} aria-hidden="true" />
           </button>
         </div>
 
         {/* Info Banner */}
-        <div className="bg-[#f7f9f5] px-6 py-3 border-b border-[#e2e8e1] text-xs text-[#78867d] flex items-center gap-2">
-          <AlertTriangle size={15} className="text-amber-600 flex-shrink-0" />
+        <div className="bg-[var(--nt-surface)] px-6 py-3 border-b border-[var(--nt-line)] text-xs text-[var(--nt-muted)] flex items-center gap-2">
+          <AlertTriangle size={15} className="text-amber-500 flex-shrink-0" />
           <span>
-            <strong className="text-[#203d32]">恢复提示</strong>：恢复文档时，若原先的上级文件夹已被删除，该文档将自动安全放回知识库根目录。
+            <strong className="text-[var(--nt-ink)]">恢复提示</strong>：恢复文档时，若原先的上级文件夹已被删除，该文档将自动安全放回知识库根目录。
           </span>
         </div>
 
         {/* Content */}
         <div className="p-6 space-y-4 overflow-y-auto max-h-[calc(85vh-150px)]">
-          {error && <p role="alert" className="text-xs text-red-600 bg-red-50 p-2.5 rounded-lg border border-red-200">{error}</p>}
+          {error && <p role="alert" className="text-xs text-rose-500 bg-rose-500/10 p-2.5 rounded-lg border border-rose-500/30">{error}</p>}
           <div className="flex items-center justify-between">
-            <span className="text-xs text-[#78867d] font-semibold uppercase tracking-wider">
+            <span className="text-xs text-[var(--nt-subtle)] font-semibold uppercase tracking-wider">
               已删除文档 ({trashItems.length})
             </span>
             {trashItems.length > 0 && (
@@ -109,7 +109,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                 type="button"
                 onClick={handlePurgeAll}
                 disabled={busy}
-                className="text-xs text-rose-600 hover:text-rose-700 hover:underline disabled:opacity-40 font-semibold flex items-center gap-1 transition-colors"
+                className="text-xs text-rose-500 hover:underline disabled:opacity-40 font-semibold flex items-center gap-1 transition-colors"
               >
                 <Trash2 size={12} />
                 <span>清空回收站</span>
@@ -118,7 +118,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
           </div>
 
           {trashItems.length === 0 ? (
-            <div className="text-center py-12 text-xs text-[#78867d] border border-dashed border-[#e2e8e1] rounded-xl bg-[#f7f9f5]/50">
+            <div className="text-center py-12 text-xs text-[var(--nt-subtle)] border border-dashed border-[var(--nt-line)] rounded-xl bg-[var(--nt-surface)]">
               回收站为空，暂无已删除的文档
             </div>
           ) : (
@@ -126,14 +126,14 @@ export const TrashModal: React.FC<TrashModalProps> = ({
               {trashItems.map((item) => (
                 <div
                   key={item.id}
-                  className="p-3 bg-white border border-[#e2e8e1] rounded-xl flex items-center justify-between text-xs hover:border-[#287d6740] transition-colors shadow-2xs"
+                  className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-xl flex items-center justify-between text-xs hover:border-[var(--nt-accent)] transition-colors"
                 >
                   <div className="space-y-1 min-w-0 pr-3">
-                    <div className="flex items-center gap-2 font-semibold text-[#203d32] truncate">
-                      <FileText size={14} className="text-[#287d67] flex-shrink-0" />
+                    <div className="flex items-center gap-2 font-semibold text-[var(--nt-ink)] truncate">
+                      <FileText size={14} className="text-[var(--nt-accent)] flex-shrink-0" />
                       <span className="truncate">{item.title || '无标题文档'}</span>
                     </div>
-                    <div className="text-[11px] text-[#78867d] flex items-center gap-3">
+                    <div className="text-[11px] text-[var(--nt-muted)] flex items-center gap-3">
                       <span>删除时间: {new Date(item.deletedAt).toLocaleString()}</span>
                       <span className="truncate">原位置: {item.treePath === '/' ? '根目录' : item.treePath}</span>
                     </div>
@@ -144,7 +144,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                       type="button"
                       onClick={() => handleRestore(item.id)}
                       disabled={busy}
-                      className="px-2.5 py-1 bg-[#e6f0e8] hover:bg-[#dceddf] text-[#195a47] disabled:opacity-40 rounded-lg font-semibold flex items-center gap-1 transition-colors"
+                      className="px-2.5 py-1 bg-[var(--nt-accent-soft)] hover:bg-[var(--nt-active)] text-[var(--nt-accent)] disabled:opacity-40 rounded-lg font-semibold flex items-center gap-1 transition-colors"
                       title="恢复此文档"
                     >
                       <RotateCcw size={12} />
@@ -155,7 +155,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                       type="button"
                       onClick={() => handlePurgeSingle(item.id)}
                       disabled={busy}
-                      className="p-1 hover:bg-rose-50 text-[#78867d] hover:text-rose-600 disabled:opacity-40 rounded-md transition-colors"
+                      className="p-1 hover:bg-rose-500/15 text-[var(--nt-subtle)] hover:text-rose-500 disabled:opacity-40 rounded-md transition-colors"
                       title="永久删除"
                     >
                       <Trash2 size={13} />
@@ -168,11 +168,11 @@ export const TrashModal: React.FC<TrashModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 border-t border-[#e2e8e1] bg-[#f7f9f5] flex items-center justify-end">
+        <div className="px-6 py-3 border-t border-[var(--nt-line)] bg-[var(--nt-surface)] flex items-center justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 text-xs text-[#203d32] font-medium hover:bg-[#e6f0e8] rounded-lg transition-colors"
+            className="px-4 py-1.5 text-xs text-[var(--nt-ink)] font-medium hover:bg-[var(--nt-hover)] rounded-lg transition-colors"
           >
             完成
           </button>

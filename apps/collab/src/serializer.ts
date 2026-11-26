@@ -79,6 +79,26 @@ export function xmlFragmentToNodes(fragment: Y.XmlFragment | Y.XmlElement): any[
   return nodes;
 }
 
+function serializeTable(node: any): string {
+  const rows: any[] = node.content || [];
+  if (rows.length === 0) return '';
+  const matrix = rows.map((row) =>
+    (row.content || []).map((cell: any) =>
+      ((cell.content || []).map(astToMarkdown).join(' ').replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')).trim(),
+    ),
+  );
+  const colCount = Math.max(...matrix.map((r) => r.length), 1);
+  const padRow = (r: string[]) => {
+    const padded = [...r];
+    while (padded.length < colCount) padded.push('');
+    return `| ${padded.join(' | ')} |`;
+  };
+  const header = padRow(matrix[0]);
+  const separator = `| ${Array(colCount).fill('---').join(' | ')} |`;
+  const body = matrix.slice(1).map(padRow);
+  return [header, separator, ...body].join('\n');
+}
+
 export function astToMarkdown(node: any): string {
   if (!node) return '';
   if (node.type === 'doc') {
@@ -93,12 +113,17 @@ export function astToMarkdown(node: any): string {
     const text = (node.content || []).map(astToMarkdown).join('');
     return prefix + text;
   }
+  if (node.type === 'horizontalRule') {
+    return '---';
+  }
   if (node.type === 'text') {
     let t = node.text || '';
     if (node.marks) {
       for (const mark of node.marks) {
         if (mark.type === 'bold') t = `**${t}**`;
         if (mark.type === 'italic') t = `*${t}*`;
+        if (mark.type === 'strike') t = `~~${t}~~`;
+        if (mark.type === 'highlight') t = `==${t}==`;
         if (mark.type === 'code') t = `\`${t}\``;
       }
     }
@@ -110,8 +135,19 @@ export function astToMarkdown(node: any): string {
   if (node.type === 'orderedList') {
     return (node.content || []).map((li: any, idx: number) => `${idx + 1}. ${astToMarkdown(li)}`).join('\n');
   }
+  if (node.type === 'taskList') {
+    return (node.content || []).map(astToMarkdown).join('\n');
+  }
+  if (node.type === 'taskItem') {
+    const checked = Boolean(node.attrs?.checked);
+    const body = (node.content || []).map(astToMarkdown).join('\n');
+    return `- [${checked ? 'x' : ' '}] ${body}`;
+  }
   if (node.type === 'listItem') {
     return (node.content || []).map(astToMarkdown).join('\n');
+  }
+  if (node.type === 'table') {
+    return serializeTable(node);
   }
   if (node.type === 'codeBlock') {
     const lang = node.attrs?.language || '';
@@ -142,8 +178,6 @@ export function astToMarkdown(node: any): string {
 }
 
 export function yDocToProseMirrorAstAndMd(ydoc: Y.Doc): { ast: any; md: string } {
-  // Updates received over the wire initially create an untyped shared value.
-  // Resolve its concrete type before inspecting it.
   const defaultShare = ydoc.share.has('default') ? ydoc.getXmlFragment('default') : undefined;
   if (defaultShare instanceof Y.XmlFragment && defaultShare.length > 0) {
     const content = xmlFragmentToNodes(defaultShare);
@@ -155,7 +189,6 @@ export function yDocToProseMirrorAstAndMd(ydoc: Y.Doc): { ast: any; md: string }
     return { ast, md };
   }
 
-  // Fallback: check shared types (like 'content' or 'default' if it was a Y.Text)
   for (const [, val] of ydoc.share.entries()) {
     if (val instanceof Y.Text && val.toString().length > 0) {
       const text = val.toString();

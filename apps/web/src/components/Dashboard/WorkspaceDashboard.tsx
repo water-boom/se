@@ -10,14 +10,13 @@ import {
   Clock,
   ChevronRight,
   ArrowUpRight,
-  FileText,
-  FolderOpen,
   FolderTree,
   PanelLeftOpen,
 } from 'lucide-react';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { SettingsTab } from '../Settings/SettingsModal';
+import { DocEmblemIcon } from '../Editor/emblems';
 
 export interface WorkspaceDashboardProps {
   onSelectDoc: (docId: string) => void;
@@ -70,8 +69,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     syncDashboardData();
     const unsub = kbStore.subscribe(syncDashboardData);
 
-    // Fetch storage stats asynchronously
-    if (activeWorkspace?.id) {
+    // Fetch storage stats asynchronously only when authenticated
+    if (activeWorkspace?.id && apiClient.getToken()) {
       kbStore.getStorageStats(activeWorkspace.id).then((stats) => {
         const mb = (stats.totalBytes / (1024 * 1024)).toFixed(1);
         setStorageUsed(`${mb} MB`);
@@ -146,110 +145,86 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
         <section className="sn-welcome">
           <div className="sn-welcome-copy">
             <p className="sn-eyebrow"><span className="sn-tiny-sun" />{getGreeting()}，{currentUser?.username || '团队成员'}</p>
-            <h1>让好想法，<br />成为团队的<span>共同知识。</span></h1>
-            <p className="sn-welcome-description">从一篇文档开始。记录灵感、整理经验，<br className="sn-desktop-break" />与团队一起，让知识持续生长。</p>
+            <h1 className="font-serif-editorial">让好想法，<br />成为团队的<span>共同知识。</span></h1>
+            <p className="sn-welcome-description">从一篇文稿开始。记录灵感、沉淀架构，<br className="sn-desktop-break" />在静谧纸墨间与团队持续协作。</p>
             <div className="sn-welcome-actions">
-              <button className="sn-button sn-button-primary" disabled={isCreatingRoot} onClick={handleCreateRootDoc}><Plus size={17} />{isCreatingRoot ? '正在创建…' : '新建知识库'}</button>
-              {onOpenSearch && <button className="sn-button sn-button-quiet" onClick={onOpenSearch}><Search size={16} />查找文档<ArrowUpRight size={14} /></button>}
+              <button className="sn-button sn-button-primary" disabled={isCreatingRoot} onClick={handleCreateRootDoc}><Plus size={16} />{isCreatingRoot ? '正在创建…' : '新建文稿'}</button>
+              {onOpenSearch && <button className="sn-button sn-button-quiet" onClick={onOpenSearch}><Search size={15} />全局检索<ArrowUpRight size={14} /></button>}
             </div>
           </div>
           <div className="sn-welcome-art" aria-hidden="true">
             <svg
-              className="w-full h-full max-h-[190px] drop-shadow-sm select-none"
+              className="w-full h-full max-h-[180px] select-none"
               viewBox="0 0 260 190"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
             >
-              <defs>
-                <linearGradient id="sn-art-card-grad" x1="50" y1="20" x2="200" y2="170" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffffff" />
-                  <stop offset="100%" stopColor="#f7faf8" />
-                </linearGradient>
-                <filter id="sn-art-shadow" x="30" y="10" width="180" height="170" filterUnits="userSpaceOnUse">
-                  <feDropShadow dx="0" dy="6" stdDeviation="8" floodColor="#195a47" floodOpacity="0.12" />
-                </filter>
-              </defs>
-
-              {/* Decorative Background Orbits */}
-              <circle cx="160" cy="95" r="75" stroke="#287d67" strokeWidth="1" strokeDasharray="4 4" strokeOpacity="0.25" />
-              <circle cx="160" cy="95" r="50" stroke="#287d67" strokeWidth="1" strokeOpacity="0.15" />
-              
-              {/* Back tilted paper card */}
-              <rect x="75" y="24" width="130" height="140" rx="12" fill="#dcefe7" stroke="#bde0d2" strokeWidth="1" transform="rotate(7 140 94)" opacity="0.8" />
-              
-              {/* Main front knowledge paper */}
-              <g filter="url(#sn-art-shadow)">
-                <rect x="52" y="18" width="136" height="148" rx="12" fill="url(#sn-art-card-grad)" stroke="#e2ece7" strokeWidth="1" />
-                {/* Header Icon Pill */}
-                <rect x="66" y="32" width="28" height="28" rx="7" fill="#e6f0e8" />
-                <path d="M74 41v10c1.5-1 3.5-1 5 0v-10c-1.5-1-3.5-1-5 0z" fill="#287d67" />
-                <path d="M79 41v10c1.5-1 3.5-1 5 0v-10c-1.5-1-3.5-1-5 0z" fill="#195a47" />
-
-                {/* Card Title Lines */}
-                <rect x="102" y="36" width="68" height="7" rx="3.5" fill="#203d32" opacity="0.85" />
-                <rect x="102" y="47" width="46" height="5" rx="2.5" fill="#78867d" opacity="0.6" />
-
-                {/* Content Paragraph Lines */}
-                <rect x="66" y="74" width="108" height="5" rx="2.5" fill="#e2e8e1" />
-                <rect x="66" y="85" width="96" height="5" rx="2.5" fill="#e2e8e1" />
-                <rect x="66" y="96" width="104" height="5" rx="2.5" fill="#e2e8e1" />
-                <rect x="66" y="107" width="72" height="5" rx="2.5" fill="#e2e8e1" />
-
-                {/* Bottom Footer Status Bar */}
-                <line x1="66" y1="126" x2="174" y2="126" stroke="#edf2ee" strokeWidth="1" />
-                <circle cx="73" cy="138" r="4" fill="#287d67" />
-                <rect x="83" y="135" width="48" height="6" rx="3" fill="#287d67" opacity="0.75" />
-                <circle cx="166" cy="138" r="6" fill="#e6f0e8" />
-                <path d="M164 138l1.5 1.5 3-3" stroke="#287d67" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-              </g>
-
-              {/* Floating Knowledge Tag Pill */}
-              <g transform="translate(14, 115)">
-                <rect x="0" y="0" width="88" height="28" rx="8" fill="#ffffff" stroke="#e2ece7" strokeWidth="1" />
-                <circle cx="14" cy="14" r="5" fill="#e6f0e8" />
-                <circle cx="14" cy="14" r="2.5" fill="#287d67" />
-                <rect x="25" y="11" width="48" height="6" rx="3" fill="#203d32" opacity="0.8" />
-              </g>
-
-              {/* Floating Sparkles & Accents */}
-              <circle cx="218" cy="46" r="3" fill="#287d67" opacity="0.6" />
-              <circle cx="228" cy="130" r="4" fill="#d97706" opacity="0.5" />
-              <path d="M38 48L40 43L45 45L40 47L38 52L36 47L31 45L36 43Z" fill="#287d67" opacity="0.4" />
-              <path d="M226 84L227.5 80L231.5 81.5L227.5 83L226 87L224.5 83L220.5 81.5L224.5 80Z" fill="#195a47" opacity="0.4" />
+              <path d="M20 154 Q 90 105, 160 128 T 250 86" stroke="var(--nt-line-strong)" strokeWidth="1" />
+              <path d="M20 132 Q 100 84, 172 108 T 250 64" stroke="var(--nt-line)" strokeWidth="1" />
+              <rect x="76" y="24" width="128" height="138" rx="9" fill="var(--nt-subtle-bg)" stroke="var(--nt-line-strong)" strokeWidth="1" transform="rotate(6 140 93)" />
+              <rect x="52" y="18" width="134" height="146" rx="9" fill="var(--nt-surface)" stroke="var(--nt-line-strong)" strokeWidth="1" />
+              <rect x="66" y="32" width="26" height="26" rx="6" fill="var(--nt-accent-soft)" stroke="var(--nt-accent-border)" strokeWidth="1" />
+              <rect x="73" y="39" width="12" height="12" rx="1.5" stroke="var(--nt-accent)" strokeWidth="1.3" />
+              <line x1="77" y1="39" x2="77" y2="51" stroke="var(--nt-accent)" strokeWidth="1.2" />
+              <rect x="100" y="36" width="66" height="6" rx="3" fill="var(--nt-ink)" opacity="0.82" />
+              <rect x="100" y="46" width="42" height="4.5" rx="2.25" fill="var(--nt-muted)" opacity="0.5" />
+              <rect x="66" y="74" width="106" height="4.5" rx="2.25" fill="var(--nt-line-strong)" />
+              <rect x="66" y="85" width="94" height="4.5" rx="2.25" fill="var(--nt-line-strong)" />
+              <rect x="66" y="96" width="102" height="4.5" rx="2.25" fill="var(--nt-line-strong)" />
+              <rect x="66" y="107" width="70" height="4.5" rx="2.25" fill="var(--nt-line-strong)" />
+              <line x1="66" y1="126" x2="172" y2="126" stroke="var(--nt-line)" strokeWidth="1" />
+              <circle cx="72" cy="138" r="3.5" fill="var(--nt-status-ready)" />
+              <rect x="82" y="135.5" width="44" height="5" rx="2.5" fill="var(--nt-muted)" opacity="0.55" />
+              <circle cx="166" cy="138" r="3.5" fill="var(--nt-accent)" />
             </svg>
           </div>
         </section>
 
         <section className="sn-metrics" aria-label="工作空间统计">
-          {metrics.map(({ label, value, unit, icon: Icon, tone, hint, action }) => <button key={label} type="button" className={`sn-metric sn-tone-${tone}`} onClick={action} disabled={!action}>
-            <div className="sn-metric-top"><span>{label}</span><span className="sn-metric-icon"><Icon size={17} /></span></div>
-            <div className="sn-metric-value">{value}<span>{unit}</span></div><p>{hint}</p>
-          </button>)}
+          {metrics.map(({ label, value, unit, icon: Icon, tone, hint, action }) => (
+            <button
+              key={label}
+              type="button"
+              className={`sn-metric sn-tone-${tone} ${action ? 'cursor-pointer' : ''}`}
+              onClick={action}
+              disabled={!action}
+            >
+              <div className="sn-metric-top">
+                <span>{label}</span>
+                <span className="flex items-center gap-1">
+                  {action && <ArrowUpRight size={13} className="text-[var(--nt-subtle)]" />}
+                  <span className="sn-metric-icon"><Icon size={17} /></span>
+                </span>
+              </div>
+              <div className="sn-metric-value">{value}<span>{unit}</span></div>
+              <p>{hint}</p>
+            </button>
+          ))}
         </section>
 
         {favoriteDocs.length > 0 && <section className="sn-favorites-section">
-          <div className="sn-section-heading"><div><span className="sn-section-kicker">KEEP CLOSE</span><h2>随时回到重要的内容<span className="sn-count">{favoriteDocs.length}</span></h2></div><Star size={18} className="sn-star-accent" /></div>
+          <div className="sn-section-heading"><div><span className="sn-section-kicker font-mono-tabular">KEEP CLOSE</span><h2>星标文稿<span className="sn-count font-mono-tabular">{favoriteDocs.length}</span></h2></div><Star size={16} className="text-[var(--nt-accent)]" /></div>
           <div className="sn-favorites-grid">{favoriteDocs.map(doc => <article className="sn-favorite-card" key={doc.id}>
-            <button className="sn-favorite-open" onClick={() => onSelectDoc(doc.id)}><span className="sn-doc-icon">{doc.icon || <FileText size={20} />}</span><span className="sn-favorite-copy"><strong>{doc.title || '无标题文档'}</strong><span>{formatRelativeTime(doc.updatedAt)}更新</span></span><ArrowUpRight size={17} /></button>
-            <button className="sn-favorite-star" onClick={event => handleToggleFavorite(event, doc.id)} title="取消收藏"><Star size={15} fill="currentColor" /></button>
+            <button className="sn-favorite-open" onClick={() => onSelectDoc(doc.id)}><span className="sn-doc-icon"><DocEmblemIcon icon={doc.icon} size={17} /></span><span className="sn-favorite-copy"><strong>{doc.title || '无标题文稿'}</strong><span>{formatRelativeTime(doc.updatedAt)}更新</span></span><ArrowUpRight size={17} /></button>
+            <button className="sn-favorite-star" onClick={event => handleToggleFavorite(event, doc.id)} title="取消收藏"><Star size={14} fill="currentColor" /></button>
           </article>)}</div>
         </section>}
 
         <div className="sn-dashboard-grid">
           <section className="sn-library-section">
-            <div className="sn-section-heading"><div><span className="sn-section-kicker">YOUR LIBRARY</span><h2>我的知识库<span className="sn-count">{rootDocs.length}</span></h2></div><button className="sn-text-button" onClick={handleCreateRootDoc} disabled={isCreatingRoot}><Plus size={14} />新建</button></div>
+            <div className="sn-section-heading"><div><span className="sn-section-kicker font-mono-tabular">YOUR LIBRARY</span><h2>我的知识库<span className="sn-count font-mono-tabular">{rootDocs.length}</span></h2></div><button className="sn-text-button" onClick={handleCreateRootDoc} disabled={isCreatingRoot}><Plus size={14} />新建</button></div>
             <div className="sn-library-grid">{rootDocs.map((root, index) => <button key={root.id} className={`sn-library-card sn-library-tone-${index % 4}`} onClick={() => onSelectDoc(root.id)}>
-              <div className="sn-library-card-top"><span className="sn-library-icon">{root.icon || <FolderOpen size={24} strokeWidth={1.5} />}</span><ArrowUpRight size={17} /></div>
+              <div className="sn-library-card-top"><span className="sn-library-icon"><DocEmblemIcon icon={root.icon} size={18} /></span><ArrowUpRight size={16} /></div>
               <h3>{root.title || '无标题知识库'}</h3><p>{excerpt(root)}</p>
-              <div className="sn-library-card-footer"><span>{root.children?.length || 0} 篇子文档</span><span>{formatRelativeTime(root.updatedAt)}</span></div>
+              <div className="sn-library-card-footer font-mono-tabular"><span>{root.children?.length || 0} 篇子文档</span><span>{formatRelativeTime(root.updatedAt)}</span></div>
             </button>)}
-              <button className="sn-library-create" onClick={handleCreateRootDoc} disabled={isCreatingRoot}><span><Plus size={22} /></span><strong>为下一个想法留一页</strong><p>创建你的新知识库</p></button>
+              <button className="sn-library-create" onClick={handleCreateRootDoc} disabled={isCreatingRoot}><span><Plus size={20} /></span><strong>为下一个想法留一页</strong><p>创建你的新知识库</p></button>
             </div>
           </section>
           <aside className="sn-recent-section">
-            <div className="sn-section-heading"><div><span className="sn-section-kicker">PICK UP WHERE YOU LEFT OFF</span><h2>最近编辑</h2></div><Clock size={17} /></div>
-            <div className="sn-recent-list">{recentDocs.length ? recentDocs.map(doc => <button className="sn-recent-row" key={doc.id} onClick={() => onSelectDoc(doc.id)}><span className="sn-recent-icon">{doc.icon || <FileText size={17} />}</span><span><strong>{doc.title || '无标题文档'}</strong><small>{formatRelativeTime(doc.updatedAt)}更新</small></span><ChevronRight size={14} /></button>) : <div className="sn-empty-state"><BookOpen size={28} strokeWidth={1.25} /><p>这里会记住你的创作足迹</p><span>打开或新建一篇文档开始吧</span></div>}</div>
-            <div className="sn-workspace-note"><span className="sn-workspace-note-icon"><FolderTree size={18} /></span><div><strong>{activeWorkspace?.name || '我的工作空间'}</strong><p>好内容，值得一起积累。</p></div></div>
+            <div className="sn-section-heading"><div><span className="sn-section-kicker font-mono-tabular">RECENT ACTIVITY</span><h2>最近编辑</h2></div><Clock size={16} /></div>
+            <div className="sn-recent-list">{recentDocs.length ? recentDocs.map(doc => <button className="sn-recent-row" key={doc.id} onClick={() => onSelectDoc(doc.id)}><span className="sn-recent-icon"><DocEmblemIcon icon={doc.icon} size={15} /></span><span><strong>{doc.title || '无标题文稿'}</strong><small>{formatRelativeTime(doc.updatedAt)}更新</small></span><ChevronRight size={14} /></button>) : <div className="sn-empty-state"><BookOpen size={26} strokeWidth={1.25} /><p>这里会记住你的创作足迹</p><span>打开或新建一篇文稿开始吧</span></div>}</div>
+            <div className="sn-workspace-note"><span className="sn-workspace-note-icon"><FolderTree size={17} /></span><div><strong>{activeWorkspace?.name || '我的工作空间'}</strong><p>好内容，值得一起积累。</p></div></div>
           </aside>
         </div>
         {!isSidebarOpen && onToggleSidebar && <button className="sn-mobile-library" onClick={onToggleSidebar}><PanelLeftOpen size={16} />打开目录与收藏<ChevronRight size={15} /></button>}

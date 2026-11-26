@@ -114,12 +114,15 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
       const mockPrisma = {
         $transaction: async (cb: any) => {
           return cb({
-            $queryRaw: async () => [{ content_ast: {}, is_deleted: false }],
+            $queryRaw: async () => [{ is_deleted: false, is_locked: false, collab_revision: null }],
             document: {
               update: async (args: any) => {
                 updatedDocs.push(args);
                 return args;
               },
+            },
+            documentCollabState: {
+              upsert: async () => ({}),
             },
           });
         },
@@ -193,27 +196,72 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
     });
   });
 
-  describe('Persisted document restoration', () => {
+  describe('Persisted document restoration & split collabState table', () => {
     it('does not let a queued pre-restore save overwrite the restored revision', async () => {
       const update = vi.fn();
-      setPrismaClient({ $transaction: async (cb: any) => cb({
-        $queryRaw: async () => [{ content_ast: { _syncnoteResetId: 'new-revision' }, is_deleted: false }],
-        document: { update },
-      }) });
+      setPrismaClient({
+        $transaction: async (cb: any) =>
+          cb({
+            $queryRaw: async () => [
+              { is_deleted: false, is_locked: false, collab_revision: 'new-revision' },
+            ],
+            document: { update },
+          }),
+      });
       const manager = new PersistenceManager();
       manager.setRedisClient(null);
       await manager.saveDocument('doc-1', new Y.Doc());
       expect(update).not.toHaveBeenCalled();
       manager.cleanup();
     });
-    it('restores the Yjs identity and merges an offline update without duplicating text', async () => {
-      let stored: any;
+
+    it('skips overwriting frozen documents during persistence', async () => {
+      const update = vi.fn();
       setPrismaClient({
-        document: { findUnique: async () => ({ ...stored, isDeleted: false }) },
-        $transaction: async (cb: any) => cb({
-          $queryRaw: async () => [{ content_ast: stored?.contentAst || {}, is_deleted: false }],
-          document: { update: async ({ data }: any) => { stored = data; } },
-        }),
+        $transaction: async (cb: any) =>
+          cb({
+            $queryRaw: async () => [{ is_deleted: false, is_locked: true, collab_revision: null }],
+            document: { update },
+          }),
+      });
+      const manager = new PersistenceManager();
+      manager.setRedisClient(null);
+      await manager.saveDocument('doc-1', new Y.Doc());
+      expect(update).not.toHaveBeenCalled();
+      manager.cleanup();
+    });
+
+    it('restores the Yjs identity from documentCollabState without polluting contentAst', async () => {
+      let storedDoc: any;
+      let storedCollab: any;
+      setPrismaClient({
+        document: {
+          findUnique: async () => ({
+            ...storedDoc,
+            isDeleted: false,
+            collabState: storedCollab,
+          }),
+        },
+        $transaction: async (cb: any) =>
+          cb({
+            $queryRaw: async () => [
+              {
+                is_deleted: false,
+                is_locked: false,
+                collab_revision: storedCollab?.collabRevision ?? null,
+              },
+            ],
+            document: {
+              update: async ({ data }: any) => {
+                storedDoc = data;
+              },
+            },
+            documentCollabState: {
+              upsert: async ({ create, update }: any) => {
+                storedCollab = { ...(storedCollab || create), ...update };
+              },
+            },
+          }),
       });
       const manager = new PersistenceManager();
       manager.setRedisClient(null);
@@ -227,6 +275,9 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
       const offline = new Y.Doc();
       Y.applyUpdate(offline, Y.encodeStateAsUpdate(original));
       await manager.saveDocument('doc-1', original);
+      expect(storedDoc.contentAst._syncnoteYjsState).toBeUndefined();
+      expect(storedCollab.yjsState).toBeInstanceOf(Buffer);
+
       const restored = await manager.loadDocument('doc-1');
       expect(yDocToProseMirrorAstAndMd(restored).md).toBe('原始内容');
 
@@ -235,6 +286,52 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
       Y.applyUpdate(restored, Y.encodeStateAsUpdate(offline));
       expect(yDocToProseMirrorAstAndMd(restored).md).toBe('原始内容（离线修改）');
       manager.cleanup();
+    });
+
+    it('serializes GFM tables and taskList items to Markdown cleanly', () => {
+      const md = astToMarkdown({
+        type: 'doc',
+        content: [
+          {
+            type: 'taskList',
+            content: [
+              {
+                type: 'taskItem',
+                attrs: { checked: true },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: '完成权限重构' }] }],
+              },
+              {
+                type: 'taskItem',
+                attrs: { checked: false },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: '补充单元测试' }] }],
+              },
+            ],
+          },
+          {
+            type: 'table',
+            content: [
+              {
+                type: 'tableRow',
+                content: [
+                  { type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: '角色' }] }] },
+                  { type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: '权限' }] }] },
+                ],
+              },
+              {
+                type: 'tableRow',
+                content: [
+                  { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'EDITOR' }] }] },
+                  { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: '可编辑' }] }] },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      expect(md).toContain('- [x] 完成权限重构');
+      expect(md).toContain('- [ ] 补充单元测试');
+      expect(md).toContain('| 角色 | 权限 |');
+      expect(md).toContain('| EDITOR | 可编辑 |');
     });
 
     it('reconstructs legacy AST with formatting and attributes', async () => {
@@ -270,12 +367,18 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
       const written: string[] = [];
       let finishFirst!: () => void;
       const firstWrite = new Promise<void>((resolve) => { finishFirst = resolve; });
-      setPrismaClient({ $transaction: async (cb: any) => cb({ $queryRaw: async () => [{ content_ast: {}, is_deleted: false }], document: {
-        update: async ({ data }: any) => {
-          if (data.contentMd === 'first') await firstWrite;
-          written.push(data.contentMd);
-        },
-      } }) });
+      setPrismaClient({
+        $transaction: async (cb: any) =>
+          cb({
+            $queryRaw: async () => [{ is_deleted: false, is_locked: false, collab_revision: null }],
+            document: {
+              update: async ({ data }: any) => {
+                if (data.contentMd === 'first') await firstWrite;
+                written.push(data.contentMd);
+              },
+            },
+          }),
+      });
       const manager = new PersistenceManager();
       manager.setRedisClient(null);
       const ydoc = new Y.Doc();

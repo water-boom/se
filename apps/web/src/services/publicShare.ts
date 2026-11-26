@@ -12,9 +12,17 @@ export function getShareComments(token: string, docId: string): Promise<CommentD
   return request(`/documents/${encodeURIComponent(docId)}/comments`, { headers: shareHeaders(token) });
 }
 
-export function addShareComment(token: string, docId: string, content: string): Promise<CommentDto> {
-  return request(`/documents/${encodeURIComponent(docId)}/comments`, { method: 'POST',
-    headers: { ...shareHeaders(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) });
+export function addShareComment(
+  token: string,
+  docId: string,
+  content: string,
+  guestName?: string,
+): Promise<CommentDto> {
+  return request(`/documents/${encodeURIComponent(docId)}/comments`, {
+    method: 'POST',
+    headers: { ...shareHeaders(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, ...(guestName?.trim() ? { guestName: guestName.trim() } : {}) }),
+  });
 }
 
 export async function refreshShareImages(token: string, ast: Record<string, any>): Promise<Record<string, any>> {

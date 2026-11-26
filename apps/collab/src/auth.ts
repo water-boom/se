@@ -142,7 +142,7 @@ export async function checkDocAccess(
       return DocPermission.NONE;
     }
     const permUpper = (share.permission || 'READ').toUpperCase();
-    return permUpper === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
+    return permUpper === 'READ' || permUpper === 'COMMENT' ? DocPermission.READ : DocPermission.NONE;
   }
 
   if (!userId) {
@@ -184,12 +184,14 @@ export async function checkDocAccess(
       id: { in: reversePathIds },
       isRestricted: true,
     },
-    select: { id: true },
+    select: { id: true, createdBy: true },
   });
 
   if (restrictedAncestors.length > 0) {
-    const restrictedSet = new Set(restrictedAncestors.map((a: { id: string }) => a.id));
-    const nearestRestrictedId = reversePathIds.find((id) => restrictedSet.has(id));
+    const restrictedMap = new Map<string, { id: string; createdBy?: string }>(
+      restrictedAncestors.map((a: any) => [a.id, a]),
+    );
+    const nearestRestrictedId = reversePathIds.find((id) => restrictedMap.has(id));
 
     if (nearestRestrictedId) {
       const acl = await prisma.documentAcl.findUnique({
@@ -202,6 +204,10 @@ export async function checkDocAccess(
       });
 
       if (!acl) {
+        const nearestDoc = restrictedMap.get(nearestRestrictedId);
+        if (nearestDoc?.createdBy && nearestDoc.createdBy === userId) {
+          return DocPermission.EDIT;
+        }
         return DocPermission.NONE;
       }
 
@@ -210,6 +216,20 @@ export async function checkDocAccess(
       if (permUpper === 'EDIT') return DocPermission.EDIT;
       return DocPermission.READ;
     }
+  }
+
+  const docAcl = await prisma.documentAcl?.findUnique?.({
+    where: {
+      docId_userId: {
+        docId: doc.id,
+        userId,
+      },
+    },
+  });
+  if (docAcl) {
+    const permUpper = (docAcl.permission || 'READ').toUpperCase();
+    if (permUpper === 'ADMIN') return DocPermission.ADMIN;
+    return permUpper === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
   }
 
   if (wsMember.role === UserRole.ADMIN) return DocPermission.ADMIN;

@@ -5,6 +5,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import {
+  AuditAction,
   DocPermission,
   DocumentDetailResponse,
   TrashItemDto,
@@ -15,6 +16,9 @@ import { LexoRankService } from '../tree/lexorank.service';
 import { DocumentPermissionGuard } from '../document/document-permission.guard';
 import { publicDocumentAst } from '../../common/public-document-ast';
 import { SearchService } from '../search/search.service';
+import { AttachmentService } from '../attachment/attachment.service';
+import { RedisService } from '../../redis/redis.service';
+import { AuditService } from '../audit/audit.service';
 
 @Injectable()
 export class TrashService {
@@ -23,6 +27,9 @@ export class TrashService {
     private readonly lexoRankService: LexoRankService,
     private readonly permissionGuard: DocumentPermissionGuard,
     @Optional() private readonly searchService?: SearchService,
+    @Optional() private readonly attachmentService?: AttachmentService,
+    @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   /**
@@ -46,7 +53,9 @@ export class TrashService {
 
     const normalizedTreePath = doc.treePath && doc.treePath.endsWith('/') ? doc.treePath : `${doc.treePath}/`;
 
-    // 检查子树是否存在他人持锁
+    this.permissionGuard.assertUnlocked(doc);
+
+    // 检查子树是否存在定稿锁定文档
     const treeDocs = await this.prisma.document.findMany({
       where: {
         workspaceId: doc.workspaceId,
@@ -62,11 +71,8 @@ export class TrashService {
       },
     });
 
-    const isLockedByOthers = treeDocs.some(
-      (d) => d.isLocked && d.lockedBy !== userId,
-    );
-    if (isLockedByOthers) {
-      throw new ForbiddenException('当前文档或其子树内存在处于他人加锁状态的页面，拒绝删除');
+    if (treeDocs.some((d) => d.isLocked)) {
+      throw new ForbiddenException('当前文档或其子树内存在定稿锁定状态的页面，请先解锁再删除');
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -343,8 +349,19 @@ export class TrashService {
       select: { id: true },
     });
     const purgedDocIds = purgedDocs.map((d) => d.id);
+    const attachedRows = purgedDocIds.length > 0 && this.prisma.attachment?.findMany
+      ? await this.prisma.attachment.findMany({
+          where: { workspaceId: doc.workspaceId, docId: { in: purgedDocIds } },
+          select: { id: true, fileKey: true, fileSha256: true },
+        })
+      : [];
 
     await this.prisma.$transaction(async (tx) => {
+      if (purgedDocIds.length > 0 && tx.attachment?.deleteMany) {
+        await tx.attachment.deleteMany({
+          where: { workspaceId: doc.workspaceId, docId: { in: purgedDocIds } },
+        });
+      }
       await tx.document.deleteMany({
         where: {
           workspaceId: doc.workspaceId,
@@ -353,6 +370,20 @@ export class TrashService {
           },
         },
       });
+    });
+
+    for (const att of attachedRows) {
+      await this.redis?.del?.(`attachment:status:${att.id}`)?.catch?.(() => {});
+    }
+    if (attachedRows.length > 0) {
+      await this.attachmentService?.cleanupUnusedObjects(doc.workspaceId, attachedRows);
+    }
+
+    await this.auditService?.recordLog({
+      workspaceId: doc.workspaceId,
+      userId,
+      action: AuditAction.DOC_PURGE,
+      details: { purgedDocIds, purgedTitle: doc.title },
     });
 
     this.searchService?.deleteDocumentsIndex(purgedDocIds).catch(() => {});
@@ -391,14 +422,39 @@ export class TrashService {
       select: { id: true },
     });
     const emptyDocIds = docsToEmpty.map((d) => d.id);
+    const attachedRows = emptyDocIds.length > 0 && this.prisma.attachment?.findMany
+      ? await this.prisma.attachment.findMany({
+          where: { workspaceId: wsId, docId: { in: emptyDocIds } },
+          select: { id: true, fileKey: true, fileSha256: true },
+        })
+      : [];
 
     const result = await this.prisma.$transaction(async (tx) => {
+      if (emptyDocIds.length > 0 && tx.attachment?.deleteMany) {
+        await tx.attachment.deleteMany({
+          where: { workspaceId: wsId, docId: { in: emptyDocIds } },
+        });
+      }
       return tx.document.deleteMany({
         where: {
           workspaceId: wsId,
           isDeleted: true,
         },
       });
+    });
+
+    for (const att of attachedRows) {
+      await this.redis?.del?.(`attachment:status:${att.id}`)?.catch?.(() => {});
+    }
+    if (attachedRows.length > 0) {
+      await this.attachmentService?.cleanupUnusedObjects(wsId, attachedRows);
+    }
+
+    await this.auditService?.recordLog({
+      workspaceId: wsId,
+      userId,
+      action: AuditAction.TRASH_EMPTY,
+      details: { count: result.count, emptyDocIds },
     });
 
     this.searchService?.deleteDocumentsIndex(emptyDocIds).catch(() => {});

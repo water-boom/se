@@ -91,70 +91,39 @@ describe('Deep & Robustness Test Suite: MCP Server & Error Matrix', () => {
     });
   });
 
-  describe('2. Distributed Lease Lock Contention & Expiration', () => {
-    it('handles lease lock conflict when document is already locked by another agent', async () => {
-      // First attempt: Lock held by user-alice
+  describe('2. Freeze Lock Status Awareness via readDocument & getPageTree', () => {
+    it('surfaces persistent freeze lock metadata (isLocked, lockedBy, lockedAt, lockReason) on readDocument', async () => {
       mockFetch.mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            code: 409,
-            message: 'Document doc-critical is locked by user-alice',
+            code: 0,
             data: {
+              id: 'doc-frozen',
+              workspaceId: 'ws-1',
+              title: 'Final Release Spec',
+              contentAst: { type: 'doc', content: [] },
+              contentMd: '# Final Release Spec',
+              currentVersion: 4,
+              isRestricted: false,
               isLocked: true,
               lockedBy: 'user-alice',
-              expiresAt: new Date(Date.now() + 45000).toISOString(),
+              lockedAt: '2026-11-26T08:00:00.000Z',
+              lockReason: '定稿发布冻结',
+              isDeleted: false,
+              createdBy: 'user-alice',
+              effectivePermission: 'READ',
+              createdAt: '2026-11-26T00:00:00.000Z',
+              updatedAt: '2026-11-26T08:00:00.000Z',
             },
           }),
-          {
-            status: 409,
-            headers: { 'Content-Type': 'application/json' },
-          },
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),
       );
 
-      await expect(client.acquireLeaseLock('doc-critical')).rejects.toThrow(
-        /locked by user-alice/,
-      );
-    });
-
-    it('successfully acquires and releases lock across multiple documents in sequence', async () => {
-      const docIds = ['doc-batch-1', 'doc-batch-2', 'doc-batch-3'];
-
-      for (const id of docIds) {
-        // Lock mock
-        mockFetch.mockResolvedValueOnce(
-          new Response(
-            JSON.stringify({
-              code: 0,
-              data: {
-                isLocked: true,
-                lockedBy: 'current-agent',
-                expiresAt: new Date(Date.now() + 60000).toISOString(),
-              },
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
-        );
-
-        const lockRes = await client.acquireLeaseLock(id);
-        expect(lockRes.isLocked).toBe(true);
-
-        // Release mock
-        mockFetch.mockResolvedValueOnce(
-          new Response(
-            JSON.stringify({
-              code: 0,
-              data: { isLocked: false, lockedBy: null },
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
-        );
-
-        const releaseRes = await client.releaseLeaseLock(id);
-        expect(releaseRes.isLocked).toBe(false);
-      }
-
-      expect(mockFetch).toHaveBeenCalledTimes(6);
+      const doc = await client.readDocument('doc-frozen');
+      expect(doc.isLocked).toBe(true);
+      expect(doc.lockedBy).toBe('user-alice');
+      expect(doc.lockReason).toBe('定稿发布冻结');
     });
   });
 

@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { CommentDto, DocPermission } from '@syncnote/shared';
+import { CommentDto, DocPermission, SharePermission } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { CreateCommentRequestDto } from './dto/create-comment.dto';
@@ -16,7 +16,29 @@ export class CommentService {
     private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
-  /** 发起全文评论或划词批注。 */
+  private toCommentDto(c: any, replies: CommentDto[] = []): CommentDto {
+    const isGuest = !c.authorId;
+    return {
+      id: c.id,
+      docId: c.docId,
+      parentId: c.parentId,
+      anchorMarkId: c.anchorMarkId,
+      content: c.content,
+      isResolved: c.isResolved,
+      authorId: c.authorId ?? null,
+      authorName: c.author?.username || c.guestName || '外链访客',
+      authorAvatar: c.author?.avatarUrl || null,
+      guestName: c.guestName ?? null,
+      isGuest,
+      replies,
+      createdAt:
+        c.createdAt instanceof Date ? c.createdAt.toISOString() : String(c.createdAt),
+      updatedAt:
+        c.updatedAt instanceof Date ? c.updatedAt.toISOString() : String(c.updatedAt),
+    };
+  }
+
+  /** 发起全文评论或划词批注。匿名访客使用独立访客字段，不向 user 表伪造用户。 */
   async createComment(
     docId: string,
     user: any,
@@ -42,15 +64,30 @@ export class CommentService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    // 外链只读模式拒绝写入评论
+    let shareId: string | null = null;
     if (user?.isShareGuest || sharePayload) {
       const sharePerm = sharePayload?.permission;
-      if (sharePerm !== 'COMMENT' && sharePerm !== 'EDIT') {
+      if (sharePerm !== SharePermission.COMMENT) {
         throw new ForbiddenException('受控外链无评论权限');
+      }
+      if (sharePayload?.shareToken) {
+        const shareRecord = await this.prisma.documentShare?.findUnique?.({
+          where: { shareToken: sharePayload.shareToken },
+          select: { id: true, permission: true, expiresAt: true },
+        });
+        if (shareRecord) {
+          if (
+            shareRecord.permission !== SharePermission.COMMENT ||
+            (shareRecord.expiresAt && shareRecord.expiresAt.getTime() <= Date.now())
+          ) {
+            throw new ForbiddenException('外链评论凭证已失效');
+          }
+          shareId = shareRecord.id;
+        }
       }
     }
 
-        if (dto.parentId) {
+    if (dto.parentId) {
       const parent = await this.prisma.comment.findUnique({
         where: { id: dto.parentId },
       });
@@ -59,26 +96,16 @@ export class CommentService {
       }
     }
 
-    // 确保匿名访客在外键约束表中具备记录
-    const authorId = (userId || `guest_${sharePayload?.shareToken || 'anon'}`).slice(0, 36);
-    if (user?.isShareGuest || !userId) {
-      const guestEmail = `guest_${authorId.replace(/[^a-zA-Z0-9_-]/g, '')}@syncnote.share`;
-      await this.prisma.user.upsert({
-        where: { id: authorId },
-        update: {},
-        create: {
-          id: authorId,
-          email: guestEmail,
-          username: user?.username || '外链访客',
-          passwordHash: 'GUEST_NO_PASSWORD',
-        },
-      });
-    }
+    const isAnonymousGuest = Boolean(user?.isShareGuest || !userId);
+    const sanitizedGuestName =
+      (dto.guestName || user?.username || '').trim().slice(0, 50) || '外链访客';
 
     const comment = await this.prisma.comment.create({
       data: {
         docId,
-        authorId,
+        authorId: isAnonymousGuest ? null : userId,
+        guestName: isAnonymousGuest ? sanitizedGuestName : null,
+        shareId,
         content: dto.content,
         parentId: dto.parentId || null,
         anchorMarkId: dto.anchorMarkId || null,
@@ -90,20 +117,7 @@ export class CommentService {
       },
     });
 
-    return {
-      id: comment.id,
-      docId: comment.docId,
-      parentId: comment.parentId,
-      anchorMarkId: comment.anchorMarkId,
-      content: comment.content,
-      isResolved: comment.isResolved,
-      authorId: comment.authorId,
-      authorName: comment.author?.username || '未知用户',
-      authorAvatar: comment.author?.avatarUrl || null,
-      replies: [],
-      createdAt: comment.createdAt.toISOString(),
-      updatedAt: comment.updatedAt.toISOString(),
-    };
+    return this.toCommentDto(comment, []);
   }
 
   /** 获取文档全量批注与树形回复列表。 */
@@ -142,20 +156,7 @@ export class CommentService {
     const roots: CommentDto[] = [];
 
     for (const c of comments) {
-      commentMap.set(c.id, {
-        id: c.id,
-        docId: c.docId,
-        parentId: c.parentId,
-        anchorMarkId: c.anchorMarkId,
-        content: c.content,
-        isResolved: c.isResolved,
-        authorId: c.authorId,
-        authorName: c.author?.username || '未知用户',
-        authorAvatar: c.author?.avatarUrl || null,
-        replies: [],
-        createdAt: c.createdAt.toISOString(),
-        updatedAt: c.updatedAt.toISOString(),
-      });
+      commentMap.set(c.id, this.toCommentDto(c, []));
     }
 
     for (const c of comments) {
@@ -209,10 +210,9 @@ export class CommentService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    // 外链只读模式拒绝写入评论
     if (user?.isShareGuest || sharePayload) {
       const sharePerm = sharePayload?.permission;
-      if (sharePerm !== 'COMMENT' && sharePerm !== 'EDIT') {
+      if (sharePerm !== SharePermission.COMMENT) {
         throw new ForbiddenException('受控外链无评论权限');
       }
     }
@@ -230,20 +230,7 @@ export class CommentService {
       },
     });
 
-    return {
-      id: updated.id,
-      docId: updated.docId,
-      parentId: updated.parentId,
-      anchorMarkId: updated.anchorMarkId,
-      content: updated.content,
-      isResolved: updated.isResolved,
-      authorId: updated.authorId,
-      authorName: updated.author?.username || '未知用户',
-      authorAvatar: updated.author?.avatarUrl || null,
-      replies: [],
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
-    };
+    return this.toCommentDto(updated, []);
   }
 
   /** 删除评论并级联清理其子回复。仅限作者、文档编辑者或管理员。 */
@@ -274,7 +261,7 @@ export class CommentService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    const isAuthor = Boolean(userId && comment.authorId === userId);
+    const isAuthor = Boolean(userId && comment.authorId && comment.authorId === userId);
 
     if (!isAuthor) {
       const canDelete =
@@ -289,7 +276,7 @@ export class CommentService {
       }
     }
 
-        const getDescendants = async (parentIds: string[]): Promise<string[]> => {
+    const getDescendants = async (parentIds: string[]): Promise<string[]> => {
       const children = await this.prisma.comment.findMany({
         where: { parentId: { in: parentIds } },
         select: { id: true },

@@ -78,4 +78,41 @@ export class AuditService {
       createdAt: log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt),
     }));
   }
+
+  async getDocumentAuditLogs(
+    docId: string,
+    query?: {
+      limit?: number;
+      offset?: number;
+    },
+  ): Promise<AuditLogDto[]> {
+    const logs = await this.prisma.auditLog.findMany({
+      where: { docId },
+      orderBy: { createdAt: 'desc' },
+      take: query?.limit ? Number(query.limit) : 50,
+      skip: query?.offset ? Number(query.offset) : 0,
+      include: {
+        user: {
+          select: { username: true, avatarUrl: true },
+        },
+        document: {
+          select: { title: true },
+        },
+      },
+    });
+
+    return logs.map((log: any) => ({
+      id: log.id,
+      workspaceId: log.workspaceId,
+      docId: log.docId,
+      docTitle: log.document?.title ?? null,
+      userId: log.userId,
+      username: log.user?.username ?? null,
+      userAvatar: log.user?.avatarUrl ?? null,
+      action: log.action,
+      details: log.details as Record<string, any> | null,
+      ipAddress: log.ipAddress,
+      createdAt: log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt),
+    }));
+  }
 }

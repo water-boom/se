@@ -1,39 +1,23 @@
 import { useState, useEffect, useRef } from 'react';
-import {
-  Plus,
-  Search,
-  Settings,
-  Star,
-  Trash2,
-  Users,
-  ChevronDown,
-  Check,
-  FolderPlus,
-  FileText,
-  PanelLeftOpen,
-  PanelLeftClose,
-  LayoutDashboard,
-} from 'lucide-react';
-import { DirectoryTree } from './components/Tree/DirectoryTree';
+import { PanelLeftOpen, Focus } from 'lucide-react';
 import { CollabEditor, CollabUser } from './components/Editor/CollabEditor';
 import { SearchModal } from './components/Modals/SearchModal';
 import { ShareModal } from './components/Modals/ShareModal';
-import { VersionDrawer } from './components/Modals/VersionDrawer';
-import { CommentsDrawer } from './components/Modals/CommentsDrawer';
+import { RightDrawerHost } from './components/Drawers/RightDrawerHost';
 import { TrashModal } from './components/Modals/TrashModal';
 import { SettingsModal, SettingsTab } from './components/Settings/SettingsModal';
 import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
+import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import {
   kbStore,
   ExtendedDocNode,
 } from './services/knowledgeBaseStore';
-import { apiClient } from './services/apiClient';
+import { useDrawerStore } from './stores/drawerStore';
+import { apiClient, ApiRequestError } from './services/apiClient';
 import { downloadDocument, ExportFormat } from './services/downloadDocument';
 import { AuthScreen } from './components/AuthScreen';
-import { ApiRequestError } from './services/apiClient';
-import { UserProfile } from '@syncnote/shared';
+import { UserProfile, UserRole } from '@syncnote/shared';
 import { PublicSharePage } from './components/PublicSharePage';
-import { BrandMark } from './components/BrandMark';
 
 export default function App() {
   const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
@@ -64,9 +48,9 @@ function AuthenticatedApp() {
   if (authState === 'unavailable') return (
     <main className="p-8 text-sm">
       无法连接后端服务（PostgreSQL/Redis 未就绪）。{' '}
-      <button className="text-blue-600 mr-3 underline" onClick={() => { setAuthState('checking'); setRetry((n) => n + 1); }}>重试连接</button>
+      <button className="text-[var(--nt-accent)] mr-3 underline" onClick={() => { setAuthState('checking'); setRetry((n) => n + 1); }}>重试连接</button>
       <button
-        className="text-white bg-[#287d67] px-3 py-1.5 rounded text-xs font-medium hover:bg-blue-600 transition-colors"
+        className="text-white bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] px-3 py-1.5 rounded-md text-xs font-medium transition-colors"
         onClick={() => authenticate({
           id: 'user-demo',
           username: '体验用户',
@@ -97,8 +81,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     return {
       id: user?.id || 'user-current',
       name: user?.username || 'Alex (我)',
-      color: '#2563eb',
-      avatar: user?.avatarUrl || '/avatars/blue.svg',
+      color: '#B8422C',
+      avatar: user?.avatarUrl || '/avatars/slate.svg',
     };
   });
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -136,11 +120,11 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     }
   };
 
-  // Modals visibility state
+  // Modals & mutually exclusive Right Drawer state
   const [searchOpen, setSearchOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(() => initialModal === 'share');
-  const [versionsOpen, setVersionsOpen] = useState(() => initialModal === 'version');
-  const [commentsOpen, setCommentsOpen] = useState(() => initialModal === 'comments');
+  const { activeDrawer, setActiveDrawer, toggleDrawer, closeDrawer } = useDrawerStore();
+  const [selectedTagFilter, setSelectedTagFilter] = useState<string>('');
   const [settingsOpen, setSettingsOpen] = useState(() => initialModal === 'settings');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(() => initialTab || 'general');
   const [trashOpen, setTrashOpen] = useState(() => initialModal === 'trash');
@@ -160,9 +144,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     if (selectedDocId && selectedNode) {
-      document.title = `${selectedNode.title || '无标题文档'} · SyncNote`;
+      document.title = `${selectedNode.title || '无标题文稿'} · SyncNote`;
     } else {
-      document.title = '工作空间概览 · SyncNote';
+      document.title = '工作台概览 · SyncNote';
     }
   }, [selectedDocId, selectedNode?.title]);
 
@@ -194,9 +178,11 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         setSettingsOpen(true);
         if (tabParam) setSettingsTab(tabParam);
       } else if (modalParam === 'comments') {
-        setCommentsOpen(true);
+        setActiveDrawer('comments');
       } else if (modalParam === 'version') {
-        setVersionsOpen(true);
+        setActiveDrawer('versions');
+      } else if (modalParam === 'audit') {
+        setActiveDrawer('audit');
       } else if (modalParam === 'share') {
         setShareOpen(true);
       } else if (modalParam === 'trash') {
@@ -208,8 +194,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         setCurrentUser({
           id: user.id,
           name: user.username,
-          color: '#2563eb',
-          avatar: user.avatarUrl || '/avatars/blue.svg',
+          color: '#B8422C',
+          avatar: user.avatarUrl || '/avatars/slate.svg',
         });
       }
     });
@@ -349,10 +335,15 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       (lockState.lockedBy === myUserId ||
         lockState.lockedBy === 'user-current' ||
         (apiClient.getCurrentUser()?.id && lockState.lockedBy === apiClient.getCurrentUser()?.id));
+    const canAdminUnlock =
+      activeWorkspace?.role === UserRole.OWNER || activeWorkspace?.role === UserRole.ADMIN;
     try {
-      if (isLockedByMe) {
+      if (lockState.isLocked) {
+        if (!isLockedByMe && !canAdminUnlock) {
+          throw new Error('仅加锁本人或空间管理员/所有者可解除定稿锁');
+        }
         await kbStore.unlock(docId, myUserId);
-      } else if (!lockState.isLocked) {
+      } else {
         await kbStore.acquireLock(docId, myUserId, currentUser.name);
       }
       refreshTree();
@@ -371,6 +362,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   };
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
+  const [isFocusMode, setIsFocusMode] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     if (typeof window === 'undefined') return 280;
     const saved = localStorage.getItem('syncnote:sidebar-width');
@@ -416,12 +408,17 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     }
   };
 
-  // Keyboard shortcuts (Cmd/Ctrl + \ to toggle sidebar, Cmd/Ctrl + K for search)
+  // Keyboard shortcuts (Cmd/Ctrl + \ to toggle sidebar, Cmd/Ctrl + . to toggle Focus Mode, Cmd/Ctrl + K for search)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
         e.preventDefault();
+        setIsFocusMode(false);
         setIsSidebarOpen((prev) => !prev);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === '.') {
+        e.preventDefault();
+        setIsFocusMode((prev) => !prev);
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -433,330 +430,119 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   }, []);
 
   return (
-    <div className="sn-shell flex h-screen w-screen overflow-hidden bg-white text-[#263c35] select-none">
+    <div className="sn-shell flex h-screen w-screen overflow-hidden bg-[var(--nt-canvas)] text-[var(--nt-ink)] select-none">
       {/* Modern Web Guidance: Skip Link for Keyboard & Screen Reader Accessibility */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:bg-[#287d67] focus:text-white focus:rounded focus:shadow-md focus:text-xs focus:font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#287d67]"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:bg-[var(--nt-accent)] focus:text-white focus:rounded focus:shadow-md focus:text-xs focus:font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[var(--nt-accent)]"
       >
         跳至正文内容 (Skip to main content)
       </a>
 
-      {/* Left Sidebar (Notion Paper #f2f5f0) */}
-      {isSidebarOpen && <button className="sn-sidebar-backdrop" aria-label="关闭侧边栏" onClick={() => setIsSidebarOpen(false)} />}
-      <aside
-        aria-hidden={!isSidebarOpen}
-        {...(!isSidebarOpen ? { inert: '' } : {})}
-        style={{
-          width: isSidebarOpen ? `${sidebarWidth}px` : 0,
+      <LeftSidebar
+        isOpen={isSidebarOpen && !isFocusMode}
+        sidebarWidth={sidebarWidth}
+        isResizing={isResizingSidebar}
+        activeWorkspace={activeWorkspace}
+        allWorkspaces={allWorkspaces}
+        wsDropdownOpen={wsDropdownOpen}
+        selectedDocId={selectedDocId}
+        isCreatingDoc={isCreatingDoc}
+        isFocusMode={isFocusMode}
+        favorites={favorites}
+        tags={kbStore.getTags()}
+        selectedTagFilter={selectedTagFilter}
+        treeData={treeData}
+        filteredDocs={
+          selectedTagFilter
+            ? kbStore.getAllDocs().filter((d) => d.tags?.includes(selectedTagFilter))
+            : treeData
+        }
+        trashCount={trashCount}
+        currentUser={currentUser}
+        onCloseSidebar={() => setIsSidebarOpen(false)}
+        onToggleWsDropdown={() => setWsDropdownOpen((prev) => !prev)}
+        onSelectWorkspace={handleSelectWorkspace}
+        onOpenNewWorkspace={() => {
+          setWsDropdownOpen(false);
+          setNewWsPromptOpen(true);
         }}
-        className={`sn-sidebar relative ${
-          isResizingSidebar ? 'transition-none select-none' : 'transition-[width] duration-200 ease-in-out'
-        } bg-[#f2f5f0] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
-          isSidebarOpen ? 'border-r border-[#dfe7e0]' : 'border-r-0'
-        }`}
-      >
-        <div
-          style={{ width: `${sidebarWidth}px` }}
-          className="sn-sidebar-inner h-full flex flex-col justify-between min-h-0 select-none"
-        >
-          <div className="flex flex-col min-h-0 flex-1">
-            <button className="sn-sidebar-brand" onClick={() => { setSelectedDocId(''); if (window.innerWidth < 1024) setIsSidebarOpen(false); }} aria-label="SyncNote 空间主页">
-              <BrandMark /><span>SyncNote<span className="sn-brand-caption">团队知识工作空间</span></span><span className="sn-brand-dot" />
-            </button>
-            {/* Workspace Switcher Header */}
-            <div className="sn-workspace-switcher relative border-b border-[#dfe7e0]">
-              <div className="flex items-center justify-between px-3 py-2.5">
-                <button
-                  type="button"
-                  onClick={() => setWsDropdownOpen((prev) => !prev)}
-                  className="flex items-center gap-2 px-1.5 py-1 -ml-1 rounded hover:bg-[#e5eee7] transition-colors duration-150 flex-1 min-w-0 text-left"
-                >
-                  <div className="w-5 h-5 rounded bg-[#263c35] flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
-                    {activeWorkspace?.icon || 'SN'}
-                  </div>
-                  <div className="truncate min-w-0">
-                    <div className="text-xs font-semibold text-[#263c35] truncate flex items-center gap-1">
-                      <span>{activeWorkspace?.name || 'SyncNote 团队空间'}</span>
-                      <ChevronDown size={11} className="text-[#9aa59d]" />
-                    </div>
-                  </div>
-                </button>
+        onOpenSettings={(tab) => {
+          setWsDropdownOpen(false);
+          setSettingsTab(tab);
+          setSettingsOpen(true);
+        }}
+        onNavigateHome={() => {
+          setIsFocusMode(false);
+          setSelectedDocId('');
+          if (window.innerWidth < 1024) setIsSidebarOpen(false);
+        }}
+        onOpenSearch={() => setSearchOpen(true)}
+        onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
+        onSelectTagFilter={setSelectedTagFilter}
+        onSelectDoc={navigateToDoc}
+        onAddDoc={(parentId) => handleAddDoc(parentId)}
+        onMoveDoc={handleMoveDoc}
+        onRenameDoc={handleRenameDoc}
+        onDeleteDoc={handleDeleteDoc}
+        onToggleFavorite={handleToggleFavorite}
+        onToggleLock={handleToggleLock}
+        onToggleRestricted={handleToggleRestricted}
+        onOpenTrash={() => setTrashOpen(true)}
+        onLogout={onLogout}
+        onSplitterMouseDown={handleSplitterMouseDown}
+        onResetSidebarWidth={handleResetSidebarWidth}
+      />
 
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => handleAddDoc(null)}
-                    disabled={isCreatingDoc}
-                    className="p-1 hover:bg-[#e5eee7] rounded text-[#748079] hover:text-[#263c35] disabled:opacity-40 transition-colors duration-150"
-                    title="新建根页面"
-                  >
-                    <Plus size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsSidebarOpen(false)}
-                    className="p-1 hover:bg-[#e5eee7] rounded text-[#748079] hover:text-[#263c35] transition-colors duration-150"
-                    title="收起侧边栏 (Ctrl+\)"
-                  >
-                    <PanelLeftClose size={15} />
-                  </button>
-                </div>
-              </div>
-
-            {/* Workspace Dropdown Menu */}
-            {wsDropdownOpen && (
-              <div className="absolute left-2 right-2 top-full mt-1.5 bg-white/95 backdrop-blur-md border border-[#e2e8e1] rounded-xl shadow-[0_12px_36px_-6px_rgba(28,63,45,0.18)] py-1.5 z-40 text-xs text-[#203d32] animate-in fade-in zoom-in-95 duration-100">
-                <div className="px-3 py-1 text-[11px] font-semibold text-[#78867d] uppercase tracking-wider">
-                  切换工作空间
-                </div>
-                {allWorkspaces.map((ws) => (
-                  <button
-                    key={ws.id}
-                    type="button"
-                    onClick={() => handleSelectWorkspace(ws.id)}
-                    className="w-full px-3 py-2 text-left flex items-center justify-between hover:bg-[#e6f0e8] hover:text-[#195a47] transition-colors duration-150"
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      <span>{ws.icon || '📁'}</span>
-                      <span className="truncate">{ws.name}</span>
-                    </div>
-                    {ws.id === activeWorkspace?.id && <Check size={14} className="text-[#287d67] flex-shrink-0" />}
-                  </button>
-                ))}
-
-                <div className="my-1.5 border-t border-[#e2e8e1]" />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWsDropdownOpen(false);
-                    setNewWsPromptOpen(true);
-                  }}
-                  className="w-full px-3 py-2 text-left text-[#195a47] hover:bg-[#e6f0e8] flex items-center gap-2 font-medium transition-colors duration-150"
-                >
-                  <FolderPlus size={14} />
-                  <span>新建工作空间</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWsDropdownOpen(false);
-                    setSettingsTab('members');
-                    setSettingsOpen(true);
-                  }}
-                  className="w-full px-3 py-2 text-left text-[#203d32] hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2 transition-colors duration-150"
-                >
-                  <Users size={14} className="text-[#78867d]" />
-                  <span>成员与权限设置</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWsDropdownOpen(false);
-                    setSettingsTab('general');
-                    setSettingsOpen(true);
-                  }}
-                  className="w-full px-3 py-2 text-left text-[#203d32] hover:bg-[#e6f0e8] hover:text-[#195a47] flex items-center gap-2 transition-colors duration-150"
-                >
-                  <Settings size={14} className="text-[#78867d]" />
-                  <span>工作空间属性设置</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Quick Home & Search Entries */}
-          <div className="sn-sidebar-shortcuts px-3 pt-2 pb-1 space-y-1">
-            <button
-              type="button"
-              onClick={() => { setSelectedDocId(''); if (window.innerWidth < 1024) setIsSidebarOpen(false); }}
-              className={`sn-home-link ${!selectedDocId ? 'is-active' : ''} w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded transition-colors duration-150 ${
-                !selectedDocId
-                  ? 'bg-[#e5eee7] text-[#263c35] font-semibold'
-                  : 'text-[#263c35] hover:bg-[#e5eee7]'
-              }`}
-            >
-              <LayoutDashboard size={14} className={!selectedDocId ? 'text-[#287d67]' : 'text-[#748079]'} />
-              <span>空间主页</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              className="sn-sidebar-search w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-[#748079] bg-transparent hover:bg-[#e5eee7] border border-[#dfe7e0] rounded hover:text-[#263c35] transition-colors duration-150"
-            >
-              <div className="flex items-center gap-2 truncate">
-                <Search size={13} className="text-[#9aa59d]" />
-                <span>搜索知识库</span>
-              </div>
-              <kbd className="px-1.5 py-0.2 text-[10px] bg-white text-[#748079] rounded border border-[#dfe7e0] font-mono shadow-none">
-                Ctrl K
-              </kbd>
-            </button>
-          </div>
-
-          {/* Favorites Partition */}
-          {favorites.length > 0 && (
-            <div className="px-2 pt-2 pb-1">
-              <div className="text-[10px] font-semibold text-[#748079] uppercase tracking-wider px-2 py-1 flex items-center gap-1">
-                <Star size={10} className="text-amber-500 fill-amber-500" />
-                <span>收藏夹 ({favorites.length})</span>
-              </div>
-              <div className="space-y-0.5">
-                {favorites.map((fav) => (
-                  <button
-                    key={fav.id}
-                    type="button"
-                    onClick={() => navigateToDoc(fav.id)}
-                    className={`w-full text-left px-2 py-1 text-xs rounded flex items-center gap-1.5 truncate transition-colors duration-150 ${
-                      selectedDocId === fav.id
-                        ? 'bg-[#e5eee7] text-[#263c35] font-medium'
-                        : 'text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35]'
-                    }`}
-                  >
-                    {fav.icon ? (
-                      <span className="text-xs leading-none select-none flex-shrink-0">{fav.icon}</span>
-                    ) : (
-                      <FileText size={13} className="text-amber-500 flex-shrink-0" />
-                    )}
-                    <span className="truncate">{fav.title}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Directory Tree Partition */}
-          <div className="flex-1 overflow-y-auto px-2 min-h-0 pt-1">
-            <DirectoryTree
-              nodes={treeData}
-              selectedDocId={selectedDocId}
-              currentUserId={currentUser.id}
-              tags={kbStore.getTags()}
-              onSelectDoc={navigateToDoc}
-              onAddDoc={handleAddDoc}
-              isCreatingDoc={isCreatingDoc}
-              onMoveDoc={handleMoveDoc}
-              onRenameDoc={handleRenameDoc}
-              onDeleteDoc={handleDeleteDoc}
-              onToggleFavorite={handleToggleFavorite}
-              onToggleLock={handleToggleLock}
-              onToggleRestricted={handleToggleRestricted}
-            />
-          </div>
-        </div>
-
-        {/* Footer Area: Trash & Profile */}
-        <div className="p-2 border-t border-[#e2e8e1] bg-[#f7f9f5] space-y-1">
-          {/* Trash Can Entry with Orphan Rescue */}
-          <button
-            type="button"
-            onClick={() => setTrashOpen(true)}
-            className="w-full px-2.5 py-1.5 text-xs text-[#78867d] hover:bg-[#e6f0e8] hover:text-[#203d32] rounded-md flex items-center justify-between transition-colors duration-150"
-          >
-            <div className="flex items-center gap-2">
-              <Trash2 size={13} className="text-[#78867d]" />
-              <span>回收站</span>
-            </div>
-            {trashCount > 0 && (
-              <span className="px-1.5 py-0.5 bg-[#e6f0e8] text-[#195a47] font-semibold rounded font-mono text-[11px]">
-                {trashCount}
-              </span>
-            )}
-          </button>
-
-          {/* User Profile Footer */}
-          <div className="sn-sidebar-profile p-2 flex items-center justify-between text-xs text-[#78867d] border-t border-[#e2e8e1] pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                setSettingsTab('profile');
-                setSettingsOpen(true);
-              }}
-              className="flex items-center gap-2 min-w-0 hover:bg-[#e6f0e8] rounded-md px-1.5 py-1 transition-colors duration-150 text-left cursor-pointer"
-              title="个人中心与账号设置"
-            >
-              <img
-                src={currentUser.avatar}
-                alt={currentUser.name}
-                className="w-5 h-5 rounded-full object-cover flex-shrink-0 border border-[#e2e8e1]"
-              />
-              <span className="truncate font-medium text-[#203d32]">{currentUser.name}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSettingsTab('general');
-                setSettingsOpen(true);
-              }}
-              className="p-1 hover:bg-[#e6f0e8] rounded-md text-[#78867d] hover:text-[#203d32] transition-colors duration-150"
-              title="系统与空间设置中心"
-            >
-              <Settings size={13} />
-            </button>
-            <button type="button" onClick={onLogout} className="text-xs text-[#78867d] hover:text-[#203d32]" title="退出当前账号">退出</button>
-          </div>
-        </div>
-        </div>
-
-        {/* Elastic Resizable Splitter Handle */}
-        {isSidebarOpen && (
-          <div
-            onMouseDown={handleSplitterMouseDown}
-            onDoubleClick={handleResetSidebarWidth}
-            title="拖动调整侧栏宽度 (220px~460px)，双击重置为 280px"
-            className={`absolute right-0 top-0 bottom-0 w-2 cursor-col-resize z-40 group flex items-center justify-center transition-colors ${
-              isResizingSidebar ? 'bg-[#287d67]/20' : 'hover:bg-[#287d67]/15'
-            }`}
-          >
-            <div
-              className={`w-[2px] h-full transition-colors ${
-                isResizingSidebar ? 'bg-[#287d67]' : 'group-hover:bg-[#287d67]/60'
-              }`}
-            />
-            {isResizingSidebar && (
-              <div className="fixed left-1/2 top-4 -translate-x-1/2 bg-[#203d32] text-white text-[11px] font-mono px-2.5 py-1 rounded-md shadow-lg pointer-events-none z-50">
-                侧栏宽度: {sidebarWidth}px
-              </div>
-            )}
-          </div>
-        )}
-      </aside>
-
-      {/* Floating Reopen Sidebar Button (Visible whenever sidebar is closed, ensuring sidebar NEVER disappears) */}
-      {!isSidebarOpen && (
+      {!isSidebarOpen && !isFocusMode && !selectedDocId && (
         <button
           type="button"
           onClick={() => setIsSidebarOpen(true)}
-          className="sn-sidebar-reopen fixed top-2 left-3 z-40 px-2 py-1.5 rounded-md bg-white/95 hover:bg-[#efefed] text-[#748079] hover:text-[#263c35] transition-all shadow-xs border border-[rgba(55,53,47,0.14)] flex items-center gap-1.5 text-xs font-medium group select-none backdrop-blur-xs"
+          className="sn-sidebar-reopen fixed top-2.5 left-3 z-40 px-2 py-1.5 rounded-md bg-[var(--nt-canvas)]/95 hover:bg-[var(--nt-hover)] text-[var(--nt-muted)] hover:text-[var(--nt-ink)] transition-all shadow-xs border border-[var(--nt-line)] flex items-center gap-1.5 text-xs font-medium group select-none backdrop-blur-xs"
           title="展开侧边栏 (Ctrl+\)"
         >
-          <PanelLeftOpen size={15} className="text-[#748079] group-hover:text-[#263c35]" />
-          <span className="hidden sm:inline text-[11px] text-[#748079] group-hover:text-[#263c35]">展开侧边栏</span>
+          <PanelLeftOpen size={15} />
+          <span className="hidden sm:inline text-[11px]">展开侧边栏</span>
         </button>
       )}
 
-      {/* Main Document Content Area (Notion White Canvas) */}
-      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col h-full overflow-hidden bg-white relative outline-none">
+      {isFocusMode && (
+        <button
+          type="button"
+          onClick={() => setIsFocusMode(false)}
+          className="fixed bottom-4 right-5 z-50 px-3 py-1.5 rounded-full bg-[var(--nt-canvas)]/92 hover:bg-[var(--nt-hover)] text-[var(--nt-muted)] hover:text-[var(--nt-ink)] border border-[var(--nt-line)] shadow-md backdrop-blur-md flex items-center gap-1.5 text-xs font-medium transition-colors"
+          title="退出专注写作模式 (Ctrl+.)"
+        >
+          <Focus size={13} className="text-[var(--nt-accent)]" />
+          <span>退出专注模式</span>
+          <span className="kbd-key">Ctrl .</span>
+        </button>
+      )}
+
+      {/* Main Document Content Area */}
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col h-full overflow-hidden bg-[var(--nt-canvas)] relative outline-none">
         {selectedDocId && selectedNode ? (
           <CollabEditor
             key={selectedDocId}
             docId={selectedDocId}
             token={kbStore.getToken() || undefined}
-            title={selectedNode.title || 'SyncNote'}
+            title={selectedNode.title || '无标题文稿'}
             currentUser={currentUser}
+            currentUserRole={activeWorkspace?.role}
             isFavorite={selectedNode.isFavorite}
-            workspaceName={activeWorkspace?.name || 'SyncNote 团队空间'}
+            workspaceName={activeWorkspace?.name || 'SyncNote 工作空间'}
             isSidebarOpen={isSidebarOpen}
+            isFocusMode={isFocusMode}
             onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+            onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
             onToggleFavorite={() => handleToggleFavorite(selectedDocId)}
             onTitleChange={(newTitle) => handleRenameDoc(selectedDocId, newTitle)}
             onOpenShare={() => setShareOpen(true)}
-            onOpenVersions={() => setVersionsOpen(true)}
-            onOpenComments={() => setCommentsOpen(true)}
+            onOpenVersions={() => toggleDrawer('versions')}
+            onOpenComments={() => toggleDrawer('comments')}
+            onOpenAudit={() => toggleDrawer('audit')}
+            onOpenAttachments={() => toggleDrawer('attachments')}
+            onOpenSearch={() => setSearchOpen(true)}
             onExport={handleExport}
             commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
             onSelectDoc={navigateToDoc}
@@ -790,19 +576,15 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onClose={() => setShareOpen(false)}
       />
 
-      <VersionDrawer
-        isOpen={versionsOpen}
+      <RightDrawerHost
+        activeDrawer={activeDrawer}
         docId={selectedDocId}
         docTitle={selectedNode?.title || '当前文档'}
-        onClose={() => setVersionsOpen(false)}
+        canViewHistory={activeWorkspace?.role !== UserRole.VIEWER}
+        canEdit={activeWorkspace?.role !== UserRole.VIEWER}
+        isLocked={Boolean(selectedNode?.isLocked)}
+        onClose={closeDrawer}
         onVersionRestored={refreshTree}
-      />
-
-      <CommentsDrawer
-        isOpen={commentsOpen}
-        docId={selectedDocId}
-        docTitle={selectedNode?.title || '当前文档'}
-        onClose={() => setCommentsOpen(false)}
       />
 
       <SettingsModal
@@ -814,8 +596,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           setCurrentUser({
             id: user.id,
             name: user.username,
-            color: '#2563eb',
-            avatar: user.avatarUrl || '/avatars/blue.svg',
+            color: '#B8422C',
+            avatar: user.avatarUrl || '/avatars/slate.svg',
           });
         }}
         onWorkspaceUpdated={(ws) => {
@@ -846,46 +628,46 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
       {/* Create Workspace Modal */}
       {newWsPromptOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
           <form
             onSubmit={handleCreateWorkspace}
-            className="w-full max-w-sm bg-white rounded border border-[#dfe7e0] shadow-[0_8px_24px_rgba(15,15,15,0.12)] p-6 space-y-4"
+            className="nt-popover w-full max-w-sm p-6 space-y-4"
           >
-            <h3 className="text-sm font-semibold text-[#263c35]">新建团队工作空间</h3>
+            <h3 className="text-sm font-semibold text-[var(--nt-ink)]">新建团队工作空间</h3>
             <div>
-              <label className="block text-xs font-medium text-[#748079] mb-1">空间名称</label>
+              <label className="block text-xs font-medium text-[var(--nt-muted)] mb-1">空间名称</label>
               <input
                 type="text"
                 required
                 value={newWsName}
                 onChange={(e) => setNewWsName(e.target.value)}
                 placeholder="例如：市场运营知识库"
-                className="w-full px-3 py-1.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35]"
+                className="nt-input w-full px-3 py-1.5 text-xs"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#748079] mb-1">空间网址标识 (英文简称，用于链接)</label>
+              <label className="block text-xs font-medium text-[var(--nt-muted)] mb-1">空间网址标识 (英文简称，用于链接)</label>
               <input
                 type="text"
                 required
                 value={newWsSlug}
                 onChange={(e) => setNewWsSlug(e.target.value)}
                 placeholder="例如：marketing 或 team"
-                className="w-full px-3 py-1.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] font-mono text-[#263c35]"
+                className="nt-input w-full px-3 py-1.5 text-xs font-mono"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setNewWsPromptOpen(false)}
-                className="px-3 py-1.5 text-xs text-[#748079] hover:bg-[#e5eee7] hover:text-[#263c35] rounded transition-colors duration-150"
+                className="px-3 py-1.5 text-xs text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] rounded-md transition-colors duration-150"
               >
                 取消
               </button>
               <button
                 type="submit"
                 disabled={isCreatingWorkspace}
-                className="px-4 py-1.5 bg-[#287d67] text-white rounded text-xs font-medium hover:bg-[#1e6754] disabled:opacity-40 transition-colors duration-150"
+                className="px-4 py-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white rounded-md text-xs font-medium disabled:opacity-40 transition-colors duration-150"
               >
                 {isCreatingWorkspace ? '创建中…' : '确认创建'}
               </button>

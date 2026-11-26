@@ -83,7 +83,7 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
       updatedAt: new Date().toISOString(),
     } as any);
     vi.spyOn(apiClient, 'acquireLock').mockResolvedValue({
-      docId: 'doc-1', isLocked: true, lockedBy: 'user-tester', lockedAt: new Date().toISOString(), expiresInSeconds: 60,
+      docId: 'doc-1', isLocked: true, lockedBy: 'user-tester', lockedAt: new Date().toISOString(), lockReason: null,
     });
     vi.spyOn(apiClient, 'releaseLock').mockResolvedValue({ success: true });
     const doc = await kbStore.createDoc(null, '锁状态联动测试页面');

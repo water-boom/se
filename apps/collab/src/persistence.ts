@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import { prisma } from './auth.js';
 import { proseMirrorAstToYDoc, yDocToProseMirrorAstAndMd } from './serializer.js';
 
-const YJS_STATE_KEY = '_syncnoteYjsState';
+const LEGACY_YJS_STATE_KEY = '_syncnoteYjsState';
 
 export class PersistenceManager {
   private timers: Map<string, NodeJS.Timeout> = new Map();
@@ -25,7 +25,7 @@ export class PersistenceManager {
         maxRetriesPerRequest: 1,
         enableOfflineQueue: false,
       });
-      this.redisClient.on('error', () => {}); // swallow unhandled in disconnected state
+      this.redisClient.on('error', () => {});
     } catch {
       this.redisClient = null;
     }
@@ -63,62 +63,130 @@ export class PersistenceManager {
   public async loadDocument(docId: string): Promise<Y.Doc> {
     const record = await prisma.document.findUnique({
       where: { id: docId },
-      select: { contentAst: true, contentMd: true, isDeleted: true },
+      select: {
+        contentAst: true,
+        contentMd: true,
+        isDeleted: true,
+        collabState: {
+          select: {
+            yjsState: true,
+            collabRevision: true,
+          },
+        },
+      },
     });
     if (!record || record.isDeleted) throw new Error('Document not found or deleted');
+
     const ast = record.contentAst as any;
-    const state = ast?.[YJS_STATE_KEY];
-    if (state !== undefined) {
-      if (typeof state !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(state) || !state) {
+    const collabState = (record as any).collabState;
+
+    if (collabState?.yjsState) {
+      const stateBytes = Buffer.from(collabState.yjsState);
+      if (stateBytes.length === 0) throw new Error('Invalid stored Yjs state');
+      const ydoc = new Y.Doc();
+      Y.applyUpdate(ydoc, stateBytes);
+      this.revisions.set(ydoc, collabState.collabRevision ?? null);
+      return ydoc;
+    }
+
+    // Legacy fallback if older rows still contain inline base64 Yjs payload
+    const legacyState = ast?.[LEGACY_YJS_STATE_KEY];
+    if (legacyState !== undefined) {
+      if (
+        typeof legacyState !== 'string' ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(legacyState) ||
+        !legacyState
+      ) {
         throw new Error('Invalid stored Yjs state');
       }
       const ydoc = new Y.Doc();
-      Y.applyUpdate(ydoc, Buffer.from(state, 'base64'));
-      this.revisions.set(ydoc, ast?._syncnoteResetId ?? null);
+      Y.applyUpdate(ydoc, Buffer.from(legacyState, 'base64'));
+      this.revisions.set(ydoc, collabState?.collabRevision ?? ast?._syncnoteResetId ?? null);
       return ydoc;
     }
+
     if ((!ast?.content || ast.content.length === 0) && record.contentMd) {
       throw new Error('Document has Markdown content but no recoverable AST');
     }
-    const ydoc = proseMirrorAstToYDoc(ast);
-    this.revisions.set(ydoc, ast?._syncnoteResetId ?? null);
+
+    const cleanAst = { ...(ast || { type: 'doc', content: [] }) };
+    delete cleanAst._syncnoteYjsState;
+    delete cleanAst._syncnoteResetId;
+
+    const ydoc = proseMirrorAstToYDoc(cleanAst);
+    this.revisions.set(ydoc, collabState?.collabRevision ?? ast?._syncnoteResetId ?? null);
     return ydoc;
   }
 
   public async saveDocument(docId: string, ydoc: Y.Doc): Promise<void> {
-    // Capture a consistent snapshot before waiting for earlier writes.
     const { ast, md } = yDocToProseMirrorAstAndMd(ydoc);
-    const contentAst = { ...ast, [YJS_STATE_KEY]: Buffer.from(Y.encodeStateAsUpdate(ydoc)).toString('base64') };
+    const yjsStateBytes = Buffer.from(Y.encodeStateAsUpdate(ydoc));
     const previous = this.saves.get(docId) || Promise.resolve();
-    const save = previous.catch(() => {}).then(async () => {
-      await (prisma as any).$transaction(async (tx: any) => {
-        // 串行化落盘队列，避免已退出的协同房间覆盖新恢复的版本快照
-        const rows = await tx.$queryRaw`SELECT content_ast, is_deleted FROM document WHERE id = ${docId} FOR UPDATE`;
-        const current = rows[0];
-        if (!current || current.is_deleted) throw new Error('Document not found or deleted');
-        const revision = current.content_ast?._syncnoteResetId ?? null;
-        if (revision !== (this.revisions.get(ydoc) ?? null)) return;
-        if (revision) (contentAst as any)._syncnoteResetId = revision;
-        await tx.document.update({
-          where: { id: docId },
-          data: {
-            contentAst,
-            contentMd: md,
-            updatedAt: new Date(),
-          },
+    const save = previous
+      .catch(() => {})
+      .then(async () => {
+        let skipped = false;
+        await (prisma as any).$transaction(async (tx: any) => {
+          const rows = await tx.$queryRaw`
+            SELECT d.is_deleted, d.is_locked, cs.collab_revision
+            FROM document d
+            LEFT JOIN document_collab_state cs ON cs.doc_id = d.id
+            WHERE d.id = ${docId}
+            FOR UPDATE OF d
+          `;
+          const current = rows[0];
+          if (!current || current.is_deleted) {
+            throw new Error('Document not found or deleted');
+          }
+          if (current.is_locked) {
+            skipped = true;
+            return;
+          }
+          const revision = current.collab_revision ?? null;
+          if (revision !== (this.revisions.get(ydoc) ?? null)) {
+            skipped = true;
+            return;
+          }
+
+          await tx.document.update({
+            where: { id: docId },
+            data: {
+              contentAst: ast,
+              contentMd: md,
+              updatedAt: new Date(),
+            },
+          });
+
+          if (tx.documentCollabState?.upsert) {
+            await tx.documentCollabState.upsert({
+              where: { docId },
+              create: {
+                docId,
+                yjsState: yjsStateBytes,
+                ...(revision ? { collabRevision: revision } : {}),
+              },
+              update: {
+                yjsState: yjsStateBytes,
+              },
+            });
+          }
         });
+
+        if (skipped) return;
+
+        try {
+          if (this.redisClient?.status === 'wait') await this.redisClient.connect();
+          if (this.redisClient?.status === 'ready') {
+            await this.redisClient.publish(
+              'channel:doc:index',
+              JSON.stringify({ docId, updatedAt: new Date().toISOString() }),
+            );
+          }
+        } catch (err) {
+          console.warn(`Failed to notify search index for document ${docId}:`, err);
+        }
       });
 
-      try {
-        if (this.redisClient?.status === 'wait') await this.redisClient.connect();
-        if (this.redisClient?.status === 'ready') await this.redisClient.publish(
-          'channel:doc:index',
-          JSON.stringify({ docId, updatedAt: new Date().toISOString() }),
-        );
-      } catch (err) {
-        console.warn(`Failed to notify search index for document ${docId}:`, err);
-      }
-    });
     this.saves.set(docId, save);
     try {
       await save;

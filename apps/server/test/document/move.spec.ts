@@ -792,7 +792,7 @@ describe('Document Move & Reorder Module (PATCH /api/v1/documents/:docId/move)',
       expect(res.body.message).toContain('锁定');
     });
 
-    it('13. Lock check: document locked by CURRENT user is allowed to be moved', async () => {
+    it('13. Freeze Lock check: document locked even by CURRENT user cannot be moved until unlocked', async () => {
       const { token: ownerToken, user: owner } = await registerAndLogin('owner-lock3@test.com', UserRole.OWNER);
 
       const ws = (await request(app.getHttpServer())
@@ -805,7 +805,7 @@ describe('Document Move & Reorder Module (PATCH /api/v1/documents/:docId/move)',
         .set('Authorization', `Bearer ${ownerToken}`)
         .send({ workspaceId: ws.id, title: 'My Locked Doc' })).body.data;
 
-      // Current user locks the document
+      // Current user locks the document (Freeze Lock)
       const docInDb = mockDocuments.get(doc.id);
       docInDb.isLocked = true;
       docInDb.lockedBy = owner.id;
@@ -817,7 +817,17 @@ describe('Document Move & Reorder Module (PATCH /api/v1/documents/:docId/move)',
           targetParentId: null,
         });
 
-      expect(res.status).toBe(HttpStatus.OK);
+      expect(res.status).toBe(HttpStatus.FORBIDDEN);
+
+      docInDb.isLocked = false;
+      docInDb.lockedBy = null;
+      const unlockedRes = await request(app.getHttpServer())
+        .patch(`/api/v1/documents/${doc.id}/move`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          targetParentId: null,
+        });
+      expect(unlockedRes.status).toBe(HttpStatus.OK);
     });
 
     it('14. LexoRank ordering error: prevRank >= nextRank throws 400 Bad Request', async () => {

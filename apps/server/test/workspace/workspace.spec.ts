@@ -83,14 +83,14 @@ describe('Workspace Module (Creation, Slug check, Tenant Isolation & Lifecycle)'
       update: jest.fn(async ({ where, data }: { where: { id: string }; data: any }) => {
         const ws = mockWorkspaces.get(where.id);
         if (!ws) return null;
-        const updated = {
+        mockWorkspaces.set(where.id, {
           ...ws,
           ...(data.name !== undefined && { name: data.name }),
           ...(data.icon !== undefined && { icon: data.icon }),
+          ...(data.ownerId !== undefined && { ownerId: data.ownerId }),
           updatedAt: new Date(),
-        };
-        mockWorkspaces.set(where.id, updated);
-        return { ...updated };
+        });
+        return { ...mockWorkspaces.get(where.id) };
       }),
       delete: jest.fn(async ({ where }: { where: { id: string } }) => {
         const ws = mockWorkspaces.get(where.id);
@@ -147,6 +147,19 @@ describe('Workspace Module (Creation, Slug check, Tenant Isolation & Lifecycle)'
         mockMembers.set(key, newMember);
         return { ...newMember };
       }),
+      update: jest.fn(async ({ where, data }: { where: { id: string }; data: any }) => {
+        for (const [key, m] of mockMembers.entries()) {
+          if (m.id === where.id) {
+            const updated = { ...m, ...data, updatedAt: new Date() };
+            mockMembers.set(key, updated);
+            return { ...updated };
+          }
+        }
+        return null;
+      }),
+    },
+    auditLog: {
+      create: jest.fn(async ({ data }: any) => ({ id: `audit-${Date.now()}`, ...data })),
     },
   };
 
@@ -351,6 +364,40 @@ describe('Workspace Module (Creation, Slug check, Tenant Isolation & Lifecycle)'
       expect(res.body.code).toBe(0);
       expect(res.body.data.name).toBe('Updated Knowledge Hub');
       expect(res.body.data.icon).toBe('rocket');
+    });
+
+    it('owner can transfer ownership to another workspace member and becomes ADMIN', async () => {
+      const wsRes = await request(app.getHttpServer())
+        .post('/api/v1/workspaces')
+        .set('Authorization', `Bearer ${tokenOwner}`)
+        .send({ name: 'Transfer Hub', slug: 'transfer-hub-ws' })
+        .expect(HttpStatus.CREATED);
+      const wsId = wsRes.body.data.id;
+
+      const editorUser = Array.from(mockUsers.values()).find(
+        (u) => u.email === 'editor@syncnote.local',
+      );
+      await mockPrismaService.workspaceMember.create({
+        data: { workspaceId: wsId, userId: editorUser.id, role: UserRole.EDITOR },
+      });
+
+      // Editor cannot transfer ownership
+      await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${wsId}/transfer-owner`)
+        .set('Authorization', `Bearer ${tokenEditor}`)
+        .send({ targetUserId: editorUser.id })
+        .expect(HttpStatus.FORBIDDEN);
+
+      // Owner transfers ownership to editor
+      const transferRes = await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${wsId}/transfer-owner`)
+        .set('Authorization', `Bearer ${tokenOwner}`)
+        .send({ targetUserId: editorUser.id })
+        .expect(HttpStatus.OK);
+
+      expect(transferRes.body.data.success).toBe(true);
+      expect(transferRes.body.data.newOwnerId).toBe(editorUser.id);
+      expect(mockWorkspaces.get(wsId).ownerId).toBe(editorUser.id);
     });
   });
 

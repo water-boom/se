@@ -113,6 +113,9 @@ describe('Task-28: Document Facade Metadata (Emoji / Cover) Persistence', () => 
       if (user.userId === 'user-viewer') return DocPermission.READ;
       return DocPermission.EDIT;
     }),
+    assertUnlocked: jest.fn((doc: any) => {
+      if (doc?.isLocked) throw new ForbiddenException('文档已定稿锁定，解锁前禁止修改');
+    }),
   };
 
   beforeAll(async () => {
@@ -146,7 +149,7 @@ describe('Task-28: Document Facade Metadata (Emoji / Cover) Persistence', () => 
     expect(rootNode.children![0].cover).toBeNull();
   });
 
-  it('2. PATCH /api/v1/documents/:docId/meta updates emoji and cover in contentAst.meta', async () => {
+  it('2. PATCH /api/v1/documents/:docId/meta updates emoji and cover on dedicated columns', async () => {
     const res = await controller.updateMeta(
       'doc-1',
       'user-alice',
@@ -156,7 +159,6 @@ describe('Task-28: Document Facade Metadata (Emoji / Cover) Persistence', () => 
 
     expect(res.icon).toBe('💡');
     expect(res.cover).toBe('linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)');
-    expect(res.contentAst.meta.icon).toBe('💡');
   });
 
   it('3. PATCH /api/v1/documents/:docId/meta supports clearing cover by passing null', async () => {
@@ -169,7 +171,6 @@ describe('Task-28: Document Facade Metadata (Emoji / Cover) Persistence', () => 
 
     expect(res.icon).toBe('💡');
     expect(res.cover).toBeNull();
-    expect(res.contentAst.meta.cover).toBeUndefined();
   });
 
   it('4. Rejects metadata modification when user does not have EDIT permission', async () => {
@@ -192,6 +193,6 @@ describe('Task-28: Document Facade Metadata (Emoji / Cover) Persistence', () => 
     expect(res.title).toBe('全新路线图');
     expect(res.icon).toBe('🗺️');
     expect(res.cover).toBe('linear-gradient(135deg, #667eea 0%, #764ba2 100%)');
-    expect(res.contentAst.meta.icon).toBe('🗺️');
+    expect(res.contentAst.meta).toBeUndefined();
   });
 });

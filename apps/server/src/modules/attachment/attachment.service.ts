@@ -101,6 +101,8 @@ export class AttachmentService {
         throw new ForbiddenException('没有该文档的编辑权限');
       }
 
+      this.permissionGuard.assertUnlocked(doc);
+
       workspaceId = doc.workspaceId;
     } else if (workspaceId) {
       const wsMember = await this.prisma.workspaceMember.findUnique({
@@ -189,6 +191,27 @@ export class AttachmentService {
         attachmentId: newAttachment.id,
         fileKey: confirmedAttachment.fileKey,
       };
+    }
+
+    // 未命中秒传前，校验工作空间存储硬配额
+    const workspace = await this.prisma.workspace?.findUnique?.({
+      where: { id: workspaceId },
+      select: { storageQuotaBytes: true },
+    });
+    const quotaBytes = Number(workspace?.storageQuotaBytes ?? DEFAULT_WORKSPACE_QUOTA_BYTES);
+    const existingWsAtts = await this.prisma.attachment.findMany({
+      where: { workspaceId },
+      select: { id: true, fileKey: true, fileSize: true },
+    });
+    const distinctBytesMap = new Map<string, number>();
+    for (const item of existingWsAtts) {
+      if (!distinctBytesMap.has(item.fileKey)) {
+        distinctBytesMap.set(item.fileKey, Number(item.fileSize));
+      }
+    }
+    const usedBytes = [...distinctBytesMap.values()].reduce((acc, s) => acc + s, 0);
+    if (usedBytes + dto.fileSize > quotaBytes) {
+      throw new BadRequestException('工作空间存储配额已满，无法继续上传附件');
     }
 
     // 未命中秒传，生成预签名直传 URL
@@ -364,7 +387,11 @@ export class AttachmentService {
     const objects = new Map(confirmed.map((att) => [att.fileKey, Number(att.fileSize)]));
     const totalBytes = [...objects.values()].reduce((acc, size) => acc + size, 0);
     const totalFiles = confirmed.length;
-    const quotaBytes = DEFAULT_WORKSPACE_QUOTA_BYTES;
+    const workspace = await this.prisma.workspace?.findUnique?.({
+      where: { id: workspaceId },
+      select: { storageQuotaBytes: true },
+    });
+    const quotaBytes = Number(workspace?.storageQuotaBytes ?? DEFAULT_WORKSPACE_QUOTA_BYTES);
     const usedPercentage =
       quotaBytes > 0
         ? Math.min(100, Math.round((totalBytes / quotaBytes) * 10000) / 100)
@@ -548,12 +575,19 @@ export class AttachmentService {
       throw new ForbiddenException('无权删除此附件');
     }
 
-        await this.prisma.attachment.delete({
+    if (att.docId) {
+      const targetDoc = await this.prisma.document.findUnique({ where: { id: att.docId } });
+      if (targetDoc && !targetDoc.isDeleted) {
+        this.permissionGuard.assertUnlocked(targetDoc);
+      }
+    }
+
+    await this.prisma.attachment.delete({
       where: { id: attId },
     });
     await this.redis.del(`attachment:status:${attId}`);
 
-        await this.recordAuditLog(
+    await this.recordAuditLog(
       att.workspaceId,
       att.docId,
       userId,
@@ -566,16 +600,54 @@ export class AttachmentService {
       },
     );
 
-    // 无其他附件引用同一文件时物理删除对象存储
-    const remainingRefCount = await this.prisma.attachment.count({
-      where: { fileKey: att.fileKey },
-    });
-
-    if (remainingRefCount === 0) {
-      await this.minioService.deleteObject(att.fileKey);
-    }
+    await this.cleanupUnusedObjects(att.workspaceId, [
+      { fileKey: att.fileKey, fileSha256: att.fileSha256 },
+    ]);
 
     return { success: true };
+  }
+
+  /**
+   * 附件引用计数垃圾回收：
+   * 仅当同一空间下无任何剩余 Attachment 行、且无未删除文档的历史版本正文引用该对象时，才物理清理 MinIO 存储对象。
+   */
+  public async cleanupUnusedObjects(
+    workspaceId: string,
+    candidates: Array<{ fileKey: string; fileSha256?: string }>,
+  ): Promise<void> {
+    if (!candidates || candidates.length === 0) return;
+    const seenKeys = new Set<string>();
+
+    for (const candidate of candidates) {
+      if (!candidate?.fileKey || seenKeys.has(candidate.fileKey)) continue;
+      seenKeys.add(candidate.fileKey);
+
+      const remainingRefCount = await this.prisma.attachment.count({
+        where: {
+          workspaceId,
+          OR: [
+            { fileKey: candidate.fileKey },
+            ...(candidate.fileSha256 ? [{ fileSha256: candidate.fileSha256 }] : []),
+          ],
+        },
+      });
+      if (remainingRefCount > 0) continue;
+
+      const referencedInVersion = await this.prisma.documentVersion?.findFirst?.({
+        where: {
+          document: { workspaceId, isDeleted: false },
+          contentMd: { contains: candidate.fileKey },
+        },
+        select: { id: true },
+      });
+      if (referencedInVersion) continue;
+
+      try {
+        await this.minioService.deleteObject(candidate.fileKey);
+      } catch (err) {
+        this.logger.warn(`Failed to delete MinIO object ${candidate.fileKey}: ${(err as any)?.message}`);
+      }
+    }
   }
 
   /**

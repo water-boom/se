@@ -176,15 +176,15 @@ describe('Deep & Robustness Test Suite: Server Security, ACL & Monotonic LexoRan
       expect(anonAllowed).toBe(true);
       expect(anonReq.effectivePermission).toBe(DocPermission.READ);
 
-      // 2. Logged-in user from outside workspace with share payload
+      // 2. Logged-in user from outside workspace with COMMENT share payload (still mapped to READ doc permission)
       const { ctx: userCtx, req: userReq } = createMockContext(
         { id: 'doc-shared' },
         { id: 'user-outsider' },
-        { docId: 'doc-shared', permission: 'EDIT' },
+        { docId: 'doc-shared', permission: 'COMMENT' },
       );
       const userAllowed = await guard.canActivate(userCtx);
       expect(userAllowed).toBe(true);
-      expect(userReq.effectivePermission).toBe(DocPermission.EDIT);
+      expect(userReq.effectivePermission).toBe(DocPermission.READ);
     });
 
     it('applies Safe 404 Obfuscation when anonymous or unauthorized user accesses restricted document without share token', async () => {

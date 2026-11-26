@@ -29,6 +29,8 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
   );
   const [loading, setLoading] = useState(false);
   const [inviting, setInviting] = useState(false);
+  const [transferringId, setTransferringId] = useState<string | null>(null);
+  const [confirmTransferMember, setConfirmTransferMember] = useState<WorkspaceMemberDto | null>(null);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -120,36 +122,55 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
     }
   };
 
+  const handleTransferOwner = async (target: WorkspaceMemberDto) => {
+    if (!currentWsId) return;
+    setErrorMsg('');
+    setSuccessMsg('');
+    setTransferringId(target.userId);
+    try {
+      await apiClient.transferWorkspaceOwner(currentWsId, { targetUserId: target.userId });
+      setConfirmTransferMember(null);
+      setSuccessMsg(`已将空间所有者权限转让给 ${target.username}，您已转为管理员`);
+      await kbStore.refreshWorkspaceData(currentWsId).catch(() => {});
+      loadMembers();
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err: any) {
+      setErrorMsg(err.message || '转让所有者失败，请稍后重试');
+    } finally {
+      setTransferringId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h3 className="text-base font-semibold text-[#263c35]">
+        <h3 className="text-base font-semibold text-[var(--nt-ink)]">
           空间成员与权限矩阵 (RBAC)
         </h3>
-        <p className="text-xs text-[#263c35]/60 mt-1">
+        <p className="text-xs text-[var(--nt-muted)] mt-1">
           管理工作空间成员席位与基于角色的访问权限控制（所有者、管理员、可编辑与只读）。
         </p>
       </div>
 
       {successMsg && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded animate-in fade-in">
-          <Check size={14} className="text-emerald-600 flex-shrink-0" />
+        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 text-xs rounded-lg animate-in fade-in">
+          <Check size={14} className="flex-shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded animate-in fade-in">
-          <AlertCircle size={14} className="text-red-500 flex-shrink-0" />
+        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/30 text-rose-500 text-xs rounded-lg animate-in fade-in">
+          <AlertCircle size={14} className="flex-shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {/* Role Notice if Viewer/Editor */}
       {!canManageMembers && (
-        <div className="flex items-center gap-2 px-3.5 py-2 bg-[#f2f5f0] border border-[#dfe7e0] text-[#263c35] text-xs rounded">
-          <ShieldAlert size={14} className="text-[#287d67] flex-shrink-0" />
+        <div className="flex items-center gap-2 px-3.5 py-2 bg-[var(--nt-surface)] border border-[var(--nt-line)] text-[var(--nt-ink)] text-xs rounded-lg">
+          <ShieldAlert size={14} className="text-[var(--nt-accent)] flex-shrink-0" />
           <span>
             您当前角色为 <strong>{userRole}</strong>，成员邀请与角色变更需管理员或所有者权限。
           </span>
@@ -160,10 +181,10 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
       {canManageMembers && (
         <form
           onSubmit={handleInvite}
-          className="bg-[#f2f5f0] p-3.5 rounded border border-[#dfe7e0] space-y-3"
+          className="bg-[var(--nt-surface)] p-3.5 rounded-xl border border-[var(--nt-line)] space-y-3"
         >
-          <div className="text-xs font-semibold text-[#263c35] flex items-center gap-1.5">
-            <UserPlus size={14} className="text-[#263c35]" />
+          <div className="text-xs font-semibold text-[var(--nt-ink)] flex items-center gap-1.5">
+            <UserPlus size={14} className="text-[var(--nt-accent)]" />
             <span>邀请新成员加入当前空间</span>
           </div>
 
@@ -171,7 +192,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
             <div className="relative flex-1">
               <Mail
                 size={14}
-                className="absolute left-3 top-2 text-[#263c35]/40 pointer-events-none"
+                className="absolute left-3 top-2 text-[var(--nt-subtle)] pointer-events-none"
               />
               <input
                 type="email"
@@ -179,14 +200,14 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 placeholder="输入被邀请人账号邮箱 (如 colleague@syncnote.test)..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] placeholder-[#263c35]/40"
+                className="nt-input w-full pl-8 pr-3 py-1.5 text-xs"
               />
             </div>
 
             <select
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as UserRole)}
-              className="px-2.5 py-1.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] font-medium"
+              className="nt-input px-2.5 py-1.5 text-xs font-medium"
             >
               <option value={UserRole.ADMIN}>管理员 (Admin)</option>
               <option value={UserRole.EDITOR}>可编辑 (Editor)</option>
@@ -196,7 +217,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
             <button
               type="submit"
               disabled={inviting || !inviteEmail.trim()}
-              className="flex items-center justify-center gap-1 px-3 py-1.5 bg-[#287d67] text-white rounded text-xs font-medium hover:bg-[#1e6754] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              className="flex items-center justify-center gap-1 px-3 py-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white rounded-md text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               {inviting ? (
                 <>
@@ -214,19 +235,19 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
       {/* Member List */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <h4 className="text-xs font-semibold text-[#263c35]/70 uppercase tracking-wider flex items-center gap-1.5">
-            <Users size={13} className="text-[#263c35]/50" />
+          <h4 className="text-xs font-semibold text-[var(--nt-muted)] uppercase tracking-wider flex items-center gap-1.5">
+            <Users size={13} className="text-[var(--nt-subtle)]" />
             <span>现有空间成员 ({members.length})</span>
           </h4>
           {loading && (
-            <div className="flex items-center gap-1 text-[11px] text-[#263c35]/40">
+            <div className="flex items-center gap-1 text-[11px] text-[var(--nt-subtle)]">
               <Loader2 size={12} className="animate-spin" />
               <span>同步中...</span>
             </div>
           )}
         </div>
 
-        <div className="divide-y divide-[#dfe7e0] border border-[#dfe7e0] rounded overflow-hidden bg-white">
+        <div className="divide-y divide-[var(--nt-line)] border border-[var(--nt-line)] rounded-xl overflow-hidden bg-[var(--nt-canvas)]">
           {members.map((m) => {
             const isOwner = m.role === UserRole.OWNER;
             const isMe = currentUser && m.userId === currentUser.id;
@@ -234,7 +255,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
             return (
               <div
                 key={m.id}
-                className="p-3 flex items-center justify-between text-xs hover:bg-[#e5eee7] transition-colors"
+                className="p-3 flex items-center justify-between text-xs hover:bg-[var(--nt-hover)] transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <img
@@ -243,34 +264,34 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                       '/avatars/blue.svg'
                     }
                     alt={m.username}
-                    className="w-8 h-8 rounded-full object-cover border border-[#dfe7e0] bg-[#f2f5f0] flex-shrink-0"
+                    className="w-8 h-8 rounded-full object-cover border border-[var(--nt-line)] bg-[var(--nt-surface)] flex-shrink-0"
                     onError={(e) => {
                       (e.target as HTMLImageElement).src =
                         '/avatars/blue.svg';
                     }}
                   />
                   <div className="min-w-0">
-                    <div className="font-medium text-[#263c35] flex items-center gap-2">
+                    <div className="font-medium text-[var(--nt-ink)] flex items-center gap-2">
                       <span className="truncate">{m.username}</span>
                       {isMe && (
-                        <span className="px-1.5 py-0.2 bg-[#e5eee7] text-[#263c35] border border-[#dfe7e0] rounded text-[10px] font-medium">
+                        <span className="px-1.5 py-0.2 bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] border border-[var(--nt-accent)]/30 rounded text-[10px] font-medium">
                           我
                         </span>
                       )}
                       {isOwner && (
-                        <span className="px-1.5 py-0.2 bg-amber-50 text-amber-700 border border-amber-200 rounded text-[10px] font-medium flex items-center gap-0.5">
+                        <span className="px-1.5 py-0.2 bg-amber-500/15 text-amber-500 border border-amber-500/30 rounded text-[10px] font-medium flex items-center gap-0.5">
                           <Crown size={10} className="text-amber-500" />
                           <span>空间所有者</span>
                         </span>
                       )}
                     </div>
-                    <div className="text-[#263c35]/50 text-[11px] truncate">{m.email}</div>
+                    <div className="text-[var(--nt-muted)] text-[11px] truncate">{m.email}</div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 ml-4 flex-shrink-0">
                   {isOwner ? (
-                    <span className="px-2 py-0.5 text-[11px] font-medium text-[#263c35]/60 bg-[#f2f5f0] border border-[#dfe7e0] rounded">
+                    <span className="px-2 py-0.5 text-[11px] font-medium text-[var(--nt-muted)] bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded">
                       最高所有者
                     </span>
                   ) : canManageMembers ? (
@@ -279,14 +300,14 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                       onChange={(e) =>
                         handleRoleChange(m.id, e.target.value as UserRole)
                       }
-                      className="px-2 py-0.5 text-xs bg-white border border-[#dfe7e0] rounded outline-none focus:border-[#287d67] text-[#263c35] font-medium"
+                      className="nt-input px-2 py-0.5 text-xs font-medium"
                     >
                       <option value={UserRole.ADMIN}>管理员 (Admin)</option>
                       <option value={UserRole.EDITOR}>可编辑 (Editor)</option>
                       <option value={UserRole.VIEWER}>仅只读 (Viewer)</option>
                     </select>
                   ) : (
-                    <span className="px-2 py-0.5 text-[11px] font-medium text-[#263c35]/70 bg-[#f2f5f0] border border-[#dfe7e0] rounded">
+                    <span className="px-2 py-0.5 text-[11px] font-medium text-[var(--nt-muted)] bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded">
                       {m.role === UserRole.ADMIN
                         ? '管理员'
                         : m.role === UserRole.EDITOR
@@ -295,11 +316,24 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                     </span>
                   )}
 
+                  {!isOwner && userRole === UserRole.OWNER && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmTransferMember(m)}
+                      disabled={transferringId === m.userId}
+                      className="px-2 py-0.5 text-[11px] rounded border border-amber-500/40 text-amber-500 hover:bg-amber-500/10 transition-colors flex items-center gap-1"
+                      title="将当前空间所有权转让给该成员"
+                    >
+                      <Crown size={11} />
+                      <span>转让所有权</span>
+                    </button>
+                  )}
+
                   {!isOwner && canManageMembers && (
                     <button
                       type="button"
                       onClick={() => handleRemove(m.id, m.username || m.email)}
-                      className="p-1 hover:bg-[#e5eee7] rounded text-[#263c35]/40 hover:text-red-600 transition-colors"
+                      className="p-1 hover:bg-rose-500/15 rounded text-[var(--nt-subtle)] hover:text-rose-500 transition-colors"
                       title="移出工作空间"
                     >
                       <Trash2 size={13} />
@@ -310,6 +344,35 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
             );
           })}
         </div>
+
+        {confirmTransferMember && (
+          <div className="mt-3 p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs space-y-2">
+            <div className="font-semibold text-amber-500 flex items-center gap-1.5">
+              <Crown size={14} className="text-amber-500" />
+              <span>确认转让空间所有权给 {confirmTransferMember.username}？</span>
+            </div>
+            <p className="text-[11px] text-[var(--nt-ink)] leading-relaxed">
+              转让后，{confirmTransferMember.username} 将成为新的空间所有者（OWNER），您会自动降级为管理员（ADMIN）。
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmTransferMember(null)}
+                className="px-2.5 py-1 rounded text-[var(--nt-muted)] hover:bg-[var(--nt-hover)]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(transferringId)}
+                onClick={() => void handleTransferOwner(confirmTransferMember)}
+                className="px-3 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-medium disabled:opacity-50"
+              >
+                {transferringId ? '转让中...' : '确认转让'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

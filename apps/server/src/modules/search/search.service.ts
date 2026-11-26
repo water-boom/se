@@ -120,7 +120,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
             where: { docId: doc.id },
             select: { userId: true },
           });
-          allowedUserIds = acls.map((a: any) => a.userId);
+          allowedUserIds = Array.from(new Set([...acls.map((a: any) => a.userId), doc.createdBy].filter(Boolean)));
         } else {
           // 自底向上回溯祖先链，检查是否继承祖先的树形隔离
           const pathIds = doc.treePath

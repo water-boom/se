@@ -21,19 +21,19 @@ export const MembersModal: React.FC<MembersModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-white rounded shadow-[0_8px_24px_rgba(15,15,15,0.12)] border border-[#dfe7e0] overflow-hidden flex flex-col"
+        className="nt-popover w-full max-w-lg rounded-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#dfe7e0]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--nt-line)] bg-[var(--nt-surface)]">
           <div className="flex items-center gap-2">
-            <Users size={17} className="text-[#263c35]" />
-            <h2 className="text-sm font-semibold text-[#263c35]">工作空间成员与权限 (RBAC)</h2>
+            <Users size={17} className="text-[var(--nt-accent)]" />
+            <h2 className="text-sm font-semibold text-[var(--nt-ink)]">工作空间成员与权限 (RBAC)</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 hover:bg-[#e5eee7] rounded text-[#263c35]/60 hover:text-[#263c35] transition-colors"
+            className="nt-icon-btn p-1"
           >
             <X size={16} />
           </button>
@@ -45,11 +45,11 @@ export const MembersModal: React.FC<MembersModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 border-t border-[#dfe7e0] bg-[#f2f5f0] flex items-center justify-end">
+        <div className="px-6 py-3 border-t border-[var(--nt-line)] bg-[var(--nt-surface)] flex items-center justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 text-xs text-[#263c35] hover:bg-[#e5eee7] rounded border border-[#dfe7e0] transition-colors"
+            className="px-3 py-1.5 text-xs text-[var(--nt-ink)] hover:bg-[var(--nt-hover)] rounded-lg border border-[var(--nt-line)] transition-colors"
           >
             关闭
           </button>

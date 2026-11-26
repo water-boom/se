@@ -36,10 +36,10 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     },
   );
 
-  /** 获取指定工作区的文档层级树。 */
+  /** 获取指定工作区的文档层级树（含定稿锁状态元数据）。 */
   server.tool(
     'get_page_tree',
-    'Get the document hierarchy / page tree structure for a given workspace',
+    'Get the document hierarchy / page tree structure (including freeze lock status isLocked) for a given workspace',
     {
       workspaceId: z.string().describe('The UUID of the workspace'),
     },
@@ -68,10 +68,10 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     },
   );
 
-  /** 读取文档详情与富文本内容。 */
+  /** 读取文档详情、富文本内容与定稿治理锁状态。 */
   server.tool(
     'read_document',
-    'Get document content (Markdown and AST) and metadata for a document',
+    'Get document content (Markdown and AST), tags, and freeze lock metadata (isLocked, lockedBy, lockedAt, lockReason) for a document',
     {
       documentId: z.string().describe('The UUID of the document to read'),
     },
@@ -83,70 +83,6 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
             {
               type: 'text',
               text: JSON.stringify(doc, null, 2),
-            },
-          ],
-        };
-      } catch (error: any) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error: ${error?.message || String(error)}`,
-            },
-          ],
-          isError: true,
-        };
-      }
-    },
-  );
-
-  /** 申请文档排他租约锁。 */
-  server.tool(
-    'acquire_lease_lock',
-    'Acquire a 60-second distributed Redis lease lock on a document for exclusive editing',
-    {
-      documentId: z.string().describe('The UUID of the document to lock'),
-    },
-    async ({ documentId }) => {
-      try {
-        const lock = await client.acquireLeaseLock(documentId);
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(lock, null, 2),
-            },
-          ],
-        };
-      } catch (error: any) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error: ${error?.message || String(error)}`,
-            },
-          ],
-          isError: true,
-        };
-      }
-    },
-  );
-
-  /** 释放文档排他租约锁。 */
-  server.tool(
-    'release_lease_lock',
-    'Release a 60-second distributed document lease lock',
-    {
-      documentId: z.string().describe('The UUID of the document to unlock'),
-    },
-    async ({ documentId }) => {
-      try {
-        const result = await client.releaseLeaseLock(documentId);
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(result, null, 2),
             },
           ],
         };

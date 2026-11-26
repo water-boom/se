@@ -1,4 +1,5 @@
 import { Server, Hocuspocus } from '@hocuspocus/server';
+import { Redis as HocuspocusRedis } from '@hocuspocus/extension-redis';
 import { DocPermission } from '@syncnote/shared';
 import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
@@ -20,6 +21,28 @@ import { yDocToProseMirrorAstAndMd } from './serializer.js';
 dotenv.config();
 
 const port = Number(process.env.COLLAB_PORT) || 1234;
+const SESSION_CHECK_INTERVAL_MS = 5000;
+
+function buildRedisExtension(): HocuspocusRedis | null {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST) {
+    return null;
+  }
+  try {
+    const rawUrl = process.env.REDIS_URL || 'redis://localhost:6379';
+    const parsed = new URL(rawUrl);
+    return new HocuspocusRedis({
+      host: parsed.hostname || 'localhost',
+      port: Number(parsed.port) || 6379,
+      ...(parsed.password
+        ? { options: { password: decodeURIComponent(parsed.password) } }
+        : {}),
+      prefix: 'syncnote:collab',
+    });
+  } catch (err) {
+    console.warn('Failed to initialize Hocuspocus Redis extension:', err);
+    return null;
+  }
+}
 
 function extractAuthContext(payload: any) {
   const isShare = payload.tokenType === 'share';
@@ -33,7 +56,9 @@ function extractAuthContext(payload: any) {
   return { isShare, sharePayload, userId, user };
 }
 
-export async function validateActiveShareConnections(instance: Pick<Hocuspocus, 'documents'>): Promise<void> {
+export async function validateActiveShareConnections(
+  instance: Pick<Hocuspocus, 'documents'>,
+): Promise<void> {
   const checks = new Map<string, Promise<DocPermission>>();
   const tasks: Promise<void>[] = [];
   for (const [docId, document] of instance.documents) {
@@ -41,17 +66,48 @@ export async function validateActiveShareConnections(instance: Pick<Hocuspocus, 
       const sharePayload = connection.context?.sharePayload;
       const sessionPayload = connection.context?.sessionPayload;
       if (!sharePayload && sessionPayload) {
-        tasks.push(isSessionActive(sessionPayload).then((active) => {
-          if (!active) connection.close({ code: 4403, reason: 'Session revoked or expired' });
-        }).catch(() => connection.close({ code: 4403, reason: 'Session authorization unavailable' })));
+        tasks.push(
+          isSessionActive(sessionPayload)
+            .then((active) => {
+              if (!active) {
+                connection.close({ code: 4403, reason: 'Session revoked or expired' });
+              }
+            })
+            .catch(() =>
+              connection.close({
+                code: 4403,
+                reason: 'Session authorization unavailable',
+              }),
+            ),
+        );
         continue;
       }
       if (!sharePayload) continue;
-      const key = JSON.stringify([docId, sharePayload.shareToken, sharePayload.exp, sharePayload.permission, sharePayload.allowExport]);
-      if (!checks.has(key)) checks.set(key, checkDocAccess(docId, undefined, sharePayload));
-      tasks.push(checks.get(key)!.then((permission) => {
-        if (permission === DocPermission.NONE) connection.close({ code: 4403, reason: 'Share link revoked or expired' });
-      }).catch(() => connection.close({ code: 4403, reason: 'Share authorization unavailable' })));
+      const key = JSON.stringify([
+        docId,
+        sharePayload.shareToken,
+        sharePayload.exp,
+        sharePayload.permission,
+        sharePayload.allowExport,
+      ]);
+      if (!checks.has(key)) {
+        checks.set(key, checkDocAccess(docId, undefined, sharePayload));
+      }
+      tasks.push(
+        checks
+          .get(key)!
+          .then((permission) => {
+            if (permission === DocPermission.NONE) {
+              connection.close({ code: 4403, reason: 'Share link revoked or expired' });
+            }
+          })
+          .catch(() =>
+            connection.close({
+              code: 4403,
+              reason: 'Share authorization unavailable',
+            }),
+          ),
+      );
     }
   }
   await Promise.all(tasks);
@@ -59,7 +115,8 @@ export async function validateActiveShareConnections(instance: Pick<Hocuspocus, 
 
 export function createCollabServer(
   customPort?: number,
-  store: Pick<PersistenceManager, 'loadDocument' | 'saveDocument'> & Partial<Pick<PersistenceManager, 'bindDocument'>> = persistenceManager,
+  store: Pick<PersistenceManager, 'loadDocument' | 'saveDocument'> &
+    Partial<Pick<PersistenceManager, 'bindDocument' | 'flushNow'>> = persistenceManager,
 ) {
   let shareValidationTimer: ReturnType<typeof setInterval> | undefined;
   let checkingShares = false;
@@ -67,18 +124,31 @@ export function createCollabServer(
   let controlRedis: Redis | undefined;
   let subscriber: Redis | undefined;
   const savedVectors = new Map<string, number[]>();
+  const redisExtension = buildRedisExtension();
+
   const instance = Server.configure({
     port: customPort ?? port,
     timeout: 30000,
     debounce: 2000,
+    ...(redisExtension ? { extensions: [redisExtension] } : {}),
     async onListen(data) {
       if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
         controlRedis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
         subscriber = controlRedis.duplicate();
-        controlRedis.on('error', (err) => console.error('Collaboration control unavailable:', err.message));
-        subscriber.on('error', (err) => console.error('Collaboration subscriber unavailable:', err.message));
+        controlRedis.on('error', (err) =>
+          console.error('Collaboration control unavailable:', err.message),
+        );
+        subscriber.on('error', (err) =>
+          console.error('Collaboration subscriber unavailable:', err.message),
+        );
         control = new CollaborationControl(controlRedis, prisma);
-        await subscriber.subscribe('channel:doc:lock', 'channel:doc:unlock', 'channel:doc:reset');
+        await subscriber.subscribe(
+          'channel:doc:lock',
+          'channel:doc:unlock',
+          'channel:doc:reset',
+          'channel:doc:acl_changed',
+          'channel:ws:member_removed',
+        );
         subscriber.on('message', (channel, payload) => {
           void control!.handleEvent(data.instance, channel, payload).catch(console.error);
         });
@@ -86,11 +156,14 @@ export function createCollabServer(
       shareValidationTimer = setInterval(() => {
         if (checkingShares) return;
         checkingShares = true;
-        void (control ? control.reconcile(data.instance) : validateActiveShareConnections(data.instance))
+        void validateActiveShareConnections(data.instance)
           .catch((error) => console.error('Failed to check active share connections:', error))
-          .finally(() => { checkingShares = false; });
-      }, 1000);
+          .finally(() => {
+            checkingShares = false;
+          });
+      }, SESSION_CHECK_INTERVAL_MS);
       shareValidationTimer.unref();
+
       const wsServer = (data.instance as any).server?.webSocketServer;
       if (wsServer) {
         wsServer.on('connection', async (ws: any, request: any) => {
@@ -98,10 +171,11 @@ export function createCollabServer(
             const url = new URL(request.url || '', 'http://127.0.0.1');
             const hasQuery = url.searchParams.has('token') || url.searchParams.has('docId');
 
-            // If the client connected with explicit URL query parameters, enforce handshake auth eagerly
             if (hasQuery) {
               const token = url.searchParams.get('token');
-              const docId = url.searchParams.get('docId') || (url.pathname.length > 1 ? url.pathname.slice(1) : '');
+              const docId =
+                url.searchParams.get('docId') ||
+                (url.pathname.length > 1 ? url.pathname.slice(1) : '');
 
               if (!token) {
                 ws.close(4403, 'Forbidden: Missing access token');
@@ -109,7 +183,7 @@ export function createCollabServer(
               }
 
               const payload = verifyJwtToken(token);
-              if (!payload || !await isSessionActive(payload)) {
+              if (!payload || !(await isSessionActive(payload))) {
                 ws.close(4403, 'Forbidden: Invalid or expired access token');
                 return;
               }
@@ -140,7 +214,7 @@ export function createCollabServer(
 
       if (token) {
         const payload = verifyJwtToken(token);
-        if (!payload || !await isSessionActive(payload)) {
+        if (!payload || !(await isSessionActive(payload))) {
           throw { code: 4403, reason: 'Forbidden: Invalid or expired access token' };
         }
 
@@ -173,20 +247,34 @@ export function createCollabServer(
       }
 
       const payload = verifyJwtToken(token);
-      if (!payload || !await isSessionActive(payload)) {
+      if (!payload || !(await isSessionActive(payload))) {
         throw { code: 4403, reason: 'Forbidden: Invalid or expired access token' };
       }
 
       const { sharePayload, userId, user } = extractAuthContext(payload);
       if (!docId) throw { code: 4403, reason: 'Forbidden: Missing document' };
+
       if (requestedRevision !== undefined || control) {
-        const current = await prisma.document.findUnique({ where: { id: docId }, select: { contentAst: true } });
-        if (((current?.contentAst as any)?._syncnoteResetId || 'initial') !== (requestedRevision || 'initial')) {
+        const current = await prisma.document?.findUnique?.({
+          where: { id: docId },
+          select: {
+            contentAst: true,
+            collabState: { select: { collabRevision: true } },
+          },
+        });
+        const actualRevision =
+          (current as any)?.collabState?.collabRevision ||
+          (current?.contentAst as any)?._syncnoteResetId ||
+          'initial';
+        if (
+          requestedRevision !== undefined &&
+          actualRevision !== (requestedRevision || 'initial')
+        ) {
           throw { code: 4409, reason: 'DOCUMENT_RESTORED' };
         }
       }
-      const permission = await checkDocAccess(docId, userId, sharePayload);
 
+      const permission = await checkDocAccess(docId, userId, sharePayload);
       if (permission === DocPermission.NONE) {
         throw { code: 4403, reason: 'Forbidden: No permission to access document' };
       }
@@ -195,7 +283,18 @@ export function createCollabServer(
       data.context.permission = permission || DocPermission.READ;
       data.context.sharePayload = sharePayload;
       data.context.sessionPayload = sharePayload ? undefined : payload;
-      if (control) data.connection.readOnly = await control.isReadOnly(docId, userId, permission);
+
+      if (control) {
+        data.connection.readOnly = await control.isReadOnly(docId, userId, permission);
+      } else {
+        const docLock = await prisma.document?.findUnique?.({
+          where: { id: docId },
+          select: { isLocked: true },
+        });
+        if (docLock?.isLocked) {
+          data.connection.readOnly = true;
+        }
+      }
 
       if (data.context.permission === DocPermission.READ) {
         data.connection.readOnly = true;
@@ -207,15 +306,18 @@ export function createCollabServer(
       };
     },
     async beforeHandleMessage(data) {
-      if (control && !await control.refreshConnection(data.documentName, data.connection)) {
+      if (control && !(await control.refreshConnection(data.documentName, data.connection))) {
         throw { code: 4403, reason: 'Document access revoked' };
       }
       const sharePayload = data.context.sharePayload;
       const sessionPayload = data.context.sessionPayload;
-      if (sessionPayload && !await isSessionActive(sessionPayload)) {
+      if (sessionPayload && !(await isSessionActive(sessionPayload))) {
         throw { code: 4403, reason: 'Forbidden: Session revoked or expired' };
       }
-      if (sharePayload && await checkDocAccess(data.documentName, undefined, sharePayload) === DocPermission.NONE) {
+      if (
+        sharePayload &&
+        (await checkDocAccess(data.documentName, undefined, sharePayload)) === DocPermission.NONE
+      ) {
         throw { code: 4403, reason: 'Forbidden: Share link revoked or expired' };
       }
     },
@@ -227,11 +329,19 @@ export function createCollabServer(
     },
     async connected(data) {
       const stateVector = savedVectors.get(data.documentName);
-      if (stateVector) data.connectionInstance.sendStateless(JSON.stringify({ type: 'DOCUMENT_SAVED', stateVector }));
+      if (stateVector) {
+        data.connectionInstance.sendStateless(
+          JSON.stringify({ type: 'DOCUMENT_SAVED', stateVector }),
+        );
+      }
     },
-    async beforeUnloadDocument(data) { savedVectors.delete(data.documentName); },
+    async beforeUnloadDocument(data) {
+      savedVectors.delete(data.documentName);
+    },
     async onStoreDocument(data) {
-      if (data.instance && data.instance.documents.get(data.documentName) !== data.document) return;
+      if (data.instance && data.instance.documents.get(data.documentName) !== data.document) {
+        return;
+      }
       const stateVector = Array.from(Y.encodeStateVector(data.document));
       try {
         await store.saveDocument(data.documentName, data.document);
@@ -239,18 +349,42 @@ export function createCollabServer(
         data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_FAILED' }));
         throw error;
       }
-      if (data.instance && data.instance.documents.get(data.documentName) !== data.document) return;
+      if (data.instance && data.instance.documents.get(data.documentName) !== data.document) {
+        return;
+      }
       savedVectors.set(data.documentName, stateVector);
       data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_RECOVERED' }));
       data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVED', stateVector }));
     },
   });
+
   const unload = instance.unloadDocument.bind(instance);
   instance.unloadDocument = async (document) => {
-    if (instance.documents.get(document.name) !== document) { document.destroy(); return; }
+    if (instance.documents.get(document.name) !== document) {
+      document.destroy();
+      return;
+    }
     await unload(document);
   };
+
   return instance;
+}
+
+export async function gracefulShutdownCollabServer(
+  instance: Hocuspocus,
+  store: Pick<PersistenceManager, 'flushNow' | 'cleanup'> = persistenceManager,
+): Promise<void> {
+  const flushes: Promise<void>[] = [];
+  for (const [docId, doc] of instance.documents) {
+    flushes.push(
+      store.flushNow(docId, doc).catch((err) => {
+        console.error(`Failed to flush document ${docId} during shutdown:`, err);
+      }),
+    );
+  }
+  await Promise.all(flushes);
+  store.cleanup();
+  await instance.destroy();
 }
 
 export const server = createCollabServer();
@@ -269,6 +403,21 @@ export {
 };
 
 if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+  let shuttingDown = false;
+  const handleSignal = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, flushing active collaboration documents...`);
+    void gracefulShutdownCollabServer(server, persistenceManager)
+      .then(() => process.exit(0))
+      .catch((err) => {
+        console.error('Error during graceful shutdown:', err);
+        process.exit(1);
+      });
+  };
+  process.once('SIGTERM', () => handleSignal('SIGTERM'));
+  process.once('SIGINT', () => handleSignal('SIGINT'));
+
   server.listen().then(() => {
     console.log(`SyncNote Collab Server listening on port ${port}`);
   });

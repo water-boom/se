@@ -15,26 +15,16 @@ The server implements standard MCP tools using `@modelcontextprotocol/sdk`:
    - No required parameters.
 
 2. **`get_page_tree`**
-   - Retrieve the document hierarchy and page tree structure for a specific workspace.
+   - Retrieve the document hierarchy and page tree structure (including `isLocked` freeze lock status) for a specific workspace.
    - Parameters:
      - `workspaceId` (string, required): The UUID of the workspace.
 
 3. **`read_document`**
-   - Read full document content (Markdown and AST) along with metadata.
+   - Read full document content (Markdown and AST) along with metadata and freeze lock state (`isLocked`, `lockedBy`, `lockedAt`, `lockReason`).
    - Parameters:
      - `documentId` (string, required): The UUID of the document.
 
-4. **`acquire_lease_lock`**
-   - Acquire a 60-second distributed Redis lease lock on a document for exclusive editing.
-   - Parameters:
-     - `documentId` (string, required): The UUID of the document to lock.
-
-5. **`release_lease_lock`**
-   - Release an acquired document distributed lease lock.
-   - Parameters:
-     - `documentId` (string, required): The UUID of the document to unlock.
-
-6. **`search_workspace`**
+4. **`search_workspace`**
    - Full-text search across workspace documents with ACL permission filtering.
    - Parameters:
      - `workspaceId` (string, required): The UUID of the workspace.

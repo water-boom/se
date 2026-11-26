@@ -1,11 +1,9 @@
-import { Controller, Param, Post, UseGuards } from '@nestjs/common';
-import {
-  LockDocumentResponse,
-  LockHeartbeatResponse,
-} from '@syncnote/shared';
+import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
+import { LockDocumentResponse } from '@syncnote/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { LockService } from './lock.service';
+import { LockDocumentRequestDto } from './dto/lock-document.dto';
 
 @Controller('api/v1/documents')
 @UseGuards(JwtAuthGuard)
@@ -16,8 +14,9 @@ export class LockController {
   async acquireLock(
     @Param('docId') docId: string,
     @CurrentUser('id') userId: string,
+    @Body() dto?: LockDocumentRequestDto,
   ): Promise<LockDocumentResponse> {
-    return this.lockService.acquireLock(docId, userId);
+    return this.lockService.acquireLock(docId, userId, dto?.reason);
   }
 
   @Post(':docId/unlock')
@@ -27,14 +26,6 @@ export class LockController {
   ): Promise<{ success: boolean }> {
     const success = await this.lockService.unlock(docId, userId);
     return { success };
-  }
-
-  @Post(':docId/lock/heartbeat')
-  async heartbeat(
-    @Param('docId') docId: string,
-    @CurrentUser('id') userId: string,
-  ): Promise<LockHeartbeatResponse> {
-    return this.lockService.heartbeat(docId, userId);
   }
 
   @Post(':docId/lock/force-unlock')

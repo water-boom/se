@@ -240,29 +240,30 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
 
       expect(versionDb.size).toBe(3); // V1, V2, V3
 
-      // Execute Forward Rollback to V1
+      // Execute Forward Rollback to V1 (auto-backs up unsaved V3 delta as V4, then writes V5)
       const result = await versionService.restoreVersion('doc-1', '1', 'user-1');
 
-      // 1. Must produce V_{n+1} = V4
-      expect(result.newVersion).toBe(4);
+      // 1. Must auto-backup V4 and produce V5
+      expect(result.newVersion).toBe(5);
+      expect(result.collabRevision).toBeDefined();
 
-      // 2. Document table must be overwritten with V1 content and V4 currentVersion
+      // 2. Document table must be overwritten with V1 content and V5 currentVersion
       const restoredDoc = docDb.get('doc-1');
-      expect(restoredDoc.currentVersion).toBe(4);
+      expect(restoredDoc.currentVersion).toBe(5);
       expect(restoredDoc.contentMd).toBe('Header\nInitial text line 1\nCommon footer');
 
-      // 3. Historical snapshots must NOT decrease; V4 snapshot added
-      expect(versionDb.size).toBe(4);
-      const v4Snapshot = versionDb.get('doc-1_4');
-      expect(v4Snapshot).toBeDefined();
-      expect(v4Snapshot.versionNum).toBe(4);
-      expect(v4Snapshot.changeNote).toContain('回滚自历史版本 V1');
+      // 3. Historical snapshots must NOT decrease; auto-backup V4 + restored V5 added
+      expect(versionDb.size).toBe(5);
+      const v5Snapshot = versionDb.get('doc-1_5');
+      expect(v5Snapshot).toBeDefined();
+      expect(v5Snapshot.versionNum).toBe(5);
+      expect(v5Snapshot.changeNote).toContain('回滚自历史版本 V1');
 
       // 4. Redis reset signal must be published
       expect(publishedEvents).toHaveLength(1);
       expect(publishedEvents[0].channel).toBe('channel:doc:reset');
       expect(publishedEvents[0].message.type).toBe('VERSION_RESTORED_RESET');
-      expect(publishedEvents[0].message.newVersion).toBe(4);
+      expect(publishedEvents[0].message.newVersion).toBe(5);
     });
 
     it('rejects rollback if document is locked by another user with 403 Forbidden', async () => {
@@ -277,10 +278,10 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
   });
 
   describe('Version permissions', () => {
-    it('allows a viewer to read history and differences but not create or restore', async () => {
-      await expect(versionService.getVersions('doc-1', 'user-viewer')).resolves.toHaveLength(1);
-      await expect(versionService.getVersionDetail('doc-1', '1', 'user-viewer')).resolves.toMatchObject({ versionNum: 1 });
-      await expect(versionService.diffVersions('doc-1', 1, 1, 'user-viewer')).resolves.toBeDefined();
+    it('strictly hides version history and diff from VIEWER members (BR-04 isolation)', async () => {
+      await expect(versionService.getVersions('doc-1', 'user-viewer')).rejects.toThrow(ForbiddenException);
+      await expect(versionService.getVersionDetail('doc-1', '1', 'user-viewer')).rejects.toThrow(ForbiddenException);
+      await expect(versionService.diffVersions('doc-1', 1, 1, 'user-viewer')).rejects.toThrow(ForbiddenException);
       await expect(versionService.createSnapshot('doc-1', 'user-viewer', {})).rejects.toThrow(ForbiddenException);
       await expect(versionService.restoreVersion('doc-1', '1', 'user-viewer')).rejects.toThrow(ForbiddenException);
     });
@@ -302,7 +303,7 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
       await expect(versionService.getVersions('doc-1', 'user-editor')).rejects.toThrow(NotFoundException);
       await expect(versionService.restoreVersion('doc-1', '1', 'user-editor')).rejects.toThrow(NotFoundException);
       mockPrisma.documentAcl.findUnique.mockResolvedValue({ permission: 'READ' });
-      await expect(versionService.getVersions('doc-1', 'user-editor')).resolves.toHaveLength(1);
+      await expect(versionService.getVersions('doc-1', 'user-editor')).rejects.toThrow(ForbiddenException);
       await expect(versionService.restoreVersion('doc-1', '1', 'user-editor')).rejects.toThrow(ForbiddenException);
     });
   });

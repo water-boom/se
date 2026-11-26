@@ -1,8 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { ForbiddenException } from '@nestjs/common';
 import { AuditService } from '../../src/modules/audit/audit.service';
 import { AuditController } from '../../src/modules/audit/audit.controller';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { UserRole } from '@syncnote/shared';
+import { DocumentPermissionGuard } from '../../src/guards/document-permission.guard';
+import { DocPermission } from '@syncnote/shared';
 
 describe('AuditModule (API-62: GET /api/v1/workspaces/:wsId/audit-logs)', () => {
   let auditService: AuditService;
@@ -55,12 +57,21 @@ describe('AuditModule (API-62: GET /api/v1/workspaces/:wsId/audit-logs)', () => 
     },
   };
 
+  const mockPermissionGuard = {
+    resolveEffectivePermission: jest.fn(async (_docId: string, user?: { userId?: string }) => {
+      if (user?.userId === 'user-viewer') return DocPermission.READ;
+      if (user?.userId === 'user-stranger') return DocPermission.NONE;
+      return DocPermission.EDIT;
+    }),
+  };
+
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AuditController],
       providers: [
         AuditService,
         { provide: PrismaService, useValue: mockPrisma },
+        { provide: DocumentPermissionGuard, useValue: mockPermissionGuard },
       ],
     }).compile();
 
@@ -100,5 +111,15 @@ describe('AuditModule (API-62: GET /api/v1/workspaces/:wsId/audit-logs)', () => 
     const logs = await auditController.getAuditLogs('ws-101', undefined, 'DOC_CREATE');
     expect(logs.length).toBe(1);
     expect(logs[0].docId).toBe('doc-101');
+  });
+
+  it('blocks VIEWER and share guests from viewing document-level modification logs', async () => {
+    await expect(
+      auditController.getDocumentAuditLogs('doc-101', 'user-viewer', {}),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      auditController.getDocumentAuditLogs('doc-101', 'guest', { user: { isShareGuest: true } }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

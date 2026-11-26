@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -43,7 +44,21 @@ export class DocumentPermissionGuard implements CanActivate {
     return true;
   }
 
-  /** 解析文档有效权限。外链凭证优先于成员关系，对匿名与已登录用户同等生效。 */
+  /** 正交定稿治理锁校验：锁定态下禁止一切内容/元数据/位置/版本变更。 */
+  public assertUnlocked(doc: { isLocked?: boolean; lockReason?: string | null }): void {
+    if (doc?.isLocked) {
+      const reasonSuffix = doc.lockReason ? `（原因：${doc.lockReason}）` : '';
+      throw new ForbiddenException(`文档已定稿锁定${reasonSuffix}，解锁前禁止修改`);
+    }
+  }
+
+  /**
+   * 解析文档有效权限（三层复合判定）：
+   * 1. 外链凭证仅授予受控只读/评论视图（绝不授予文档编辑权限）
+   * 2. 工作空间 OWNER 兜底拥有全空间最高权限
+   * 3. 受限祖先/自身（isRestricted = true）阻断常规继承：仅创建者与 ACL 白名单可访问，未授权 ADMIN 同样不可越权
+   * 4. 非受限文档支持单文档 ACL 显式覆盖，否则继承空间角色（ADMIN / EDITOR / VIEWER）
+   */
   public async resolveEffectivePermission(
     docOrId: string | any,
     user?: { userId?: string; id?: string },
@@ -58,9 +73,9 @@ export class DocumentPermissionGuard implements CanActivate {
       return DocPermission.NONE;
     }
 
-    // 外链凭据在登录与未登录时均生效，以支持匿名访客协同
+    // 外链凭据在登录与未登录时均生效，权限仅映射为 READ（评论权由 CommentService 二次校验 SharePermission.COMMENT）
     if (sharePayload && sharePayload.docId === doc.id) {
-      return sharePayload.permission === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
+      return DocPermission.READ;
     }
 
     const userId = user?.userId || user?.id;
@@ -68,7 +83,6 @@ export class DocumentPermissionGuard implements CanActivate {
       return DocPermission.NONE;
     }
 
-    // 工作区所有者拥有文档最高权限
     const wsMember = await this.prisma.workspaceMember.findUnique({
       where: {
         workspaceId_userId: {
@@ -86,7 +100,7 @@ export class DocumentPermissionGuard implements CanActivate {
       return DocPermission.OWNER;
     }
 
-    // 自底向上匹配最近的受限祖先节点 ACL
+    // 自底向上匹配最近的受限节点 ACL
     const pathIds = doc.treePath ? doc.treePath.split('/').filter(Boolean) : [];
     if (!pathIds.includes(doc.id)) {
       pathIds.push(doc.id);
@@ -98,12 +112,14 @@ export class DocumentPermissionGuard implements CanActivate {
         id: { in: reversePathIds },
         isRestricted: true,
       },
-      select: { id: true },
+      select: { id: true, createdBy: true },
     });
 
     if (restrictedAncestors.length > 0) {
-      const restrictedSet = new Set(restrictedAncestors.map((a: { id: string }) => a.id));
-      const nearestRestrictedId = reversePathIds.find((id) => restrictedSet.has(id));
+      const restrictedMap = new Map<string, { id: string; createdBy?: string }>(
+        restrictedAncestors.map((a: any) => [a.id, a]),
+      );
+      const nearestRestrictedId = reversePathIds.find((id) => restrictedMap.has(id));
 
       if (nearestRestrictedId) {
         const acl = await this.prisma.documentAcl.findUnique({
@@ -116,7 +132,10 @@ export class DocumentPermissionGuard implements CanActivate {
         });
 
         if (!acl) {
-          // 未在最近受限节点的白名单中
+          const nearestDoc = restrictedMap.get(nearestRestrictedId);
+          if (nearestDoc?.createdBy && nearestDoc.createdBy === userId) {
+            return DocPermission.EDIT;
+          }
           return DocPermission.NONE;
         }
 
@@ -127,7 +146,22 @@ export class DocumentPermissionGuard implements CanActivate {
       }
     }
 
-    // 无受限阻断时继承工作区成员默认角色
+    // 非受限文档优先检查是否存在显式单文档 ACL 覆盖
+    const docAcl = await this.prisma.documentAcl.findUnique({
+      where: {
+        docId_userId: {
+          docId: doc.id,
+          userId,
+        },
+      },
+    });
+    if (docAcl) {
+      const permUpper = (docAcl.permission || 'READ').toUpperCase();
+      if (permUpper === 'ADMIN') return DocPermission.ADMIN;
+      return permUpper === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
+    }
+
+    // 无受限阻断与显式覆盖时继承工作区成员默认角色
     if (wsMember.role === UserRole.ADMIN) {
       return DocPermission.ADMIN;
     }
