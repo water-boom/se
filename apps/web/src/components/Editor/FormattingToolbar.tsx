@@ -15,6 +15,7 @@ import {
   Minus,
   Image as ImageIcon,
   Table as TableIcon,
+  Columns3,
   CheckSquare,
 } from 'lucide-react';
 
@@ -189,6 +190,17 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
               }`}
             >
               <TableIcon size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => (editor.chain().focus() as any).insertBitable().run()}
+              aria-pressed={editor.isActive('bitable')}
+              title="插入结构化多维表格"
+              className={`p-1 rounded transition-colors ${
+                editor.isActive('bitable') ? activeBtn : idleBtn
+              }`}
+            >
+              <Columns3 size={15} />
             </button>
             <button
               type="button"

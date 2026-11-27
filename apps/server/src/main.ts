@@ -19,6 +19,6 @@ async function bootstrap() {
   app.useGlobalFilters(new GlobalExceptionFilter());
   const port = process.env.SERVER_PORT || 3000;
   await app.listen(port);
-  console.log(`SyncNote Server running on http://localhost:${port}`);
+  console.log(`Noter Server running on http://localhost:${port}`);
 }
 bootstrap();

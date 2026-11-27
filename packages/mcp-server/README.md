@@ -1,8 +1,8 @@
 # @syncnote/mcp-server
 
-Standard Model Context Protocol (MCP) server for SyncNote.
+Standard Model Context Protocol (MCP) server for Noter.
 
-Exposes core SyncNote knowledge base and collaborative document management capabilities to external AI agents (such as Claude Desktop, Cursor, Antigravity, and MCP clients).
+Exposes core Noter knowledge base and collaborative document management capabilities to external AI agents (such as Claude Desktop, Cursor, Antigravity, and MCP clients).
 
 ---
 
@@ -39,7 +39,7 @@ The server implements standard MCP tools using `@modelcontextprotocol/sdk`:
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `SYNCNOTE_API_URL` | SyncNote backend REST API base URL | `http://localhost:3000` |
+| `SYNCNOTE_API_URL` | Noter backend REST API base URL | `http://localhost:3000` |
 | `SYNCNOTE_TOKEN` | Bearer JWT token for authentication | `""` |
 
 ### Running via Stdio

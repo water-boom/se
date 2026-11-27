@@ -1,9 +1,20 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Search, ArrowRight, X } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Command } from 'cmdk';
+import {
+  Search,
+  ArrowRight,
+  X,
+  LayoutDashboard,
+  Sun,
+  Moon,
+  Plus,
+  Settings,
+} from 'lucide-react';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
-import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { DocEmblemIcon } from '../Editor/emblems';
+import { useTheme } from '../../stores/themeStore';
+import { Dialog, DialogContent, DialogTitle, Kbd, ScrollArea } from '../ui';
 
 export function HighlightedSnippet({ text }: { text: string }) {
   return (
@@ -12,7 +23,7 @@ export function HighlightedSnippet({ text }: { text: string }) {
         /^<em>/i.test(part) ? (
           <mark
             key={index}
-            className="bg-[var(--nt-mark-bg)] text-[var(--nt-ink)] rounded-[3px] px-0.5"
+            className="rounded-[3px] bg-[var(--nt-mark-bg)] px-0.5 text-ink"
           >
             {part.slice(4, -5)}
           </mark>
@@ -28,25 +39,27 @@ export interface SearchModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSelectDoc: (docId: string) => void;
+  onNavigateHome?: () => void;
+  onCreateDoc?: () => void;
+  onOpenSettings?: () => void;
 }
 
 export const SearchModal: React.FC<SearchModalProps> = ({
   isOpen,
   onClose,
   onSelectDoc,
+  onNavigateHome,
+  onCreateDoc,
+  onOpenSettings,
 }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<{ doc: ExtendedDocNode; matchedSnippet: string }[]>([]);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-
-  useFocusTrap(dialogRef, isOpen, onClose);
+  const { resolved, toggle: toggleTheme } = useTheme();
 
   useEffect(() => {
     if (isOpen) {
       setQuery('');
       setResults([]);
-      setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [isOpen]);
 
@@ -59,43 +72,41 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     }
 
     const localResults = kbStore.search(trimmed);
-    setResults(apiClient.getToken() ? [] : localResults);
+    setResults(localResults);
 
     const activeWs = kbStore.getActiveWorkspace();
-    if (activeWs?.id) {
+    if (activeWs?.id && apiClient.getToken()) {
       apiClient
         .search(activeWs.id, trimmed)
         .then((backendItems) => {
-          if (isCancelled) return;
-          if (backendItems) {
-            const remoteResults: { doc: ExtendedDocNode; matchedSnippet: string }[] =
-              backendItems.map((item: any) => {
-                const foundLocal = kbStore.findDoc(item.docId);
-                return {
-                  doc:
-                    foundLocal ||
-                    ({
-                      id: item.docId,
-                      title: item.title,
-                      treePath: '',
-                      workspaceId: activeWs.id,
-                      rank: '',
-                      parentId: null,
-                      isRestricted: false,
-                      isLocked: false,
-                      lockedBy: null,
-                      createdAt: '',
-                      updatedAt: '',
-                    } as ExtendedDocNode),
-                  matchedSnippet: item.highlightedContent || item.highlightedTitle || item.title,
-                };
-              });
-
-            setResults(remoteResults);
-          }
+          if (isCancelled || !backendItems) return;
+          const remoteResults: { doc: ExtendedDocNode; matchedSnippet: string }[] =
+            backendItems.map((item: any) => {
+              const foundLocal = kbStore.findDoc(item.docId);
+              const rawSnippet = item.highlightedContent || item.highlightedTitle || '';
+              return {
+                doc:
+                  foundLocal ||
+                  ({
+                    id: item.docId,
+                    title: item.title,
+                    treePath: '',
+                    workspaceId: activeWs.id,
+                    rank: '',
+                    parentId: null,
+                    isRestricted: false,
+                    isLocked: false,
+                    lockedBy: null,
+                    createdAt: '',
+                    updatedAt: '',
+                  } as ExtendedDocNode),
+                matchedSnippet: rawSnippet !== item.title ? rawSnippet : '',
+              };
+            });
+          setResults(remoteResults);
         })
         .catch(() => {
-          // use localResults
+          // Keep local search fallback
         });
     }
 
@@ -104,117 +115,212 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     };
   }, [query]);
 
-  if (!isOpen) return null;
+  const recentDocs = !query.trim()
+    ? kbStore
+        .getAllDocs()
+        .slice()
+        .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime())
+        .slice(0, 5)
+    : [];
 
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[13vh] bg-black/40 backdrop-blur-[5px] animate-in fade-in duration-150 overscroll-contain px-4"
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="全局文档搜索"
-        className="nt-popover w-full max-w-[540px] rounded-[12px] overflow-hidden flex flex-col shadow-[var(--nt-shadow)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Breathing Search Bar (focus ring stays cleanly on outer panel, never clipping text) */}
-        <search className="flex items-center px-4 py-3.5 border-b border-[var(--nt-line)] gap-3 focus-within:bg-[var(--nt-surface)] transition-colors">
-          <label htmlFor="global-search-input" className="sr-only">
-            搜索文档
-          </label>
-          <Search size={15} className="text-[var(--nt-accent)] flex-shrink-0" aria-hidden="true" />
-          <input
-            id="global-search-input"
-            ref={inputRef}
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') onClose();
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              if (e.key === 'Enter' && results.length > 0) {
-                onSelectDoc(results[0].doc.id);
-                onClose();
-              }
-            }}
-            placeholder="检索知识库文稿标题或正文内容…"
-            className="nt-bare-input flex-1 bg-transparent px-1 py-1 text-[13.5px] text-[var(--nt-ink)] placeholder-[var(--nt-subtle)] font-normal"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="清空搜索"
-              className="nt-icon-btn p-1"
-            >
-              <X size={13} aria-hidden="true" />
-            </button>
-          )}
-          <span className="kbd-key flex-shrink-0">ESC</span>
-        </search>
-
-        {/* Results List */}
-        <div className="max-h-[340px] overflow-y-auto p-2">
-          {query.trim() === '' ? (
-            <div className="py-12 text-center text-xs text-[var(--nt-subtle)]">
-              输入关键词检索团队知识库全量文稿
-            </div>
-          ) : results.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[var(--nt-subtle)]">
-              未找到与 &ldquo;{query}&rdquo; 相关的文稿
-            </div>
-          ) : (
-            <div className="space-y-0.5">
-              {results.map(({ doc, matchedSnippet }) => (
-                <button
-                  key={doc.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectDoc(doc.id);
-                    onClose();
-                  }}
-                  className="w-full text-left flex items-start justify-between px-3 py-2 rounded-[7px] hover:bg-[var(--nt-active)] cursor-pointer transition-colors duration-100 group"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <DocEmblemIcon
-                      icon={doc.icon}
-                      size={15}
-                      className="text-[var(--nt-muted)] group-hover:text-[var(--nt-accent)] mt-0.5 flex-shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-[var(--nt-ink)] truncate">
-                        {doc.title || '无标题文稿'}
-                      </div>
-                      <div className="text-[11.5px] text-[var(--nt-muted)] mt-0.5 line-clamp-1">
-                        <HighlightedSnippet text={matchedSnippet} />
-                      </div>
-                    </div>
-                  </div>
-                  <ArrowRight
-                    size={13}
-                    className="text-[var(--nt-subtle)] group-hover:text-[var(--nt-accent)] group-hover:translate-x-0.5 transition-all mt-1 flex-shrink-0"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Quiet Monospace Footer */}
-        <div className="px-4 py-2 border-t border-[var(--nt-line)] bg-[var(--nt-sidebar)] flex items-center justify-between text-[11px] text-[var(--nt-subtle)]">
-          <div className="flex items-center gap-3">
-            <span>
-              <span className="kbd-key">↵</span> 跳转首条
-            </span>
-            <span>
-              <span className="kbd-key">ESC</span> 关闭
-            </span>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-[540px] overflow-hidden p-0">
+        <DialogTitle className="sr-only">全局命令与文档检索</DialogTitle>
+        <Command shouldFilter={false} className="flex flex-col bg-transparent text-ink">
+          {/* Clean Input Header (type="text" avoids browser blue X duplicate) */}
+          <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+            <Search size={15} className="shrink-0 text-accent" aria-hidden="true" />
+            <Command.Input
+              value={query}
+              onValueChange={setQuery}
+              placeholder="检索 Noter 文稿标题、正文内容，或执行指令…"
+              autoFocus
+              className="nt-bare-input flex-1 bg-transparent py-0.5 text-[13.5px] text-ink placeholder:text-ink-subtle focus:outline-none"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="清空搜索"
+                className="rounded-md p-1 text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
-          <span className="font-mono-tabular">SyncNote · Command</span>
-        </div>
-      </div>
-    </div>
+
+          <ScrollArea className="max-h-[340px]">
+            <Command.List className="p-2">
+              {query.trim() === '' ? (
+                <>
+                  {recentDocs.length > 0 && (
+                    <Command.Group
+                      heading="最近文稿"
+                      className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-ink-subtle"
+                    >
+                      {recentDocs.map((doc) => (
+                        <Command.Item
+                          key={doc.id}
+                          value={doc.id}
+                          onSelect={() => {
+                            onSelectDoc(doc.id);
+                            onClose();
+                          }}
+                          className="group flex cursor-pointer items-center justify-between rounded-md px-2.5 py-2 text-xs text-ink-muted transition-colors data-[selected=true]:bg-active data-[selected=true]:text-ink"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <DocEmblemIcon
+                              icon={doc.icon}
+                              size={14}
+                              className="shrink-0 text-ink-subtle group-data-[selected=true]:text-accent"
+                            />
+                            <span className="truncate font-medium text-ink">
+                              {doc.title || '无标题文稿'}
+                            </span>
+                          </div>
+                          <ArrowRight
+                            size={12.5}
+                            className="shrink-0 text-ink-subtle opacity-0 transition-opacity group-data-[selected=true]:opacity-100"
+                          />
+                        </Command.Item>
+                      ))}
+                    </Command.Group>
+                  )}
+
+                  <Command.Group
+                    heading="快捷操作"
+                    className="mt-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-ink-subtle"
+                  >
+                    {onCreateDoc && (
+                      <Command.Item
+                        value="cmd-create-doc"
+                        onSelect={() => {
+                          onCreateDoc();
+                          onClose();
+                        }}
+                        className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-muted data-[selected=true]:bg-active data-[selected=true]:text-ink"
+                      >
+                        <Plus size={13.5} className="text-accent" />
+                        <span>新建空白文稿</span>
+                      </Command.Item>
+                    )}
+                    {onNavigateHome && (
+                      <Command.Item
+                        value="cmd-home"
+                        onSelect={() => {
+                          onNavigateHome();
+                          onClose();
+                        }}
+                        className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-muted data-[selected=true]:bg-active data-[selected=true]:text-ink"
+                      >
+                        <LayoutDashboard size={13.5} className="text-ink-subtle" />
+                        <span>前往工作台概览</span>
+                      </Command.Item>
+                    )}
+                    <Command.Item
+                      value="cmd-theme"
+                      onSelect={() => {
+                        toggleTheme();
+                        onClose();
+                      }}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-muted data-[selected=true]:bg-active data-[selected=true]:text-ink"
+                    >
+                      {resolved === 'dark' ? (
+                        <Sun size={13.5} className="text-ink-subtle" />
+                      ) : (
+                        <Moon size={13.5} className="text-ink-subtle" />
+                      )}
+                      <span>切换至{resolved === 'dark' ? '宣纸浅色' : '墨玉深色'}外观</span>
+                    </Command.Item>
+                    {onOpenSettings && (
+                      <Command.Item
+                        value="cmd-settings"
+                        onSelect={() => {
+                          onOpenSettings();
+                          onClose();
+                        }}
+                        className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-muted data-[selected=true]:bg-active data-[selected=true]:text-ink"
+                      >
+                        <Settings size={13.5} className="text-ink-subtle" />
+                        <span>打开系统与空间设置</span>
+                      </Command.Item>
+                    )}
+                  </Command.Group>
+                </>
+              ) : results.length === 0 ? (
+                <div className="py-12 text-center text-xs text-ink-subtle">
+                  未找到与 “{query}” 相关的文稿
+                </div>
+              ) : (
+                results.map(({ doc, matchedSnippet }) => {
+                  const cleanSnippet =
+                    matchedSnippet && matchedSnippet.replace(/<[^>]+>/g, '').trim() !== (doc.title || '').trim()
+                      ? matchedSnippet
+                      : doc.contentMd?.trim().slice(0, 72) || '';
+                  return (
+                    <Command.Item
+                      key={doc.id}
+                      value={doc.id}
+                      onSelect={() => {
+                        onSelectDoc(doc.id);
+                        onClose();
+                      }}
+                      className="group flex cursor-pointer items-start justify-between rounded-md px-3 py-2 text-left transition-colors data-[selected=true]:bg-active"
+                    >
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <DocEmblemIcon
+                          icon={doc.icon}
+                          size={15}
+                          className="mt-0.5 shrink-0 text-ink-muted group-data-[selected=true]:text-accent"
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-medium text-ink">
+                            {doc.title || '无标题文稿'}
+                          </div>
+                          {cleanSnippet ? (
+                            <div className="mt-0.5 line-clamp-1 text-[11.5px] text-ink-muted">
+                              <HighlightedSnippet text={cleanSnippet} />
+                            </div>
+                          ) : (
+                            <div className="mt-0.5 text-[11px] text-ink-subtle">
+                              {doc.isRestricted ? '私人草稿' : '团队文档'}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <ArrowRight
+                        size={13}
+                        className="mt-1 shrink-0 text-ink-subtle transition-transform group-data-[selected=true]:translate-x-0.5 group-data-[selected=true]:text-accent"
+                      />
+                    </Command.Item>
+                  );
+                })
+              )}
+            </Command.List>
+          </ScrollArea>
+
+          {/* Quiet Monospace Footer (single ESC hint) */}
+          <div className="flex items-center justify-between border-t border-line bg-sidebar px-4 py-2 text-[11px] text-ink-subtle">
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1">
+                <Kbd>↑</Kbd>
+                <Kbd>↓</Kbd>
+                <span>导航</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <Kbd>↵</Kbd>
+                <span>打开</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <Kbd>ESC</Kbd>
+                <span>关闭</span>
+              </span>
+            </div>
+            <span className="font-mono-tabular">Noter · Command</span>
+          </div>
+        </Command>
+      </DialogContent>
+    </Dialog>
   );
 };

@@ -205,5 +205,24 @@ describe('DocumentOutline System Unit Tests', () => {
       expect(html).toContain('H2');
       expect(html).toContain('平滑定位');
     });
+
+    it('renders unified inspector tabs and isolates history tab when canViewHistory is false', () => {
+      const fullHtml = renderToStaticMarkup(
+        <DocumentOutline editor={null} isOpen={true} canViewHistory={true} activeTab="history" />,
+      );
+      expect(fullHtml).toContain('当前工作态 (HEAD)');
+      expect(fullHtml).toContain('打点里程碑');
+
+      const viewerHtml = renderToStaticMarkup(
+        <DocumentOutline editor={null} isOpen={true} canViewHistory={false} activeTab="history" />,
+      );
+      expect(viewerHtml).not.toContain('当前工作态 (HEAD)');
+
+      const infoHtml = renderToStaticMarkup(
+        <DocumentOutline editor={null} isOpen={true} activeTab="info" />,
+      );
+      expect(infoHtml).toContain('文稿从属索引');
+      expect(infoHtml).toContain('下级子文稿');
+    });
   });
 });

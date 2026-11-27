@@ -18,6 +18,19 @@ import { WorkspaceGeneral } from './tabs/WorkspaceGeneral';
 import { MemberMatrix } from './tabs/MemberMatrix';
 import { AuditLogConsole } from './tabs/AuditLogConsole';
 import { StorageQuotaView } from './tabs/StorageQuotaView';
+import { DocEmblemIcon } from '../Editor/emblems';
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Button,
+  Kbd,
+  ScrollArea,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '../ui';
+import { cn } from '../../lib/utils';
 
 export type SettingsTab = 'profile' | 'security' | 'general' | 'members' | 'audit' | 'storage';
 
@@ -31,6 +44,15 @@ export interface SettingsModalProps {
   onWorkspaceDeleted?: (wsId: string) => void;
 }
 
+const TAB_LABELS: Record<SettingsTab, string> = {
+  profile: '个人资料',
+  security: '账户安全',
+  general: '空间通用属性',
+  members: '成员与权限',
+  audit: '操作审计日志',
+  storage: '存储用量与附件',
+};
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
@@ -43,241 +65,145 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const activeWorkspace = propWorkspace || kbStore.getActiveWorkspace();
 
-  // Reset tab to initialTab whenever modal opens
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
     }
   }, [isOpen, initialTab]);
 
-  // ESC key listener to close modal
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
   const handleWorkspaceDeleted = (wsId: string) => {
-    if (onWorkspaceDeleted) {
-      onWorkspaceDeleted(wsId);
-    }
+    onWorkspaceDeleted?.(wsId);
     onClose();
   };
 
+  const navItemClass = (isActive: boolean) =>
+    cn(
+      'flex w-full items-center justify-start gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+      isActive
+        ? 'bg-accent-soft font-semibold text-accent'
+        : 'text-ink-muted hover:bg-hover hover:text-ink',
+    );
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4 animate-in fade-in duration-150 overscroll-contain"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-modal-title"
-        className="nt-popover w-full max-w-4xl h-[640px] max-h-[90vh] rounded-2xl overflow-hidden flex flex-col md:flex-row select-none"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Left Sidebar Navigation */}
-        <div role="tablist" aria-label="设置导航" className="sn-settings-nav w-full md:w-64 bg-[var(--nt-sidebar)] border-b md:border-b-0 md:border-r border-[var(--nt-line)] flex flex-col justify-between flex-shrink-0">
-          <div className="sn-settings-links p-4 space-y-6 overflow-y-auto">
-            {/* Modal Title */}
-            <div className="sn-settings-title flex items-center gap-2 px-2 pt-1 text-[var(--nt-ink)]">
-              <SettingsIcon size={16} className="text-[var(--nt-accent)]" aria-hidden="true" />
-              <h2 id="settings-modal-title" className="font-semibold text-sm tracking-tight">系统与空间设置</h2>
-            </div>
-
-            {/* Domain 1: 个人账户域 */}
-            <div className="sn-settings-group space-y-0.5">
-              <div className="sn-settings-group-label px-2 text-[11px] font-semibold text-[var(--nt-subtle)] uppercase tracking-wider mb-1">
-                个人中心
-              </div>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'profile'}
-                onClick={() => setActiveTab('profile')}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 ${
-                  activeTab === 'profile'
-                    ? 'bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] font-semibold'
-                    : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-                }`}
-              >
-                <User size={14} />
-                <span>个人基本资料</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('security')}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 ${
-                  activeTab === 'security'
-                    ? 'bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] font-semibold'
-                    : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-                }`}
-              >
-                <Shield size={14} />
-                <span>安全凭证与密码</span>
-              </button>
-            </div>
-
-            {/* Domain 2: 空间管理域 */}
-            <div className="sn-settings-group space-y-0.5">
-              <div className="sn-settings-group-label px-2 flex items-center justify-between text-[11px] font-semibold text-[var(--nt-subtle)] uppercase tracking-wider mb-1">
-                <span>空间管理</span>
-                {activeWorkspace && (
-                  <span className="text-[10px] text-[var(--nt-subtle)] font-mono lowercase truncate max-w-[80px]">
-                    {activeWorkspace.slug}
-                  </span>
-                )}
-              </div>
-
-              {/* Active Workspace Mini Card */}
-              {activeWorkspace && (
-                <div className="sn-settings-workspace mx-1 mb-2 px-2.5 py-1.5 bg-[var(--nt-canvas)] rounded-lg border border-[var(--nt-line)] flex items-center gap-2">
-                  <div className="w-5 h-5 rounded bg-[var(--nt-surface)] border border-[var(--nt-line)] flex items-center justify-center text-xs flex-shrink-0">
-                    {activeWorkspace.icon || '🏢'}
-                  </div>
-                  <div className="truncate text-xs font-medium text-[var(--nt-ink)]">
-                    {activeWorkspace.name}
-                  </div>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex h-[640px] max-h-[90vh] max-w-4xl flex-col overflow-hidden p-0 md:flex-row">
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v as SettingsTab)}
+          orientation="vertical"
+          className="flex h-full w-full flex-col md:flex-row"
+        >
+          {/* Left Vertical Navigation Rail */}
+          <div className="flex w-full shrink-0 flex-col justify-between border-b border-line bg-sidebar md:w-64 md:border-b-0 md:border-r select-none">
+            <ScrollArea className="flex-1 min-h-0">
+              <div className="space-y-6 p-4">
+                <div className="flex items-center gap-2 px-2 pt-1 text-ink">
+                  <SettingsIcon size={15} className="text-accent" aria-hidden="true" />
+                  <DialogTitle className="text-sm font-semibold tracking-tight">
+                    系统与空间设置
+                  </DialogTitle>
                 </div>
-              )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('general')}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 ${
-                  activeTab === 'general'
-                    ? 'bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] font-semibold'
-                    : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-                }`}
-              >
-                <Sliders size={14} />
-                <span>通用属性与解散</span>
-              </button>
+                <TabsList className="flex h-auto w-full flex-col items-stretch gap-5 border-none bg-transparent p-0">
+                  {/* Personal Center */}
+                  <div className="space-y-1">
+                    <div className="px-2 text-[10.5px] font-semibold uppercase tracking-wider text-ink-subtle">
+                      个人中心
+                    </div>
+                    <TabsTrigger value="profile" className={navItemClass(activeTab === 'profile')}>
+                      <User size={14} />
+                      <span>个人基本资料</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="security" className={navItemClass(activeTab === 'security')}>
+                      <Shield size={14} />
+                      <span>安全凭证与密码</span>
+                    </TabsTrigger>
+                  </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('members')}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 ${
-                  activeTab === 'members'
-                    ? 'bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] font-semibold'
-                    : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-                }`}
-              >
-                <Users size={14} />
-                <span>成员与权限矩阵</span>
-              </button>
+                  {/* Workspace Domain */}
+                  <div className="space-y-1">
+                    <div className="px-2 text-[10.5px] font-semibold uppercase tracking-wider text-ink-subtle">
+                      空间管理
+                    </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('audit')}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 ${
-                  activeTab === 'audit'
-                    ? 'bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] font-semibold'
-                    : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-                }`}
-              >
-                <ScrollText size={14} />
-                <span>操作审计日志</span>
-              </button>
+                    {activeWorkspace && (
+                      <div className="mx-1 mb-2 rounded-lg border border-line bg-canvas px-2.5 py-2">
+                        <div className="flex items-center gap-2">
+                          <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-line bg-surface text-ink-muted">
+                            <DocEmblemIcon icon={activeWorkspace.icon} size={12} />
+                          </div>
+                          <span className="truncate text-xs font-medium text-ink">
+                            {activeWorkspace.name}
+                          </span>
+                        </div>
+                        <div className="mt-1 truncate pl-7 font-mono-tabular text-[10px] text-ink-subtle">
+                          {activeWorkspace.slug}
+                        </div>
+                      </div>
+                    )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('storage')}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 ${
-                  activeTab === 'storage'
-                    ? 'bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] font-semibold'
-                    : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-                }`}
-              >
-                <HardDrive size={14} />
-                <span>存储用量与附件</span>
-              </button>
-            </div>
-          </div>
+                    <TabsTrigger value="general" className={navItemClass(activeTab === 'general')}>
+                      <Sliders size={14} />
+                      <span>通用属性与解散</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="members" className={navItemClass(activeTab === 'members')}>
+                      <Users size={14} />
+                      <span>成员与权限矩阵</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="audit" className={navItemClass(activeTab === 'audit')}>
+                      <ScrollText size={14} />
+                      <span>操作审计日志</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="storage" className={navItemClass(activeTab === 'storage')}>
+                      <HardDrive size={14} />
+                      <span>存储用量与附件</span>
+                    </TabsTrigger>
+                  </div>
+                </TabsList>
+              </div>
+            </ScrollArea>
 
-          {/* Footer inside sidebar */}
-          <div className="sn-settings-footer p-3 border-t border-[var(--nt-line)] text-[11px] text-[var(--nt-subtle)] flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Building size={12} />
-              <span>SyncNote 设置中心</span>
-            </div>
-            <kbd className="px-1.5 py-0.5 bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded text-[10px] text-[var(--nt-muted)] font-mono">
-              ESC
-            </kbd>
-          </div>
-        </div>
-
-        {/* Right Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0 bg-[var(--nt-canvas)]">
-          {/* Header Bar */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--nt-line)] flex-shrink-0">
-            <div className="text-xs font-medium text-[var(--nt-subtle)] flex items-center gap-1.5">
-              <span>系统设置</span>
-              <span>/</span>
-              <span className="text-[var(--nt-ink)] font-semibold">
-                {activeTab === 'profile'
-                  ? '个人资料'
-                  : activeTab === 'security'
-                  ? '账户安全'
-                  : activeTab === 'general'
-                  ? '空间通用属性'
-                  : activeTab === 'members'
-                  ? '成员与权限'
-                  : activeTab === 'audit'
-                  ? '操作审计日志'
-                  : '存储用量与附件'}
+            <div className="flex items-center justify-between border-t border-line px-4 py-3 text-[11px] text-ink-subtle">
+              <span className="flex items-center gap-1.5">
+                <Building size={12} />
+                <span>Noter 设置中心</span>
               </span>
+              <Kbd>ESC</Kbd>
+            </div>
+          </div>
+
+          {/* Right Main Content Pane */}
+          <div className="flex min-w-0 flex-1 flex-col bg-canvas">
+            <div className="flex shrink-0 items-center justify-between border-b border-line px-6 py-4">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-ink-subtle">
+                <span>系统设置</span>
+                <span>/</span>
+                <span className="font-semibold text-ink">{TAB_LABELS[activeTab]}</span>
+              </div>
+              <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭设置弹窗">
+                <X size={15} />
+              </Button>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="nt-icon-btn p-1.5"
-              title="关闭 (Esc)"
-            >
-              <X size={16} />
-            </button>
+            <ScrollArea className="flex-1 min-h-0">
+              <div className="p-6">
+                {activeTab === 'profile' && <ProfileSettings onProfileUpdated={onProfileUpdated} />}
+                {activeTab === 'security' && <SecuritySettings />}
+                {activeTab === 'general' && (
+                  <WorkspaceGeneral
+                    workspace={activeWorkspace}
+                    onWorkspaceUpdated={onWorkspaceUpdated}
+                    onWorkspaceDeleted={handleWorkspaceDeleted}
+                  />
+                )}
+                {activeTab === 'members' && <MemberMatrix workspaceId={activeWorkspace?.id} />}
+                {activeTab === 'audit' && <AuditLogConsole workspaceId={activeWorkspace?.id} />}
+                {activeTab === 'storage' && <StorageQuotaView workspaceId={activeWorkspace?.id} />}
+              </div>
+            </ScrollArea>
           </div>
-
-          {/* Tab Content (Scrollable) */}
-          <div className="flex-1 p-6 md:p-8 overflow-y-auto select-text">
-            {activeTab === 'profile' && (
-              <ProfileSettings onProfileUpdated={onProfileUpdated} />
-            )}
-
-            {activeTab === 'security' && <SecuritySettings />}
-
-            {activeTab === 'general' && (
-              <WorkspaceGeneral
-                workspace={activeWorkspace}
-                onWorkspaceUpdated={onWorkspaceUpdated}
-                onWorkspaceDeleted={handleWorkspaceDeleted}
-              />
-            )}
-
-            {activeTab === 'members' && (
-              <MemberMatrix workspaceId={activeWorkspace?.id} />
-            )}
-
-            {activeTab === 'audit' && (
-              <AuditLogConsole workspaceId={activeWorkspace?.id} />
-            )}
-
-            {activeTab === 'storage' && (
-              <StorageQuotaView workspaceId={activeWorkspace?.id} />
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+        </Tabs>
+      </DialogContent>
+    </Dialog>
   );
 };

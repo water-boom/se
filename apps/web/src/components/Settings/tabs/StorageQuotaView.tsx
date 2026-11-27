@@ -38,6 +38,18 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
 
   const fetchData = useCallback(async () => {
     if (!currentWsId) return;
+    if (!apiClient.getToken()) {
+      setStats({
+        totalBytes: 0,
+        totalFiles: 0,
+        quotaBytes: Number(kbStore.getActiveWorkspace()?.storageQuotaBytes || 1024 * 1024 * 1024),
+        usedPercentage: 0,
+        topFiles: [],
+      });
+      setAttachments([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -193,7 +205,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
         <div className="w-full h-2 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-full overflow-hidden">
           <div
             className={`h-full rounded-full transition-all duration-300 ${getProgressColor()}`}
-            style={{ width: `${Math.max(usedPercentage, 1)}%` }}
+            style={{ width: `${usedBytes > 0 ? Math.max(usedPercentage, 1) : 0}%` }}
           />
         </div>
 

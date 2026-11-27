@@ -7,6 +7,9 @@ import {
   Orbit,
   BookOpen,
   FileText,
+  Lightbulb,
+  Rocket,
+  DraftingCompass,
 } from 'lucide-react';
 
 export interface GeometricEmblemOption {
@@ -24,6 +27,8 @@ export const GEOMETRIC_EMBLEMS: GeometricEmblemOption[] = [
   { id: 'shield', value: 'emblem:shield', label: '治理' },
 ];
 
+const TYPOGRAPHIC_SYMBOLS = new Set(['§', '◆', '❖', '✦', '◎', '△']);
+
 export const DocEmblemIcon: React.FC<{
   icon?: string | null;
   size?: number;
@@ -35,25 +40,46 @@ export const DocEmblemIcon: React.FC<{
 
   switch (icon) {
     case 'emblem:folio':
+    case '👋':
+    case '📚':
+    case '📖':
+    case '📝':
       return <BookOpen size={size} strokeWidth={1.5} className={className} />;
     case 'emblem:compass':
+    case '🎯':
+    case '🧭':
       return <Compass size={size} strokeWidth={1.5} className={className} />;
     case 'emblem:layers':
+    case '🛠️':
+    case '⚡':
       return <Layers size={size} strokeWidth={1.5} className={className} />;
     case 'emblem:matrix':
+    case '📦':
+    case '💻':
       return <LayoutGrid size={size} strokeWidth={1.5} className={className} />;
     case 'emblem:orbit':
+    case '🌐':
       return <Orbit size={size} strokeWidth={1.5} className={className} />;
     case 'emblem:shield':
+    case '🔒':
       return <Shield size={size} strokeWidth={1.5} className={className} />;
+    case '💡':
+      return <Lightbulb size={size} strokeWidth={1.5} className={className} />;
+    case '🚀':
+      return <Rocket size={size} strokeWidth={1.5} className={className} />;
+    case '📐':
+      return <DraftingCompass size={size} strokeWidth={1.5} className={className} />;
     default:
-      return (
-        <span
-          className={`leading-none select-none inline-flex items-center justify-center ${className}`}
-          style={{ fontSize: Math.max(12, size) }}
-        >
-          {icon}
-        </span>
-      );
+      if (TYPOGRAPHIC_SYMBOLS.has(icon)) {
+        return (
+          <span
+            className={`font-serif-editorial leading-none select-none inline-flex items-center justify-center ${className}`}
+            style={{ fontSize: Math.max(12, size) }}
+          >
+            {icon}
+          </span>
+        );
+      }
+      return <FileText size={size} strokeWidth={1.5} className={className} />;
   }
 };

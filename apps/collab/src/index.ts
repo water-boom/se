@@ -419,6 +419,6 @@ if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
   process.once('SIGINT', () => handleSignal('SIGINT'));
 
   server.listen().then(() => {
-    console.log(`SyncNote Collab Server listening on port ${port}`);
+    console.log(`Noter Collab Server listening on port ${port}`);
   });
 }

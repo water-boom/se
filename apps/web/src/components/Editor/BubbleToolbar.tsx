@@ -1,132 +1,174 @@
 import React from 'react';
 import { Editor } from '@tiptap/react';
+import { BubbleMenu } from '@tiptap/react/menus';
+import { NodeSelection } from '@tiptap/pm/state';
 import {
+  Bold,
+  Italic,
   Strikethrough,
   Highlighter,
+  Code,
   SquareCode,
   Quote,
   MessageSquare,
 } from 'lucide-react';
+import { Separator, Tooltip, TooltipTrigger, TooltipContent } from '../ui';
+import { cn } from '../../lib/utils';
 
 export interface BubbleToolbarProps {
   editor: Editor;
-  position: { top: number; left: number };
+  readOnly?: boolean;
   onStartInlineComment: (e: React.MouseEvent) => void;
 }
 
 export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
   editor,
-  position,
+  readOnly = false,
   onStartInlineComment,
 }) => {
   const pillClass = (active: boolean) =>
-    `h-7 min-w-[28px] px-1.5 rounded-[6px] inline-flex items-center justify-center transition-colors ${
+    cn(
+      'inline-flex h-7 min-w-[28px] items-center justify-center rounded-md px-1.5 transition-colors',
       active
-        ? 'bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] font-medium'
-        : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-    }`;
+        ? 'bg-accent-soft font-medium text-accent'
+        : 'text-ink-muted hover:bg-hover hover:text-ink',
+    );
 
   return (
-    <div
-      role="toolbar"
-      aria-label="划词快速格式工具栏"
-      style={{
-        position: 'fixed',
-        top: `${position.top}px`,
-        left: `${position.left}px`,
-        transform: 'translateX(-50%)',
-        zIndex: 50,
+    <BubbleMenu
+      editor={editor}
+      pluginKey="syncnoteBubbleToolbar"
+      options={{
+        placement: 'top',
+        offset: 8,
       }}
-      className="syncnote-bubble-toolbar nt-popover flex items-center gap-0.5 px-1.5 py-1 select-none text-xs"
+      shouldShow={({ editor: ed, from, to }) => {
+        if (readOnly || !ed.isEditable) return false;
+        if (from === to) return false;
+        if (ed.state.selection instanceof NodeSelection) return false;
+        if (ed.isActive('codeBlock') || ed.isActive('bitable')) return false;
+        return true;
+      }}
+      className="syncnote-bubble-toolbar nt-popover flex select-none items-center gap-0.5 px-1.5 py-1 text-xs"
     >
-      <button
-        type="button"
-        onClick={() => editor.chain().focus().toggleBold().run()}
-        aria-pressed={editor.isActive('bold')}
-        aria-label="加粗 (Ctrl+B)"
-        className={`${pillClass(editor.isActive('bold'))} font-semibold`}
-        title="加粗 (Ctrl+B)"
-      >
-        B
-      </button>
+      <div role="toolbar" aria-label="划词快速格式工具栏" className="flex items-center gap-0.5">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleBold().run()}
+              aria-pressed={editor.isActive('bold')}
+              aria-label="加粗"
+              className={pillClass(editor.isActive('bold'))}
+            >
+              <Bold size={13} strokeWidth={2.2} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>加粗 (Ctrl+B)</TooltipContent>
+        </Tooltip>
 
-      <button
-        type="button"
-        onClick={() => editor.chain().focus().toggleItalic().run()}
-        aria-pressed={editor.isActive('italic')}
-        aria-label="斜体 (Ctrl+I)"
-        className={`${pillClass(editor.isActive('italic'))} italic font-serif-editorial text-[14px]`}
-        title="斜体 (Ctrl+I)"
-      >
-        I
-      </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+              aria-pressed={editor.isActive('italic')}
+              aria-label="斜体"
+              className={pillClass(editor.isActive('italic'))}
+            >
+              <Italic size={13} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>斜体 (Ctrl+I)</TooltipContent>
+        </Tooltip>
 
-      <button
-        type="button"
-        onClick={() => editor.chain().focus().toggleStrike().run()}
-        aria-pressed={editor.isActive('strike')}
-        aria-label="删除线"
-        className={pillClass(editor.isActive('strike'))}
-        title="删除线"
-      >
-        <Strikethrough size={13} />
-      </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleStrike().run()}
+              aria-pressed={editor.isActive('strike')}
+              aria-label="删除线"
+              className={pillClass(editor.isActive('strike'))}
+            >
+              <Strikethrough size={13} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>删除线</TooltipContent>
+        </Tooltip>
 
-      <button
-        type="button"
-        onClick={() => (editor.chain().focus() as any).toggleHighlight().run()}
-        aria-pressed={editor.isActive('highlight')}
-        aria-label="朱砂墨晕高亮"
-        className={pillClass(editor.isActive('highlight'))}
-        title="朱砂墨晕高亮"
-      >
-        <Highlighter size={13} />
-      </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => (editor.chain().focus() as any).toggleHighlight().run()}
+              aria-pressed={editor.isActive('highlight')}
+              aria-label="朱砂高亮"
+              className={pillClass(editor.isActive('highlight'))}
+            >
+              <Highlighter size={13} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>朱砂墨晕高亮</TooltipContent>
+        </Tooltip>
 
-      <button
-        type="button"
-        onClick={() => editor.chain().focus().toggleCode().run()}
-        aria-pressed={editor.isActive('code')}
-        aria-label="行内代码"
-        className={`${pillClass(editor.isActive('code'))} font-mono-tabular text-[11px]`}
-        title="行内代码"
-      >
-        {'</>'}
-      </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleCode().run()}
+              aria-pressed={editor.isActive('code')}
+              aria-label="行内代码"
+              className={pillClass(editor.isActive('code'))}
+            >
+              <Code size={13.5} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>行内代码</TooltipContent>
+        </Tooltip>
 
-      <button
-        type="button"
-        onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-        aria-pressed={editor.isActive('codeBlock')}
-        aria-label="代码块"
-        className={pillClass(editor.isActive('codeBlock'))}
-        title="代码块"
-      >
-        <SquareCode size={13.5} />
-      </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+              aria-pressed={editor.isActive('codeBlock')}
+              aria-label="代码块"
+              className={pillClass(editor.isActive('codeBlock'))}
+            >
+              <SquareCode size={13.5} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>转为代码块</TooltipContent>
+        </Tooltip>
 
-      <button
-        type="button"
-        onClick={() => (editor.chain().focus() as any).toggleCallout().run()}
-        aria-pressed={editor.isActive('callout')}
-        aria-label="提示引述块"
-        className={pillClass(editor.isActive('callout'))}
-        title="提示引述块"
-      >
-        <Quote size={13} />
-      </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => (editor.chain().focus() as any).toggleCallout().run()}
+              aria-pressed={editor.isActive('callout')}
+              aria-label="提示引述块"
+              className={pillClass(editor.isActive('callout'))}
+            >
+              <Quote size={13} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>提示引述块</TooltipContent>
+        </Tooltip>
 
-      <div className="w-px h-3.5 bg-[var(--nt-line)] mx-1" aria-hidden="true" />
+        <Separator orientation="vertical" className="mx-1 h-3.5" />
 
-      <button
-        type="button"
-        onClick={onStartInlineComment}
-        className="syncnote-comment-btn h-7 px-2 rounded-[6px] inline-flex items-center gap-1.5 text-xs font-medium bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] hover:bg-[var(--nt-accent)] hover:text-white transition-colors"
-        title="引用选区并添加批注"
-      >
-        <MessageSquare size={12.5} />
-        <span>批注</span>
-      </button>
-    </div>
+        <button
+          type="button"
+          onClick={onStartInlineComment}
+          className="syncnote-comment-btn inline-flex h-7 items-center gap-1.5 rounded-md bg-accent-soft px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent hover:text-white"
+          title="引用选区并添加批注"
+        >
+          <MessageSquare size={12.5} />
+          <span>批注</span>
+        </button>
+      </div>
+    </BubbleMenu>
   );
 };

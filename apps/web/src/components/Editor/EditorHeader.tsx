@@ -2,11 +2,9 @@ import React from 'react';
 import {
   Lock,
   Unlock,
-  History,
-  MessageSquare,
   Download,
   Star,
-  PanelLeftClose,
+  PanelLeftOpen,
   PanelRight,
   MoreHorizontal,
   Clock,
@@ -23,6 +21,25 @@ import {
 import { BreadcrumbItem, LockState } from '../../services/knowledgeBaseStore';
 import { CollabUser } from './CollabEditor';
 import { DocEmblemIcon } from './emblems';
+import {
+  Button,
+  Separator,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+} from '../ui';
+import { cn, formatAvatarInitials } from '../../lib/utils';
 
 export interface EditorHeaderProps {
   docEmoji: string;
@@ -47,20 +64,20 @@ export interface EditorHeaderProps {
   canViewHistory: boolean;
   isEditorReadOnly: boolean;
   isFavorite: boolean;
-  commentCount: number;
+  commentCount?: number;
   lockPopoverOpen: boolean;
-  lockReasonInput: string;
-  exportMenuOpen: boolean;
-  moreMenuOpen: boolean;
-  lockPopoverRef: React.RefObject<HTMLDivElement>;
-  exportMenuRef: React.RefObject<HTMLDivElement>;
-  moreMenuRef: React.RefObject<HTMLDivElement>;
+  lockReasonInput?: string;
+  exportMenuOpen?: boolean;
+  moreMenuOpen?: boolean;
+  lockPopoverRef?: React.RefObject<HTMLDivElement>;
+  exportMenuRef?: React.RefObject<HTMLDivElement>;
+  moreMenuRef?: React.RefObject<HTMLDivElement>;
   onToggleSidebar?: () => void;
   onNavigateHome?: () => void;
   onSelectDoc?: (docId: string) => void;
   onOpenSearch?: () => void;
-  onToggleLockPopover: (e: React.MouseEvent) => void;
-  onLockReasonChange: (val: string) => void;
+  onToggleLockPopover: (e?: React.MouseEvent) => void;
+  onLockReasonChange?: (val: string) => void;
   onLockConfirm: (e: React.FormEvent) => void;
   onCloseLockPopover: () => void;
   onUnlock: () => void;
@@ -73,14 +90,14 @@ export interface EditorHeaderProps {
   onToggleFocusMode?: () => void;
   onToggleTheme: () => void;
   onToggleOutline: () => void;
-  onToggleExportMenu: (e: React.MouseEvent) => void;
+  onToggleExportMenu?: (e: React.MouseEvent) => void;
   onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
-  onCloseExportMenu: () => void;
-  onToggleMoreMenu: (e: React.MouseEvent) => void;
+  onCloseExportMenu?: () => void;
+  onToggleMoreMenu?: (e: React.MouseEvent) => void;
   onOpenAudit?: () => void;
   onOpenAttachments?: () => void;
   onTriggerImportMarkdown: () => void;
-  onCloseMoreMenu: () => void;
+  onCloseMoreMenu?: () => void;
 }
 
 export const EditorHeader: React.FC<EditorHeaderProps> = ({
@@ -106,64 +123,54 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   canViewHistory,
   isEditorReadOnly,
   isFavorite,
-  commentCount,
   lockPopoverOpen,
-  lockReasonInput,
-  exportMenuOpen,
-  moreMenuOpen,
-  lockPopoverRef,
-  exportMenuRef,
-  moreMenuRef,
   onToggleSidebar,
   onNavigateHome,
   onSelectDoc,
   onOpenSearch,
   onToggleLockPopover,
-  onLockReasonChange,
   onLockConfirm,
   onCloseLockPopover,
   onUnlock,
   onOpenShare,
   onToggleFavorite,
-  onOpenComments,
-  onOpenVersions,
   onToggleFormattingBar,
   onToggleFullWidth,
   onToggleFocusMode,
   onToggleTheme,
   onToggleOutline,
-  onToggleExportMenu,
   onExport,
-  onCloseExportMenu,
-  onToggleMoreMenu,
   onOpenAudit,
   onOpenAttachments,
   onTriggerImportMarkdown,
-  onCloseMoreMenu,
 }) => {
   return (
-    <header className="nt-editor-header h-12 px-3 sm:px-4 border-b border-[var(--nt-line)] flex items-center justify-between gap-3 bg-[var(--nt-topbar)] backdrop-blur-md sticky top-0 z-30">
-      {/* Left: Sidebar Toggle + Breadcrumb Trail */}
-      <div className="flex items-center gap-2 text-xs min-w-0 flex-1 overflow-hidden">
+    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-[var(--nt-topbar)] px-3 sm:px-4 backdrop-blur-md">
+      {/* Left: Sidebar Toggle (when collapsed) + Uncramped Breadcrumb Trail */}
+      <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
         {!isSidebarOpen && !isFocusMode && onToggleSidebar && (
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            className="nt-icon-btn w-7 h-7 inline-flex items-center justify-center flex-shrink-0"
-            title="展开侧边栏 (Ctrl+\)"
-            aria-label="展开侧边栏"
-          >
-            <PanelLeftClose size={14} className="rotate-180" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onToggleSidebar}
+                aria-label="展开侧边栏"
+              >
+                <PanelLeftOpen size={14} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>展开侧边栏 (Ctrl+\)</TooltipContent>
+          </Tooltip>
         )}
 
-        <nav aria-label="文档面包屑导航" className="flex items-center gap-1.5 min-w-0 truncate">
-          <ol className="flex items-center gap-1.5 min-w-0 truncate list-none m-0 p-0">
-            <li className="flex items-center gap-1.5 flex-shrink-0">
+        <nav aria-label="文档面包屑导航" className="flex min-w-0 flex-1 items-center overflow-hidden">
+          <ol className="m-0 flex min-w-0 list-none items-center gap-1.5 p-0">
+            <li className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={onNavigateHome}
-                className="text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] transition-colors max-w-[110px] sm:max-w-[150px] truncate"
+                className="max-w-[140px] truncate text-ink-subtle transition-colors hover:text-ink"
                 title={`返回 ${workspaceName} 概览`}
               >
                 {workspaceName}
@@ -173,21 +180,21 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
               breadcrumbs.map((item, idx) => {
                 const isLast = idx === breadcrumbs.length - 1;
                 return (
-                  <li key={item.id} className="flex items-center gap-1.5 truncate">
-                    <span aria-hidden="true" className="text-[var(--nt-subtle)] opacity-45">
+                  <li key={item.id} className="flex min-w-0 items-center gap-1.5">
+                    <span aria-hidden="true" className="text-ink-subtle opacity-45 shrink-0">
                       /
                     </span>
                     {isLast ? (
                       <div
                         aria-current="page"
-                        className="flex items-center gap-1.5 truncate text-[var(--nt-ink)] font-medium"
+                        className="flex min-w-0 items-center gap-1.5 font-medium text-ink"
                       >
                         <DocEmblemIcon
                           icon={docEmoji || item.icon}
                           size={13}
-                          className="text-[var(--nt-muted)] flex-shrink-0"
+                          className="shrink-0 text-ink-muted"
                         />
-                        <span className="truncate max-w-[140px] sm:max-w-[220px] md:max-w-[260px]">
+                        <span className="truncate max-w-[180px] sm:max-w-[260px] md:max-w-[340px]">
                           {localTitle || item.title || '无标题文稿'}
                         </span>
                       </div>
@@ -195,7 +202,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectDoc?.(item.id)}
-                        className="flex items-center gap-1 text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] transition-colors truncate max-w-[100px] sm:max-w-[140px]"
+                        className="flex min-w-0 items-center gap-1 truncate text-ink-subtle transition-colors hover:text-ink max-w-[120px] sm:max-w-[180px]"
                         title={`跳转到 ${item.title}`}
                       >
                         <span className="truncate">{item.title}</span>
@@ -205,15 +212,15 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                 );
               })
             ) : (
-              <li className="flex items-center gap-1.5 truncate">
-                <span aria-hidden="true" className="text-[var(--nt-subtle)] opacity-45">
+              <li className="flex min-w-0 items-center gap-1.5">
+                <span aria-hidden="true" className="text-ink-subtle opacity-45 shrink-0">
                   /
                 </span>
                 <div
                   aria-current="page"
-                  className="flex items-center gap-1.5 truncate text-[var(--nt-ink)] font-medium"
+                  className="flex min-w-0 items-center gap-1.5 font-medium text-ink"
                 >
-                  <DocEmblemIcon icon={docEmoji} size={13} className="text-[var(--nt-muted)]" />
+                  <DocEmblemIcon icon={docEmoji} size={13} className="shrink-0 text-ink-muted" />
                   <span className="truncate max-w-xs sm:max-w-md">
                     {localTitle || '无标题文稿'}
                   </span>
@@ -224,36 +231,38 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
         </nav>
       </div>
 
-      {/* Center: Search Whisper Trigger */}
-      {onOpenSearch && (
-        <div className="hidden lg:flex justify-center flex-shrink-0 w-[240px]">
-          <button
-            type="button"
-            onClick={onOpenSearch}
-            className="h-[30px] w-full px-2.5 rounded-[7px] border border-[var(--nt-line)] bg-[var(--nt-surface)] hover:border-[var(--nt-line-strong)] text-[var(--nt-subtle)] hover:text-[var(--nt-muted)] text-xs inline-flex items-center gap-2 transition-colors"
-          >
-            <Search size={12.5} />
-            <span className="truncate">检索文稿或指令...</span>
-            <span className="kbd-key ml-auto">Ctrl K</span>
-          </button>
-        </div>
-      )}
-
-      {/* Right: Collaborators, Sync Whisper, Share Pill & Quiet Controls */}
-      <div className="flex items-center gap-1 select-none text-xs flex-shrink-0">
-        {activeUsers.length > 0 && (
-          <div className="hidden xl:flex items-center mr-1.5 -space-x-1.5">
-            {activeUsers.slice(0, 3).map((user, idx) => (
-              <span
-                key={idx}
-                title={user.name}
-                className="w-[22px] h-[22px] rounded-full border-[1.5px] border-[var(--nt-canvas)] bg-[var(--nt-subtle-bg)] text-[var(--nt-muted)] text-[9.5px] font-semibold font-mono-tabular inline-flex items-center justify-center"
+      {/* Right: Collaborators, Sync Whisper, Governance Lock, Share Pill & Grouped Controls */}
+      <div className="flex shrink-0 select-none items-center gap-1 text-xs">
+        {!isSidebarOpen && onOpenSearch && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onOpenSearch}
+                aria-label="全局检索"
               >
-                {user.name.slice(0, 2).toUpperCase()}
-              </span>
+                <Search size={14} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>全局检索 (Ctrl+K)</TooltipContent>
+          </Tooltip>
+        )}
+
+        {activeUsers.length > 0 && (
+          <div className="mr-1.5 hidden xl:flex items-center -space-x-1.5">
+            {activeUsers.slice(0, 3).map((user, idx) => (
+              <Tooltip key={idx}>
+                <TooltipTrigger asChild>
+                  <span className="inline-flex h-6 w-6 items-center justify-center overflow-hidden whitespace-nowrap rounded-full border-[1.5px] border-canvas bg-subtle font-mono-tabular text-[10px] font-semibold leading-none text-ink-muted transition-transform hover:-translate-y-0.5 hover:z-10">
+                    {formatAvatarInitials(user.name, '协')}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{user.name} · 在线协同中</TooltipContent>
+              </Tooltip>
             ))}
             {activeUsers.length > 3 && (
-              <span className="w-[22px] h-[22px] rounded-full border-[1.5px] border-[var(--nt-canvas)] bg-[var(--nt-subtle-bg)] text-[var(--nt-muted)] text-[9px] font-semibold font-mono-tabular inline-flex items-center justify-center">
+              <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full border-[1.5px] border-canvas bg-subtle font-mono-tabular text-[9px] font-semibold text-ink-muted">
                 +{activeUsers.length - 3}
               </span>
             )}
@@ -261,22 +270,23 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
         )}
 
         {/* Quiet Sync Whisper */}
-        <div className="hidden sm:flex items-center gap-1.5 px-2 text-[11.5px] text-[var(--nt-subtle)] whitespace-nowrap">
+        <div className="hidden sm:flex items-center gap-1.5 whitespace-nowrap px-2 text-[11.5px] text-ink-subtle">
           <span
-            className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+            className={cn(
+              'h-1.5 w-1.5 shrink-0 rounded-full',
               saveFailed
-                ? 'bg-[var(--nt-accent)]'
+                ? 'bg-accent'
                 : isConnected && isSynced
-                  ? 'bg-[var(--nt-status-ready)]'
-                  : 'bg-[var(--nt-subtle)]'
-            }`}
+                  ? 'bg-status-ready'
+                  : 'bg-ink-subtle',
+            )}
           />
           <span>
             {saveFailed
               ? '保存异常'
               : isSynced && isConnected
                 ? isSaving
-                  ? '正在同步'
+                  ? '保存中'
                   : '已同步'
                 : isConnected
                   ? '连接中'
@@ -286,330 +296,241 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
           </span>
         </div>
 
-        {/* Locked Indicator Pill (only shown prominently when locked) */}
-        {isLocked && (
-          <button
-            type="button"
-            onClick={() => canUnlock && onUnlock()}
-            disabled={!canUnlock}
-            className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11px] font-medium transition-colors mr-1 ${
-              canUnlock
-                ? 'bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] border border-[var(--nt-accent-border)] hover:opacity-85'
-                : 'bg-[var(--nt-subtle-bg)] text-[var(--nt-muted)] cursor-not-allowed'
-            }`}
-            title={
-              canUnlock
+        {/* Governance Lock Action (Explicit, non-buried) */}
+        {isLocked ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => canUnlock && onUnlock()}
+                disabled={!canUnlock}
+                className="mr-1 h-7 border-accent-border bg-accent-soft text-accent hover:bg-accent hover:text-white"
+              >
+                <Lock size={11.5} />
+                <span>已定稿</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {canUnlock
                 ? '点击解除定稿锁定'
-                : `已由 ${lockState.lockedByName || '管理员'} 定稿锁定`
-            }
-          >
-            <Lock size={11} />
-            <span>已定稿</span>
-          </button>
+                : `已由 ${lockState.lockedByName || '管理员'} 定稿锁定`}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          canViewHistory && (
+            <Popover
+              open={lockPopoverOpen}
+              onOpenChange={(open) => {
+                if (open && !lockPopoverOpen) onToggleLockPopover();
+                if (!open && lockPopoverOpen) onCloseLockPopover();
+              }}
+            >
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="hidden md:inline-flex h-7 px-2 text-ink-muted"
+                      aria-label="定稿锁定"
+                    >
+                      <Unlock size={12.5} />
+                      <span>定稿</span>
+                    </Button>
+                  </PopoverTrigger>
+                </TooltipTrigger>
+                <TooltipContent>定稿治理锁定（冻结文稿为全员只读）</TooltipContent>
+              </Tooltip>
+
+              <PopoverContent align="end" className="w-60 p-3">
+                <form onSubmit={onLockConfirm} className="space-y-3">
+                  <div className="text-xs font-semibold text-ink">冻结文稿为定稿只读</div>
+                  <p className="text-[11px] leading-relaxed text-ink-muted">
+                    定稿锁定后所有成员与协同网关将暂停写入，直至授权人解锁。
+                  </p>
+                  <div className="flex justify-end gap-1.5">
+                    <Button variant="ghost" size="sm" onClick={onCloseLockPopover}>
+                      取消
+                    </Button>
+                    <Button type="submit" variant="accent" size="sm">
+                      确认定稿
+                    </Button>
+                  </div>
+                </form>
+              </PopoverContent>
+            </Popover>
+          )
         )}
 
-        {/* Monochrome Primary Share Pill */}
+        {/* Primary Share Action */}
         {canViewHistory && (
-          <button
-            type="button"
+          <Button
+            variant="default"
+            size="sm"
             onClick={onOpenShare}
-            className="h-7 px-3 rounded-[6px] text-xs font-medium bg-[var(--nt-ink)] text-[var(--nt-canvas)] hover:opacity-85 transition-opacity whitespace-nowrap flex-shrink-0 mr-1"
+            className="mr-1 h-7 px-3 font-medium"
             title="分享与访问权限"
           >
             分享
-          </button>
+          </Button>
         )}
 
-        <span className="w-px h-3.5 bg-[var(--nt-line)] mx-0.5" aria-hidden="true" />
+        <Separator orientation="vertical" className="mx-0.5 h-3.5" />
 
-        {/* Comments Drawer Trigger */}
-        <button
-          type="button"
-          onClick={onOpenComments}
-          className="nt-icon-btn h-7 px-2 inline-flex items-center gap-1 relative"
-          title="文稿批注与讨论"
-          aria-label="文稿批注与讨论"
-        >
-          <MessageSquare size={14} strokeWidth={1.5} />
-          {commentCount > 0 && (
-            <span className="text-[10.5px] font-mono-tabular font-semibold text-[var(--nt-accent)]">
-              {commentCount}
-            </span>
-          )}
-        </button>
+        {/* Layout & Inspector Utility Group (Comments & History unified in Right Inspector) */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToggleFullWidth}
+              aria-pressed={isFullWidth}
+              className={cn(
+                'hidden sm:inline-flex',
+                isFullWidth && 'border border-accent-border bg-accent-soft text-accent',
+              )}
+              aria-label={isFullWidth ? '切换为标准阅读宽度' : '切换为宽幅阅读'}
+            >
+              {isFullWidth ? <Minimize2 size={14} strokeWidth={1.5} /> : <Maximize2 size={14} strokeWidth={1.5} />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{isFullWidth ? '标准阅读宽度 (720px)' : '宽幅阅读模式 (1040px)'}</TooltipContent>
+        </Tooltip>
 
-        {/* Version History */}
-        {canViewHistory && (
-          <button
-            type="button"
-            onClick={onOpenVersions}
-            className="nt-icon-btn w-7 h-7 inline-flex items-center justify-center"
-            title="历史版本快照"
-            aria-label="历史版本快照"
-          >
-            <History size={14} strokeWidth={1.5} />
-          </button>
-        )}
-
-        {/* Reading Width Toggle */}
-        <button
-          type="button"
-          onClick={onToggleFullWidth}
-          aria-pressed={isFullWidth}
-          className={`nt-icon-btn w-7 h-7 hidden sm:inline-flex items-center justify-center ${
-            isFullWidth ? 'is-active' : ''
-          }`}
-          title={isFullWidth ? '切换为标准阅读宽度' : '切换为宽幅阅读'}
-          aria-label={isFullWidth ? '切换为标准阅读宽度' : '切换为宽幅阅读'}
-        >
-          {isFullWidth ? <Minimize2 size={14} strokeWidth={1.5} /> : <Maximize2 size={14} strokeWidth={1.5} />}
-        </button>
-
-        {/* Focus Mode Toggle */}
         {onToggleFocusMode && (
-          <button
-            type="button"
-            onClick={onToggleFocusMode}
-            aria-pressed={isFocusMode}
-            className={`nt-icon-btn w-7 h-7 hidden sm:inline-flex items-center justify-center ${
-              isFocusMode ? 'is-active' : ''
-            }`}
-            title={isFocusMode ? '退出专注写作 (Ctrl+.)' : '专注阅读与写作 (Ctrl+.)'}
-            aria-label={isFocusMode ? '退出专注写作' : '专注阅读与写作'}
-          >
-            <Focus size={14} strokeWidth={1.5} />
-          </button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onToggleFocusMode}
+                aria-pressed={isFocusMode}
+                className={cn(
+                  'hidden sm:inline-flex',
+                  isFocusMode && 'border border-accent-border bg-accent-soft text-accent',
+                )}
+                aria-label={isFocusMode ? '退出专注写作' : '专注阅读与写作'}
+              >
+                <Focus size={14} strokeWidth={1.5} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{isFocusMode ? '退出专注写作 (Ctrl+.)' : '专注写作模式 (Ctrl+.)'}</TooltipContent>
+          </Tooltip>
         )}
 
-        {/* Right Outline Inspector Toggle */}
-        <button
-          type="button"
-          onClick={onToggleOutline}
-          aria-pressed={isOutlineOpen}
-          className={`nt-icon-btn w-7 h-7 inline-flex items-center justify-center ${
-            isOutlineOpen ? 'is-active' : ''
-          }`}
-          title={isOutlineOpen ? '收起右侧大纲' : '展开右侧大纲'}
-          aria-label="文档大纲"
-        >
-          <PanelRight size={14} strokeWidth={1.5} />
-        </button>
-
-        {/* Theme Switch */}
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          className="nt-icon-btn w-7 h-7 inline-flex items-center justify-center"
-          title={resolvedTheme === 'dark' ? '切换宣纸浅色' : '切换墨玉深色'}
-          aria-label={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
-        >
-          {resolvedTheme === 'dark' ? <Sun size={14} strokeWidth={1.5} /> : <Moon size={14} strokeWidth={1.5} />}
-        </button>
-
-        {/* Overflow Menu: Lock, Favorite, Export, Formatting Bar, Audit, Attachments, Import */}
-        <div className="relative" ref={moreMenuRef}>
-          <button
-            type="button"
-            onClick={onToggleMoreMenu}
-            className="nt-icon-btn w-7 h-7 inline-flex items-center justify-center"
-            title="更多文稿操作"
-            aria-label="更多文稿操作"
-          >
-            <MoreHorizontal size={14} strokeWidth={1.5} />
-          </button>
-
-          {moreMenuOpen && (
-            <div className="nt-popover absolute right-0 top-full mt-1.5 w-52 py-1.5 z-40 text-xs text-[var(--nt-ink)]">
-              {onToggleFavorite && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onToggleFavorite();
-                    onCloseMoreMenu();
-                  }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[var(--nt-hover)] flex items-center justify-between"
-                >
-                  <span className="flex items-center gap-2">
-                    <Star
-                      size={13}
-                      className={isFavorite ? 'text-[var(--nt-accent)] fill-[var(--nt-accent)]' : 'text-[var(--nt-muted)]'}
-                    />
-                    <span>{isFavorite ? '取消星标收藏' : '加入星标收藏'}</span>
-                  </span>
-                </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToggleOutline}
+              aria-pressed={isOutlineOpen}
+              className={cn(
+                isOutlineOpen && 'border border-accent-border bg-accent-soft text-accent',
               )}
+              aria-label="上下文检查器"
+            >
+              <PanelRight size={14} strokeWidth={1.5} />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{isOutlineOpen ? '收起右侧检查器 (大纲/批注/信息)' : '展开右侧检查器'}</TooltipContent>
+        </Tooltip>
 
-              {(canViewHistory || isLocked) && (
-                <div ref={lockPopoverRef} className="relative">
-                  {isLocked ? (
-                    <button
-                      type="button"
-                      disabled={!canUnlock}
-                      onClick={() => {
-                        if (canUnlock) {
-                          onUnlock();
-                          onCloseMoreMenu();
-                        }
-                      }}
-                      className="w-full px-3 py-1.5 text-left hover:bg-[var(--nt-hover)] flex items-center gap-2 text-[var(--nt-accent)] disabled:opacity-50"
-                    >
-                      <Lock size={13} />
-                      <span>{canUnlock ? '解除定稿锁定' : '已定稿只读'}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={onToggleLockPopover}
-                      className="w-full px-3 py-1.5 text-left hover:bg-[var(--nt-hover)] flex items-center gap-2"
-                    >
-                      <Unlock size={13} className="text-[var(--nt-muted)]" />
-                      <span>定稿治理锁定…</span>
-                    </button>
-                  )}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToggleTheme}
+              aria-label={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
+            >
+              {resolvedTheme === 'dark' ? <Sun size={14} strokeWidth={1.5} /> : <Moon size={14} strokeWidth={1.5} />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{resolvedTheme === 'dark' ? '切换宣纸浅色' : '切换墨玉深色'}</TooltipContent>
+        </Tooltip>
 
-                  {lockPopoverOpen && (
-                    <form
-                      onSubmit={onLockConfirm}
-                      onClick={(e) => e.stopPropagation()}
-                      className="mx-2 my-1.5 p-2.5 rounded-lg bg-[var(--nt-sidebar)] border border-[var(--nt-line)] space-y-2"
-                    >
-                      <div className="text-[11px] font-medium text-[var(--nt-ink)]">冻结文稿为定稿只读</div>
-                      <input
-                        type="text"
-                        value={lockReasonInput}
-                        onChange={(e) => onLockReasonChange(e.target.value)}
-                        placeholder="锁定原因（可选）"
-                        maxLength={200}
-                        className="nt-input w-full px-2 py-1 text-[11px]"
-                      />
-                      <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={onCloseLockPopover}
-                          className="px-2 py-1 text-[11px] text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] rounded"
-                        >
-                          取消
-                        </button>
-                        <button
-                          type="submit"
-                          className="px-2.5 py-1 text-[11px] font-medium bg-[var(--nt-ink)] text-[var(--nt-canvas)] rounded"
-                        >
-                          锁定
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-              )}
+        {/* Overflow Actions Menu via Radix DropdownMenu */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label="更多文稿操作">
+              <MoreHorizontal size={14} strokeWidth={1.5} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            {onToggleFavorite && (
+              <DropdownMenuItem onSelect={onToggleFavorite}>
+                <Star
+                  size={13}
+                  className={isFavorite ? 'text-accent fill-accent' : 'text-ink-muted'}
+                />
+                <span>{isFavorite ? '取消星标收藏' : '加入星标收藏'}</span>
+              </DropdownMenuItem>
+            )}
 
-              {!isEditorReadOnly && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onToggleFormattingBar();
-                    onCloseMoreMenu();
-                  }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[var(--nt-hover)] flex items-center justify-between"
-                >
-                  <span className="flex items-center gap-2">
-                    <Pilcrow size={13} className="text-[var(--nt-muted)]" />
-                    <span>{showFormattingBar ? '隐藏顶部格式栏' : '显示顶部格式栏'}</span>
-                  </span>
-                </button>
-              )}
+            {!isEditorReadOnly && (
+              <DropdownMenuItem onSelect={onToggleFormattingBar}>
+                <Pilcrow size={13} className="text-ink-muted" />
+                <span>{showFormattingBar ? '隐藏顶部格式栏' : '显示顶部格式栏'}</span>
+              </DropdownMenuItem>
+            )}
 
-              <div className="my-1 border-t border-[var(--nt-line)]" />
+            <DropdownMenuSeparator />
 
-              <div ref={exportMenuRef}>
-                <button
-                  type="button"
-                  onClick={onToggleExportMenu}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[var(--nt-hover)] flex items-center justify-between"
-                >
-                  <span className="flex items-center gap-2">
-                    <Download size={13} className="text-[var(--nt-muted)]" />
-                    <span>导出文稿副本</span>
-                  </span>
-                  <span className="text-[10px] text-[var(--nt-subtle)]">MD / PDF</span>
-                </button>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <Download size={13} className="text-ink-muted" />
+                <span>导出文稿副本</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {(['markdown', 'html', 'pdf', 'docx'] as const).map((fmt) => (
+                  <DropdownMenuItem
+                    key={fmt}
+                    onSelect={() => onExport?.(fmt)}
+                    className="justify-between"
+                  >
+                    <span>
+                      {fmt === 'markdown'
+                        ? 'Markdown'
+                        : fmt === 'html'
+                          ? 'HTML 网页'
+                          : fmt === 'pdf'
+                            ? 'PDF 印本'
+                            : 'Word 文档'}
+                    </span>
+                    <span className="font-mono-tabular text-[10.5px] text-ink-subtle">
+                      .{fmt === 'markdown' ? 'md' : fmt}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
 
-                {exportMenuOpen && (
-                  <div className="mx-2 my-1 py-1 rounded-md bg-[var(--nt-sidebar)] border border-[var(--nt-line)]">
-                    {(['markdown', 'html', 'pdf', 'docx'] as const).map((fmt) => (
-                      <button
-                        key={fmt}
-                        type="button"
-                        onClick={() => {
-                          onExport?.(fmt);
-                          onCloseExportMenu();
-                          onCloseMoreMenu();
-                        }}
-                        className="w-full px-2.5 py-1 text-left text-[11px] hover:bg-[var(--nt-hover)] flex items-center justify-between"
-                      >
-                        <span>
-                          {fmt === 'markdown'
-                            ? 'Markdown'
-                            : fmt === 'html'
-                              ? 'HTML 网页'
-                              : fmt === 'pdf'
-                                ? 'PDF 印本'
-                                : 'Word 文档'}
-                        </span>
-                        <span className="font-mono-tabular text-[10px] text-[var(--nt-subtle)]">
-                          .{fmt === 'markdown' ? 'md' : fmt}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {!isEditorReadOnly && (
+              <DropdownMenuItem onSelect={onTriggerImportMarkdown}>
+                <Upload size={13} className="text-ink-muted" />
+                <span>导入 Markdown (.md)</span>
+              </DropdownMenuItem>
+            )}
 
-              {!isEditorReadOnly && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onCloseMoreMenu();
-                    onTriggerImportMarkdown();
-                  }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[var(--nt-hover)] flex items-center gap-2"
-                >
-                  <Upload size={13} className="text-[var(--nt-muted)]" />
-                  <span>导入 Markdown (.md)</span>
-                </button>
-              )}
+            {(canViewHistory || onOpenAttachments) && <DropdownMenuSeparator />}
 
-              {(canViewHistory || onOpenAttachments) && <div className="my-1 border-t border-[var(--nt-line)]" />}
+            {canViewHistory && onOpenAudit && (
+              <DropdownMenuItem onSelect={onOpenAudit}>
+                <Clock size={13} className="text-ink-muted" />
+                <span>修改记录与审计</span>
+              </DropdownMenuItem>
+            )}
 
-              {canViewHistory && onOpenAudit && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenAudit();
-                    onCloseMoreMenu();
-                  }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[var(--nt-hover)] flex items-center gap-2"
-                >
-                  <Clock size={13} className="text-[var(--nt-muted)]" />
-                  <span>修改记录与审计</span>
-                </button>
-              )}
-
-              {onOpenAttachments && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenAttachments();
-                    onCloseMoreMenu();
-                  }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[var(--nt-hover)] flex items-center gap-2"
-                >
-                  <Paperclip size={13} className="text-[var(--nt-muted)]" />
-                  <span>文档附件资产</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+            {onOpenAttachments && (
+              <DropdownMenuItem onSelect={onOpenAttachments}>
+                <Paperclip size={13} className="text-ink-muted" />
+                <span>文档附件资产</span>
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
   );

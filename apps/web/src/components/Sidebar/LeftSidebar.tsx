@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Plus,
   Search,
@@ -10,7 +10,9 @@ import {
   FolderPlus,
   PanelLeftClose,
   LayoutDashboard,
-  Focus,
+  Filter,
+  LogOut,
+  X,
 } from 'lucide-react';
 import { WorkspaceSummary } from '@syncnote/shared';
 import { DirectoryTree } from '../Tree/DirectoryTree';
@@ -19,6 +21,24 @@ import { CollabUser } from '../Editor/CollabEditor';
 import { SettingsTab } from '../Settings/SettingsModal';
 import { BrandMark } from '../BrandMark';
 import { DocEmblemIcon } from '../Editor/emblems';
+import {
+  Button,
+  Kbd,
+  ScrollArea,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+} from '../ui';
+import { cn } from '../../lib/utils';
 
 export interface LeftSidebarProps {
   isOpen: boolean;
@@ -47,8 +67,13 @@ export interface LeftSidebarProps {
   onToggleFocusMode: () => void;
   onSelectTagFilter: (tagId: string) => void;
   onSelectDoc: (docId: string) => void;
-  onAddDoc: (parentId: string | null) => void;
-  onMoveDoc: (docId: string, targetParentId: string | null, prevDocId?: string | null, nextDocId?: string | null) => void;
+  onAddDoc: (parentId: string | null, isRestricted?: boolean) => void;
+  onMoveDoc: (
+    docId: string,
+    targetParentId: string | null,
+    prevDocId?: string | null,
+    nextDocId?: string | null,
+  ) => void;
   onRenameDoc: (docId: string, newTitle: string) => Promise<boolean>;
   onDeleteDoc: (docId: string) => void;
   onToggleFavorite: (docId: string) => void;
@@ -66,10 +91,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   isResizing,
   activeWorkspace,
   allWorkspaces,
-  wsDropdownOpen,
   selectedDocId,
   isCreatingDoc,
-  isFocusMode,
   favorites,
   tags,
   selectedTagFilter,
@@ -78,13 +101,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   trashCount,
   currentUser,
   onCloseSidebar,
-  onToggleWsDropdown,
   onSelectWorkspace,
   onOpenNewWorkspace,
   onOpenSettings,
   onNavigateHome,
   onOpenSearch,
-  onToggleFocusMode,
   onSelectTagFilter,
   onSelectDoc,
   onAddDoc,
@@ -99,10 +120,23 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onSplitterMouseDown,
   onResetSidebarWidth,
 }) => {
+  // Deduplicate favorites defensively to prevent duplicate key warnings
+  const uniqueFavorites = useMemo(() => {
+    const seen = new Set<string>();
+    return favorites.filter((f) => {
+      if (seen.has(f.id)) return false;
+      seen.add(f.id);
+      return true;
+    });
+  }, [favorites]);
+
+  const activeTag = tags.find((t) => t.id === selectedTagFilter);
+
   return (
     <>
       {isOpen && (
         <button
+          type="button"
           className="sn-sidebar-backdrop"
           aria-label="关闭侧边栏"
           onClick={onCloseSidebar}
@@ -111,144 +145,122 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       <aside
         aria-hidden={!isOpen}
         {...(!isOpen ? { inert: '' } : {})}
-        style={{
-          width: isOpen ? `${sidebarWidth}px` : 0,
-        }}
-        className={`sn-sidebar relative ${
-          isResizing ? 'transition-none select-none' : 'transition-[width] duration-200 ease-in-out'
-        } bg-[var(--nt-sidebar)] flex flex-col justify-between overflow-hidden flex-shrink-0 z-30 ${
-          isOpen ? 'border-r border-[var(--nt-line)]' : 'border-r-0'
-        }`}
+        style={{ width: isOpen ? `${sidebarWidth}px` : 0 }}
+        className={cn(
+          'relative flex h-full shrink-0 flex-col justify-between overflow-hidden bg-sidebar z-30',
+          isResizing ? 'transition-none select-none' : 'transition-[width] duration-200 ease-out',
+          isOpen ? 'border-r border-line' : 'border-r-0',
+        )}
       >
         <div
           style={{ width: `${sidebarWidth}px` }}
-          className="sn-sidebar-inner h-full flex flex-col justify-between min-h-0 select-none"
+          className="flex h-full min-h-0 flex-col justify-between select-none"
         >
-          <div className="flex flex-col min-h-0 flex-1">
-            <button
-              className="sn-sidebar-brand"
-              onClick={onNavigateHome}
-              aria-label="SyncNote 空间主页"
-            >
-              <BrandMark />
-              <span>
-                SyncNote<span className="sn-brand-caption">协作知识工坊</span>
-              </span>
-              <span className="sn-brand-dot" />
-            </button>
-
-            {/* Workspace Switcher Header */}
-            <div className="sn-workspace-switcher relative border-b border-[var(--nt-line)]">
-              <div className="flex items-center justify-between px-2.5 py-1.5">
-                <button
-                  type="button"
-                  onClick={onToggleWsDropdown}
-                  className="flex items-center gap-2 px-1 py-1 rounded-[6px] hover:bg-[var(--nt-hover)] transition-colors duration-150 flex-1 min-w-0 text-left"
-                >
-                  <div className="w-5 h-5 rounded-[5px] bg-[var(--nt-subtle-bg)] border border-[var(--nt-line)] flex items-center justify-center text-[var(--nt-ink)] text-[11px] font-semibold flex-shrink-0">
-                    {activeWorkspace?.icon ? (
-                      <DocEmblemIcon icon={activeWorkspace.icon} size={12} />
-                    ) : (
-                      (activeWorkspace?.name || 'S').slice(0, 1).toUpperCase()
-                    )}
-                  </div>
-                  <div className="truncate min-w-0">
-                    <div className="text-xs font-medium text-[var(--nt-ink)] truncate flex items-center gap-1">
-                      <span>{activeWorkspace?.name || '工作空间'}</span>
-                      <ChevronDown size={11} className="text-[var(--nt-subtle)]" />
-                    </div>
-                  </div>
-                </button>
-
-                <div className="flex items-center gap-0.5">
+          <div className="flex min-h-0 flex-1 flex-col">
+            {/* Single Compact 48px Header: Brand + Workspace Switcher + Collapse */}
+            <div className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-line px-3">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    onClick={() => onAddDoc(null)}
-                    disabled={isCreatingDoc}
-                    className="nt-icon-btn p-1 disabled:opacity-40"
-                    title="新建根页面"
+                    aria-label="Noter 空间切换"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hover focus-visible:outline-none"
                   >
-                    <Plus size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onCloseSidebar}
-                    className="nt-icon-btn p-1"
-                    title="收起侧边栏 (Ctrl+\)"
-                  >
-                    <PanelLeftClose size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {wsDropdownOpen && (
-                <div className="nt-popover absolute left-2 right-2 top-full mt-1.5 py-1.5 z-40 text-xs text-[var(--nt-ink)] animate-in fade-in zoom-in-95 duration-100">
-                  <div className="px-3 py-1 text-[11px] font-semibold text-[var(--nt-subtle)] uppercase tracking-wider">
-                    切换工作空间
-                  </div>
-                  {allWorkspaces.map((ws) => (
-                    <button
-                      key={ws.id}
-                      type="button"
-                      onClick={() => onSelectWorkspace(ws.id)}
-                      className="w-full px-3 py-2 text-left flex items-center justify-between hover:bg-[var(--nt-hover)] transition-colors duration-150"
-                    >
-                      <div className="flex items-center gap-2 truncate">
-                        <span>{ws.icon || '📁'}</span>
-                        <span className="truncate">{ws.name}</span>
+                    <BrandMark />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1 text-[12.5px] font-semibold tracking-tight text-ink">
+                        <span className="shrink-0">Noter</span>
+                        <span className="text-ink-subtle font-normal truncate">
+                          · {activeWorkspace?.name || '研发工坊'}
+                        </span>
+                        <ChevronDown size={11} className="shrink-0 text-ink-subtle" />
                       </div>
+                    </div>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-60">
+                  <DropdownMenuLabel>切换工作空间</DropdownMenuLabel>
+                  {allWorkspaces.map((ws) => (
+                    <DropdownMenuItem
+                      key={ws.id}
+                      onSelect={() => onSelectWorkspace(ws.id)}
+                      className="justify-between"
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <DocEmblemIcon icon={ws.icon} size={13} className="text-ink-muted shrink-0" />
+                        <span className="truncate">{ws.name}</span>
+                      </span>
                       {ws.id === activeWorkspace?.id && (
-                        <Check size={14} className="text-[var(--nt-accent)] flex-shrink-0" />
+                        <Check size={13} className="text-accent shrink-0" />
                       )}
-                    </button>
+                    </DropdownMenuItem>
                   ))}
-
-                  <div className="my-1.5 border-t border-[var(--nt-line)]" />
-
-                  <button
-                    type="button"
-                    onClick={onOpenNewWorkspace}
-                    className="w-full px-3 py-2 text-left text-[var(--nt-accent)] hover:bg-[var(--nt-hover)] flex items-center gap-2 font-medium transition-colors duration-150"
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={onOpenNewWorkspace}
+                    className="text-accent font-medium"
                   >
-                    <FolderPlus size={14} />
+                    <FolderPlus size={13} />
                     <span>新建工作空间</span>
-                  </button>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => onOpenSettings('members')}>
+                    <Users size={13} className="text-ink-muted" />
+                    <span>成员与权限矩阵</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => onOpenSettings('general')}>
+                    <Settings size={13} className="text-ink-muted" />
+                    <span>工作空间设置</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenSettings('members')}
-                    className="w-full px-3 py-2 text-left text-[var(--nt-ink)] hover:bg-[var(--nt-hover)] flex items-center gap-2 transition-colors duration-150"
-                  >
-                    <Users size={14} className="text-[var(--nt-muted)]" />
-                    <span>成员与权限设置</span>
-                  </button>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => onAddDoc(null)}
+                      disabled={isCreatingDoc}
+                      aria-label="新建空白文稿"
+                    >
+                      <Plus size={14} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>新建空白文稿</TooltipContent>
+                </Tooltip>
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenSettings('general')}
-                    className="w-full px-3 py-2 text-left text-[var(--nt-ink)] hover:bg-[var(--nt-hover)] flex items-center gap-2 transition-colors duration-150"
-                  >
-                    <Settings size={14} className="text-[var(--nt-muted)]" />
-                    <span>工作空间属性设置</span>
-                  </button>
-                </div>
-              )}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={onCloseSidebar}
+                      aria-label="收起侧边栏"
+                    >
+                      <PanelLeftClose size={14} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>收起侧边栏 (Ctrl+\)</TooltipContent>
+                </Tooltip>
+              </div>
             </div>
 
-            {/* Quick Home, Search & Focus Entries */}
-            <div className="sn-sidebar-shortcuts px-3 pt-2 pb-1 space-y-1">
+            {/* Quiet Quick Navigation Entries */}
+            <div className="flex flex-col gap-0.5 px-2.5 pt-2.5 pb-1.5">
               <button
                 type="button"
                 onClick={onNavigateHome}
-                className={`sn-home-link ${!selectedDocId ? 'is-active' : ''} w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-[6px] transition-colors duration-150 ${
+                className={cn(
+                  'relative flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] transition-colors',
                   !selectedDocId
-                    ? 'bg-[var(--nt-active)] text-[var(--nt-ink)] font-medium'
-                    : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-                }`}
+                    ? 'bg-active font-medium text-ink before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded-full before:bg-accent'
+                    : 'text-ink-muted hover:bg-hover hover:text-ink',
+                )}
               >
                 <LayoutDashboard
                   size={13.5}
-                  className={!selectedDocId ? 'text-[var(--nt-accent)]' : 'text-[var(--nt-subtle)]'}
+                  className={!selectedDocId ? 'text-accent' : 'text-ink-subtle'}
                 />
                 <span>工作台概览</span>
               </button>
@@ -256,185 +268,233 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               <button
                 type="button"
                 onClick={onOpenSearch}
-                className="sn-sidebar-search w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-[var(--nt-muted)] bg-[var(--nt-surface)] hover:bg-[var(--nt-hover)] border border-[var(--nt-line)] rounded-[6px] hover:text-[var(--nt-ink)] transition-colors duration-150"
+                className="flex w-full items-center justify-between rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
               >
-                <div className="flex items-center gap-2 truncate">
-                  <Search size={13} className="text-[var(--nt-subtle)]" />
+                <span className="flex items-center gap-2 truncate">
+                  <Search size={13} className="text-ink-subtle shrink-0" />
                   <span>全局检索</span>
-                </div>
-                <span className="kbd-key">Ctrl K</span>
+                </span>
+                <Kbd>Ctrl K</Kbd>
               </button>
+            </div>
 
-              {selectedDocId && (
-                <button
-                  type="button"
-                  onClick={onToggleFocusMode}
-                  className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] rounded-[6px] hover:text-[var(--nt-ink)] transition-colors duration-150"
-                >
-                  <div className="flex items-center gap-2 truncate">
-                    <Focus size={13} className="text-[var(--nt-subtle)]" />
-                    <span>{isFocusMode ? '退出专注写作' : '专注写作模式'}</span>
+            {/* Scrollable Directory Partition using Radix ScrollArea */}
+            <ScrollArea className="flex-1 min-h-0 px-2.5">
+              <div className="py-1.5 pb-4">
+                {/* Starred Section */}
+                {uniqueFavorites.length > 0 && (
+                  <div className="mb-3">
+                    <div className="flex items-center justify-between px-2 py-1 text-[10.5px] font-medium uppercase tracking-widest text-ink-subtle">
+                      <span>星标文稿</span>
+                      <span className="font-mono-tabular text-[10px]">{uniqueFavorites.length}</span>
+                    </div>
+                    <div className="mt-0.5 flex flex-col gap-0.5">
+                      {uniqueFavorites.map((fav) => {
+                        const isFavActive = selectedDocId === fav.id;
+                        return (
+                          <button
+                            key={fav.id}
+                            type="button"
+                            onClick={() => onSelectDoc(fav.id)}
+                            className={cn(
+                              'relative flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-[12.5px] transition-colors',
+                              isFavActive
+                                ? 'bg-active font-medium text-ink before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded-full before:bg-accent'
+                                : 'text-ink-muted hover:bg-hover hover:text-ink',
+                            )}
+                          >
+                            <DocEmblemIcon
+                              icon={fav.icon}
+                              size={13}
+                              className={isFavActive ? 'text-accent shrink-0' : 'text-ink-subtle shrink-0'}
+                            />
+                            <span className="min-w-0 flex-1 truncate">{fav.title || '无标题文稿'}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <span className="kbd-key">Ctrl .</span>
-                </button>
-              )}
-            </div>
+                )}
 
-            {/* Favorites Partition */}
-            {favorites.length > 0 && (
-              <div className="px-2 pt-2.5 pb-1">
-                <div className="text-[10.5px] font-medium text-[var(--nt-subtle)] uppercase tracking-widest px-2 py-1 flex items-center justify-between">
-                  <span>星标文稿</span>
-                  <span className="font-mono-tabular text-[10px]">{favorites.length}</span>
-                </div>
-                <div className="space-y-0.5">
-                  {favorites.map((fav) => (
-                    <button
-                      key={fav.id}
-                      type="button"
-                      onClick={() => onSelectDoc(fav.id)}
-                      className={`w-full text-left px-2 py-1 text-xs rounded-[6px] flex items-center gap-2 truncate transition-colors duration-150 ${
-                        selectedDocId === fav.id
-                          ? 'bg-[var(--nt-active)] text-[var(--nt-ink)] font-medium'
-                          : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-                      }`}
-                    >
-                      <DocEmblemIcon
-                        icon={fav.icon}
-                        size={13}
-                        className={selectedDocId === fav.id ? 'text-[var(--nt-accent)] flex-shrink-0' : 'text-[var(--nt-subtle)] flex-shrink-0'}
-                      />
-                      <span className="truncate">{fav.title}</span>
-                    </button>
-                  ))}
-                </div>
+                {/* Tag Filter Bar (Compact Popover Trigger instead of multi-row wrapping pills) */}
+                {tags.length > 0 && (
+                  <div className="mb-1.5 flex items-center justify-between px-1.5">
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors',
+                            activeTag
+                              ? 'border-accent-border bg-accent-soft text-accent'
+                              : 'border-transparent text-ink-subtle hover:bg-hover hover:text-ink',
+                          )}
+                        >
+                          <Filter size={11} />
+                          <span>{activeTag ? `标签：${activeTag.name}` : '按标签筛选'}</span>
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent align="start" className="w-52 p-1.5">
+                        <div className="px-2 py-1 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
+                          文档标签筛选
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onSelectTagFilter('')}
+                          className={cn(
+                            'flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-xs transition-colors',
+                            !selectedTagFilter
+                              ? 'bg-active font-medium text-ink'
+                              : 'text-ink-muted hover:bg-hover hover:text-ink',
+                          )}
+                        >
+                          <span>全部文档</span>
+                          {!selectedTagFilter && <Check size={12} className="text-accent" />}
+                        </button>
+                        {tags.map((t) => {
+                          const active = selectedTagFilter === t.id;
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => onSelectTagFilter(active ? '' : t.id)}
+                              className={cn(
+                                'flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-xs transition-colors',
+                                active
+                                  ? 'bg-accent-soft font-medium text-accent'
+                                  : 'text-ink-muted hover:bg-hover hover:text-ink',
+                              )}
+                            >
+                              <span className="flex items-center gap-2">
+                                <span
+                                  className="h-2 w-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: t.color }}
+                                />
+                                <span>{t.name}</span>
+                              </span>
+                              {active && <Check size={12} className="text-accent" />}
+                            </button>
+                          );
+                        })}
+                      </PopoverContent>
+                    </Popover>
+
+                    {activeTag && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectTagFilter('')}
+                        title="清除筛选"
+                        className="rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink"
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <DirectoryTree
+                  nodes={selectedTagFilter ? filteredDocs : treeData}
+                  selectedDocId={selectedDocId}
+                  currentUserId={currentUser.id}
+                  tags={tags}
+                  onSelectDoc={onSelectDoc}
+                  onAddDoc={onAddDoc}
+                  isCreatingDoc={isCreatingDoc}
+                  onMoveDoc={onMoveDoc}
+                  onRenameDoc={onRenameDoc}
+                  onDeleteDoc={onDeleteDoc}
+                  onToggleFavorite={onToggleFavorite}
+                  onToggleLock={onToggleLock}
+                  onToggleRestricted={onToggleRestricted}
+                />
               </div>
-            )}
-
-            {/* Tag Filter Strip (Muted Paper Swatches) */}
-            {tags.length > 0 && (
-              <div className="px-3 pt-1.5 pb-1.5 flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => onSelectTagFilter('')}
-                  className={`px-2 py-0.5 rounded-[5px] text-[10.5px] font-medium whitespace-nowrap transition-colors ${
-                    !selectedTagFilter
-                      ? 'bg-[var(--nt-ink)] text-[var(--nt-canvas)]'
-                      : 'bg-[var(--nt-hover)] text-[var(--nt-muted)] hover:text-[var(--nt-ink)]'
-                  }`}
-                >
-                  全部
-                </button>
-                {tags.map((t) => {
-                  const active = selectedTagFilter === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => onSelectTagFilter(active ? '' : t.id)}
-                      className={`px-2 py-0.5 rounded-[5px] text-[10.5px] font-medium whitespace-nowrap transition-colors border ${
-                        active
-                          ? 'bg-[var(--nt-accent-soft)] border-[var(--nt-accent-border)] text-[var(--nt-accent)]'
-                          : 'bg-[var(--nt-surface)] border-[var(--nt-line)] text-[var(--nt-muted)] hover:text-[var(--nt-ink)]'
-                      }`}
-                    >
-                      {t.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Directory Tree Partition */}
-            <div className="flex-1 overflow-y-auto px-2 min-h-0 pt-1">
-              <DirectoryTree
-                nodes={selectedTagFilter ? filteredDocs : treeData}
-                selectedDocId={selectedDocId}
-                currentUserId={currentUser.id}
-                tags={tags}
-                onSelectDoc={onSelectDoc}
-                onAddDoc={onAddDoc}
-                isCreatingDoc={isCreatingDoc}
-                onMoveDoc={onMoveDoc}
-                onRenameDoc={onRenameDoc}
-                onDeleteDoc={onDeleteDoc}
-                onToggleFavorite={onToggleFavorite}
-                onToggleLock={onToggleLock}
-                onToggleRestricted={onToggleRestricted}
-              />
-            </div>
+            </ScrollArea>
           </div>
 
-          {/* Footer Area: Trash & Profile */}
-          <div className="p-2 border-t border-[var(--nt-line)] bg-[var(--nt-sidebar)] space-y-1">
+          {/* Quiet Footer: Trash + User Profile & Settings */}
+          <div className="shrink-0 space-y-1 border-t border-line bg-sidebar px-2.5 py-2">
             <button
               type="button"
               onClick={onOpenTrash}
-              className="w-full px-2.5 py-1.5 text-xs text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] rounded-md flex items-center justify-between transition-colors duration-150"
+              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-ink-muted transition-colors hover:bg-hover hover:text-ink"
             >
-              <div className="flex items-center gap-2">
-                <Trash2 size={13} />
+              <span className="flex items-center gap-2">
+                <Trash2 size={13} className="text-ink-subtle" />
                 <span>回收站</span>
-              </div>
+              </span>
               {trashCount > 0 && (
-                <span className="px-1.5 py-0.5 bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] font-semibold rounded font-mono text-[11px]">
+                <span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono-tabular text-[10.5px] font-semibold text-accent">
                   {trashCount}
                 </span>
               )}
             </button>
 
-            <div className="sn-sidebar-profile p-2 flex items-center justify-between text-xs text-[var(--nt-muted)] border-t border-[var(--nt-line)] pt-2">
+            <div className="flex items-center justify-between gap-1 border-t border-line pt-2">
               <button
                 type="button"
                 onClick={() => onOpenSettings('profile')}
-                className="flex items-center gap-2 min-w-0 hover:bg-[var(--nt-hover)] rounded-md px-1.5 py-1 transition-colors duration-150 text-left cursor-pointer"
-                title="个人中心与账号设置"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hover"
+                title="个人基本资料"
               >
                 <img
-                  src={currentUser.avatar}
+                  src={currentUser.avatar || '/avatars/slate.svg'}
                   alt={currentUser.name}
-                  className="w-5 h-5 rounded-full object-cover flex-shrink-0 border border-[var(--nt-line)]"
+                  className="h-5 w-5 shrink-0 rounded-full border border-line object-cover"
                 />
-                <span className="truncate font-medium text-[var(--nt-ink)]">{currentUser.name}</span>
+                <span className="truncate text-xs font-medium text-ink">{currentUser.name}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => onOpenSettings('general')}
-                className="nt-icon-btn p-1"
-                title="系统与空间设置中心"
-              >
-                <Settings size={13} />
-              </button>
-              <button
-                type="button"
-                onClick={onLogout}
-                className="text-xs text-[var(--nt-muted)] hover:text-[var(--nt-ink)]"
-                title="退出当前账号"
-              >
-                退出
-              </button>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => onOpenSettings('general')}
+                    aria-label="系统与空间设置"
+                  >
+                    <Settings size={13} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>系统与空间设置</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={onLogout}
+                    aria-label="退出登录"
+                  >
+                    <LogOut size={13} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>退出登录</TooltipContent>
+              </Tooltip>
             </div>
           </div>
         </div>
 
-        {/* Elastic Resizable Splitter Handle */}
+        {/* Hairline Resizable Splitter Handle */}
         {isOpen && (
           <div
             onMouseDown={onSplitterMouseDown}
             onDoubleClick={onResetSidebarWidth}
-            title="拖动调整侧栏宽度 (220px~460px)，双击重置为 280px"
-            className={`absolute right-0 top-0 bottom-0 w-2 cursor-col-resize z-40 group flex items-center justify-center transition-colors ${
-              isResizing ? 'bg-[var(--nt-accent-soft)]' : 'hover:bg-[var(--nt-accent-soft)]'
-            }`}
+            title="拖动调整侧栏宽度，双击复位至 260px"
+            className={cn(
+              'group absolute right-0 top-0 bottom-0 z-40 flex w-2 cursor-col-resize items-center justify-center transition-colors',
+              isResizing ? 'bg-accent-soft' : 'hover:bg-accent-soft',
+            )}
           >
             <div
-              className={`w-[2px] h-full transition-colors ${
-                isResizing ? 'bg-[var(--nt-accent)]' : 'group-hover:bg-[var(--nt-accent)]/60'
-              }`}
+              className={cn(
+                'h-full w-[1.5px] transition-colors',
+                isResizing ? 'bg-accent' : 'group-hover:bg-accent/70',
+              )}
             />
             {isResizing && (
-              <div className="fixed left-1/2 top-4 -translate-x-1/2 bg-zinc-900 text-white text-[11px] font-mono px-2.5 py-1 rounded-md shadow-lg pointer-events-none z-50">
-                侧栏宽度: {sidebarWidth}px
+              <div className="pointer-events-none fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-md border border-line-strong bg-[var(--nt-popover)] px-2.5 py-1 font-mono-tabular text-[11px] text-ink shadow-float">
+                {sidebarWidth}px
               </div>
             )}
           </div>

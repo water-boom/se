@@ -30,7 +30,20 @@ function applyMetaColorScheme(pref: ThemePreference): void {
     meta.setAttribute('content', content);
   }
   const resolved = pref === 'system' ? currentSystem : pref;
-  document.documentElement.setAttribute('data-theme', resolved);
+  const root = document.documentElement;
+  const prev = root.getAttribute('data-theme');
+  if (prev && prev !== resolved) {
+    root.classList.add('noter-theme-switching');
+    root.setAttribute('data-theme', resolved);
+    void root.offsetHeight;
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => root.classList.remove('noter-theme-switching'));
+    } else {
+      root.classList.remove('noter-theme-switching');
+    }
+  } else {
+    root.setAttribute('data-theme', resolved);
+  }
 }
 
 let currentPreference: ThemePreference = readStoredPreference();

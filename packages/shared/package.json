@@ -1,7 +1,7 @@
 {
   "name": "@syncnote/shared",
   "version": "1.0.0",
-  "description": "Shared TypeScript definitions and DTO contracts for SyncNote",
+  "description": "Shared TypeScript definitions and DTO contracts for Noter",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

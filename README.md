@@ -1,4 +1,4 @@
-# SyncNote —— 企业级高并发实时协同知识库系统
+# Noter —— 企业级高并发实时协同知识库系统
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.4-blue.svg)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D20.0-green.svg)](https://nodejs.org/)
@@ -6,7 +6,7 @@
 [![React](https://img.shields.io/badge/React-18.x-61dafb.svg)](https://react.dev/)
 [![Yjs](https://img.shields.io/badge/CRDT-Yjs-orange.svg)](https://yjs.dev/)
 
-SyncNote 是一款面向研发团队与专业知识管理的高性能、高可靠协同知识库系统。系统深度整合现代前端技术栈与微服务架构，支持无限层级目录树、Yjs CRDT 实时毫秒级协同编辑、Redis 分布式租约排他锁、Myers Diff 差异比对与前向版本回滚、受控外链分享及多格式离线导出。
+Noter 是一款面向研发团队与专业知识管理的高性能、高可靠协同知识库系统。系统深度整合现代前端技术栈与微服务架构，支持无限层级目录树、Yjs CRDT 实时毫秒级协同编辑、Redis 分布式租约排他锁、Myers Diff 差异比对与前向版本回滚、受控外链分享及多格式离线导出。
 
 ---
 

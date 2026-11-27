@@ -62,30 +62,27 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
     return null;
   }
 
-  /* Quiet end-of-document composer bar when there are no child pages yet */
+  /* Quiet end-of-document child-page trigger without duplicating editor placeholder */
   if (subpages.length === 0) {
     return (
-      <div className="mt-8 pt-4 border-t border-dashed border-[var(--nt-line)] flex items-center justify-between gap-3 text-xs text-[var(--nt-subtle)] select-none">
-        <span>
-          在段落行首输入 <span className="font-mono-tabular text-[var(--nt-muted)]">/</span> 呼出排版指令
-        </span>
+      <div className="mt-8 flex select-none items-center justify-end border-t border-dashed border-line pt-3 text-xs text-ink-subtle">
         <button
           type="button"
           onClick={handleCreateSubpage}
           disabled={isCreating}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-[5px] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] transition-colors"
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-hover hover:text-ink"
         >
           <Plus size={12.5} />
-          <span>{isCreating ? '创建中…' : '新建子页面'}</span>
+          <span>{isCreating ? '创建中…' : '新建下级子文稿'}</span>
         </button>
       </div>
     );
   }
 
   return (
-    <div className="mt-10 pt-5 border-t border-[var(--nt-line)] select-none">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--nt-subtle)] uppercase tracking-wider">
+    <div className="mt-10 select-none border-t border-line pt-5">
+      <div className="mb-3 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
           <FolderTree size={13} />
           <span>下级文稿</span>
           <span className="font-mono-tabular">({subpages.length})</span>
@@ -96,7 +93,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
             type="button"
             onClick={handleCreateSubpage}
             disabled={isCreating}
-            className="flex items-center gap-1 text-xs text-[var(--nt-muted)] hover:text-[var(--nt-ink)] hover:bg-[var(--nt-hover)] px-2 py-1 rounded-[5px] transition-colors"
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-muted transition-colors hover:bg-hover hover:text-ink"
           >
             <Plus size={12.5} />
             <span>新建子页面</span>
@@ -104,33 +101,30 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
         )}
       </div>
 
-      <div className="divide-y divide-[var(--nt-line)] border border-[var(--nt-line)] rounded-[8px] bg-[var(--nt-surface)] overflow-hidden">
+      <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
         {subpages.map((child) => (
           <button
             key={child.id}
             type="button"
             onClick={() => onSelectDoc?.(child.id)}
-            className="w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 hover:bg-[var(--nt-hover)] transition-colors group"
+            className="group flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-hover"
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex min-w-0 items-center gap-2.5">
               <DocEmblemIcon
                 icon={child.icon}
                 size={14}
-                className="text-[var(--nt-muted)] group-hover:text-[var(--nt-accent)] flex-shrink-0 transition-colors"
+                className="shrink-0 text-ink-muted transition-colors group-hover:text-accent"
               />
-              <span className="text-[13px] font-medium text-[var(--nt-ink)] truncate">
-                {child.title || '无标题文稿'}
+              <span className="truncate text-[13px] font-medium text-ink">
+                {child.title || '无标题子文稿'}
               </span>
-              {child.children && child.children.length > 0 && (
-                <span className="text-[10.5px] font-mono-tabular text-[var(--nt-subtle)]">
-                  +{child.children.length}
-                </span>
-              )}
             </div>
-
-            <div className="flex items-center gap-2 flex-shrink-0 text-[11px] font-mono-tabular text-[var(--nt-subtle)]">
+            <div className="flex shrink-0 items-center gap-2 text-[11px] font-mono-tabular text-ink-subtle">
               <span>{formatRelativeTime(child.updatedAt)}</span>
-              <ChevronRight size={13} className="opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+              <ChevronRight
+                size={13}
+                className="transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
+              />
             </div>
           </button>
         ))}

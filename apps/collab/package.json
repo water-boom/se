@@ -1,7 +1,7 @@
 {
   "name": "@syncnote/collab",
   "version": "1.0.0",
-  "description": "SyncNote WebSocket Collaboration Server based on Hocuspocus",
+  "description": "Noter WebSocket Collaboration Server based on Hocuspocus",
   "private": true,
   "type": "module",
   "main": "dist/index.js",

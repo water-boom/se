@@ -149,7 +149,14 @@ export class KnowledgeBaseStore {
         if (parsed.tree) this.tree = parsed.tree;
         if (parsed.workspaces) this.workspaces = parsed.workspaces;
         if (parsed.activeWorkspaceId) this.activeWorkspaceId = parsed.activeWorkspaceId;
-        if (parsed.favorites) this.favorites = parsed.favorites;
+        if (parsed.favorites) {
+          const seenFavs = new Set<string>();
+          this.favorites = (parsed.favorites as ExtendedDocNode[]).filter((f) => {
+            if (!f?.id || seenFavs.has(f.id)) return false;
+            seenFavs.add(f.id);
+            return true;
+          });
+        }
         if (parsed.trash) this.trash = parsed.trash;
         if (parsed.tags) this.tags = parsed.tags;
         if (parsed.members) this.members = parsed.members;
@@ -157,6 +164,32 @@ export class KnowledgeBaseStore {
         if (parsed.versions) this.versions = parsed.versions;
         if (parsed.shares) this.shares = parsed.shares;
         if (parsed.locks) this.locks = parsed.locks;
+
+        // Migrate legacy SyncNote workspace/seed display names to Noter
+        let migratedLegacyBrand = false;
+        this.workspaces = this.workspaces.map((ws) => {
+          if (ws.name === 'SyncNote 团队工作空间') {
+            migratedLegacyBrand = true;
+            return { ...ws, name: 'Noter 知识工坊' };
+          }
+          return ws;
+        });
+        const migrateDocTitle = (node: ExtendedDocNode): ExtendedDocNode => {
+          let nextTitle = node.title;
+          if (nextTitle === '欢迎使用 SyncNote 团队知识库 (Notion 风格)') {
+            nextTitle = 'Noter 协作工坊概览';
+            migratedLegacyBrand = true;
+          }
+          const nextChildren = node.children ? node.children.map(migrateDocTitle) : [];
+          return nextTitle === node.title && nextChildren === node.children
+            ? node
+            : { ...node, title: nextTitle, children: nextChildren };
+        };
+        this.tree = this.tree.map(migrateDocTitle);
+        this.favorites = this.favorites.map(migrateDocTitle);
+        if (migratedLegacyBrand) {
+          this.saveToStorage();
+        }
       }
     } catch {
       // ignore
@@ -209,8 +242,8 @@ export class KnowledgeBaseStore {
       if (generation !== this.sessionGeneration) return;
       if (!wsList || wsList.length === 0) {
         const defaultWs = await apiClient.createWorkspace(
-          'SyncNote 研发工坊',
-          `syncnote-studio-${Date.now().toString(36)}`,
+          'Noter 研发工坊',
+          `noter-studio-${Date.now().toString(36)}`,
         );
         if (generation !== this.sessionGeneration) return;
         wsList = [defaultWs];
@@ -230,7 +263,7 @@ export class KnowledgeBaseStore {
         this.workspaces = [
           {
             id: 'ws-default',
-            name: 'SyncNote 知识工坊',
+            name: 'Noter 知识工坊',
             slug: 'workspace-default',
             ownerId: 'user-current',
             icon: 'emblem:folio',
@@ -257,7 +290,7 @@ export class KnowledgeBaseStore {
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
             contentMd:
-              '一座经得起时间考验的团队知识库，应当如精装建筑年鉴般静谧、克制而秩序井然。SyncNote 将本地优先协同引擎与编辑级排版融合，让深度写作与团队评审回归文字本身。\n\n## 核心设计原则\n\n- **实时协同编辑**：多人并发编辑与亚秒级状态收敛\n- **层级知识目录**：Base-36 LexoRank 排序与自由块级拖拽\n- **定稿治理保护**：三层复合权限模型与独立定稿锁定\n- **版本快照回溯**：前向版本历史与逐行差异审阅',
+              '一座经得起时间考验的团队知识库，应当如精装建筑年鉴般静谧、克制而秩序井然。Noter 将本地优先协同引擎与编辑级排版融合，让深度写作与团队评审回归文字本身。\n\n## 核心设计原则\n\n- **实时协同编辑**：多人并发编辑与亚秒级状态收敛\n- **层级知识目录**：Base-36 LexoRank 排序与自由块级拖拽\n- **定稿治理保护**：三层复合权限模型与独立定稿锁定\n- **版本快照回溯**：前向版本历史与逐行差异审阅',
             tags: ['tag-arch', 'tag-spec'],
             isFavorite: true,
             children: [
@@ -304,6 +337,53 @@ export class KnowledgeBaseStore {
             ],
           },
         ];
+        this.favorites = this.findDocsByIds(this.tree, new Set(['doc-welcome', 'doc-arch']));
+        this.comments['doc-welcome'] = [
+          {
+            id: 'cm-demo-1',
+            docId: 'doc-welcome',
+            parentId: null,
+            anchorMarkId: null,
+            content: '三栏工作台与右侧边注式评审配合得很好，长文审阅不需要离开正文上下文。',
+            isResolved: false,
+            authorId: 'user-alex',
+            authorName: 'Alex Chen',
+            authorAvatar: null,
+            replies: [],
+            createdAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
+            updatedAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
+          },
+        ];
+        if (!this.versions['doc-welcome'] || this.versions['doc-welcome'].length === 0) {
+          this.versions['doc-welcome'] = [
+            {
+              id: 'ver-demo-2',
+              docId: 'doc-welcome',
+              versionNum: 2,
+              title: '2026 架构蓝图与协作工坊概览',
+              changeNote: '补充定稿治理锁与前向版本回溯章节',
+              authorId: 'user-current',
+              authorName: '体验用户',
+              createdAt: new Date(Date.now() - 35 * 60 * 1000).toISOString(),
+              contentAst: {},
+              contentMd:
+                '一座经得起时间考验的团队知识库，应当如精装建筑年鉴般静谧、克制而秩序井然。Noter 将本地优先协同引擎与编辑级排版融合，让深度写作与团队评审回归文字本身。\n\n## 核心设计原则\n\n- **实时协同编辑**：多人并发编辑与亚秒级状态收敛\n- **层级知识目录**：Base-36 LexoRank 排序与自由块级拖拽\n- **定稿治理保护**：三层复合权限模型与独立定稿锁定\n- **版本快照回溯**：前向版本历史与逐行差异审阅',
+            },
+            {
+              id: 'ver-demo-1',
+              docId: 'doc-welcome',
+              versionNum: 1,
+              title: '2026 架构蓝图与协作工坊概览',
+              changeNote: '初始化 Noter 知识工坊架构概览初稿',
+              authorId: 'user-alex',
+              authorName: 'Alex Chen',
+              createdAt: new Date(Date.now() - 120 * 60 * 1000).toISOString(),
+              contentAst: {},
+              contentMd:
+                '一座经得起时间考验的团队知识库，应当如精装建筑年鉴般静谧、克制而秩序井然。\n\n## 核心设计原则\n\n- **实时协同编辑**：多人并发编辑\n- **层级知识目录**：支持无限嵌套与拖拽排序',
+            },
+          ];
+        }
       }
       this.notify();
     }
@@ -319,7 +399,7 @@ export class KnowledgeBaseStore {
         // Create initial welcome documents
         const welcomeDoc = await apiClient.createDocument({
           workspaceId: wsId,
-          title: 'SyncNote 协作工坊概览',
+          title: 'Noter 协作工坊概览',
         });
         if (!isCurrent()) return;
         await apiClient.createDocument({
@@ -1137,26 +1217,76 @@ export class KnowledgeBaseStore {
     this.notify();
   }
 
+    public getParentDoc(docId: string): ExtendedDocNode | null {
+    const current = this.findDoc(docId);
+    if (!current?.parentId) return null;
+    return this.findDoc(current.parentId);
+  }
+
     public getVersions(docId: string): DocumentVersionDetail[] {
     return this.versions[docId] || [];
   }
 
   public async loadVersions(docId: string): Promise<DocumentVersionDetail[]> {
-    const summaries = await apiClient.getVersions(docId);
-    const details = summaries.map((summary) => ({ ...summary, contentAst: {}, contentMd: '' }));
-    this.versions[docId] = details;
-    this.notify();
-    return details;
+    try {
+      const summaries = await apiClient.getVersions(docId);
+      const existingMap = new Map((this.versions[docId] || []).map((v) => [v.id, v]));
+      const details = summaries.map((summary) => ({
+        ...summary,
+        contentAst: existingMap.get(summary.id)?.contentAst || {},
+        contentMd: existingMap.get(summary.id)?.contentMd || '',
+      }));
+      this.versions[docId] = details;
+      this.notify();
+      return details;
+    } catch (err) {
+      if (isOfflineOrUnavailableError(err)) {
+        return this.versions[docId] || [];
+      }
+      throw err;
+    }
   }
 
   public async loadVersionDetail(docId: string, versionId: string): Promise<DocumentVersionDetail> {
-    return apiClient.getVersionDetail(docId, versionId);
+    const localMatch = (this.versions[docId] || []).find((v) => v.id === versionId);
+    try {
+      return await apiClient.getVersionDetail(docId, versionId);
+    } catch (err) {
+      if (localMatch && isOfflineOrUnavailableError(err)) {
+        return localMatch;
+      }
+      throw err;
+    }
   }
 
   public async createVersion(docId: string, changeNote: string): Promise<DocumentVersionDetail> {
     const generation = this.sessionGeneration;
-    const summary = await apiClient.createVersion(docId, changeNote);
-    const item = { ...summary, contentAst: {}, contentMd: '' };
+    let item: DocumentVersionDetail;
+    try {
+      const summary = await apiClient.createVersion(docId, changeNote);
+      item = { ...summary, contentAst: {}, contentMd: '' };
+    } catch (err) {
+      if (isOfflineOrUnavailableError(err)) {
+        const list = this.versions[docId] || [];
+        const maxNum = list.reduce((acc, v) => Math.max(acc, v.versionNum), 0);
+        const user = apiClient.getCurrentUser();
+        const doc = this.findDoc(docId);
+        item = {
+          id: `ver-local-${Date.now()}`,
+          docId,
+          versionNum: maxNum + 1,
+          title: doc?.title || '无标题文稿',
+          changeNote,
+          authorId: user?.id || 'user-current',
+          authorName: user?.username || '体验用户',
+          createdAt: new Date().toISOString(),
+          contentAst: {},
+          contentMd: doc?.contentMd || '',
+        };
+      } else {
+        throw err;
+      }
+    }
     if (generation === this.sessionGeneration) {
       this.versions[docId] = [item, ...(this.versions[docId] || [])];
       this.notify();
@@ -1165,7 +1295,38 @@ export class KnowledgeBaseStore {
   }
 
   public async restoreVersion(docId: string, versionId: string): Promise<{ newVersion: number }> {
-    return apiClient.restoreVersion(docId, versionId);
+    try {
+      return await apiClient.restoreVersion(docId, versionId);
+    } catch (err) {
+      if (isOfflineOrUnavailableError(err)) {
+        const list = this.versions[docId] || [];
+        const target = list.find((v) => v.id === versionId);
+        if (!target) throw err;
+        const maxNum = list.reduce((acc, v) => Math.max(acc, v.versionNum), 0);
+        const user = apiClient.getCurrentUser();
+        const doc = this.findDoc(docId);
+        const restoredItem: DocumentVersionDetail = {
+          id: `ver-local-${Date.now()}`,
+          docId,
+          versionNum: maxNum + 1,
+          title: target.title || doc?.title || '无标题文稿',
+          changeNote: `恢复至 V${target.versionNum}（${target.changeNote || '里程碑快照'}）`,
+          authorId: user?.id || 'user-current',
+          authorName: user?.username || '体验用户',
+          createdAt: new Date().toISOString(),
+          contentAst: target.contentAst || {},
+          contentMd: target.contentMd || '',
+        };
+        if (doc && typeof target.contentMd === 'string') {
+          doc.contentMd = target.contentMd;
+          doc.updatedAt = new Date().toISOString();
+        }
+        this.versions[docId] = [restoredItem, ...list];
+        this.notify();
+        return { newVersion: restoredItem.versionNum };
+      }
+      throw err;
+    }
   }
 
     public getComments(docId: string): CommentDto[] {

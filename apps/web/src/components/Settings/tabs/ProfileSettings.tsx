@@ -1,32 +1,120 @@
 import React, { useState, useEffect } from 'react';
-import { User, Mail, Sparkles, Check, AlertCircle, Loader2, Image as ImageIcon, Monitor, Sun, Moon } from 'lucide-react';
+import {
+  User,
+  Mail,
+  Sparkles,
+  Check,
+  AlertCircle,
+  Loader2,
+  Image as ImageIcon,
+  Monitor,
+  Sun,
+  Moon,
+} from 'lucide-react';
 import { UserProfile } from '@syncnote/shared';
 import { apiClient } from '../../../services/apiClient';
 import { ThemePreference, useTheme } from '../../../stores/themeStore';
+import { Button, Input } from '../../ui';
+import { cn } from '../../../lib/utils';
 
 export interface ProfileSettingsProps {
   initialUser?: UserProfile | null;
   onProfileUpdated?: (user: UserProfile) => void;
 }
 
-const AVATAR_PRESETS = [
-  { url: '/avatars/slate.svg', label: '炭黑罗盘' },
-  { url: '/avatars/orange.svg', label: '朱砂手稿' },
-  { url: '/avatars/blue.svg', label: '石青架构' },
-  { url: '/avatars/green.svg', label: '青瓷指南' },
-  { url: '/avatars/purple.svg', label: '暮紫协同' },
-  { url: '/avatars/pink.svg', label: '暖赭矩阵' },
+const AVATAR_PRESETS: Array<{ url: string; label: string; svg: React.ReactNode }> = [
+  {
+    url: '/avatars/slate.svg',
+    label: '炭黑罗盘',
+    svg: (
+      <svg viewBox="0 0 80 80" className="h-full w-full" aria-hidden="true">
+        <rect width="80" height="80" rx="40" fill="#191918" />
+        <circle cx="40" cy="40" r="18" fill="none" stroke="#FAF9F6" strokeWidth="2.2" />
+        <path d="M40 22v36M22 40h36" stroke="#FAF9F6" strokeWidth="1.6" strokeOpacity="0.5" />
+        <circle cx="40" cy="40" r="5" fill="#DE6B4F" />
+      </svg>
+    ),
+  },
+  {
+    url: '/avatars/orange.svg',
+    label: '朱砂手稿',
+    svg: (
+      <svg viewBox="0 0 80 80" className="h-full w-full" aria-hidden="true">
+        <rect width="80" height="80" rx="40" fill="#B8422C" />
+        <rect x="26" y="25" width="28" height="30" rx="2" fill="none" stroke="#FAF9F6" strokeWidth="2.2" />
+        <line x1="35" y1="25" x2="35" y2="55" stroke="#FAF9F6" strokeWidth="2" />
+        <line x1="40" y1="35" x2="48" y2="35" stroke="#FAF9F6" strokeWidth="2" />
+        <line x1="40" y1="43" x2="48" y2="43" stroke="#FAF9F6" strokeWidth="2" />
+      </svg>
+    ),
+  },
+  {
+    url: '/avatars/blue.svg',
+    label: '石青架构',
+    svg: (
+      <svg viewBox="0 0 80 80" className="h-full w-full" aria-hidden="true">
+        <rect width="80" height="80" rx="40" fill="#3D4E5E" />
+        <polygon points="40,22 57,33 40,44 23,33" fill="none" stroke="#FAF9F6" strokeWidth="2.2" strokeLinejoin="round" />
+        <polyline points="23,41 40,52 57,41" fill="none" stroke="#FAF9F6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <polyline points="23,49 40,60 57,49" fill="none" stroke="#FAF9F6" strokeWidth="2" strokeOpacity="0.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    url: '/avatars/green.svg',
+    label: '青瓷指南',
+    svg: (
+      <svg viewBox="0 0 80 80" className="h-full w-full" aria-hidden="true">
+        <rect width="80" height="80" rx="40" fill="#2F6F4E" />
+        <circle cx="40" cy="40" r="18" fill="none" stroke="#FAF9F6" strokeWidth="2.2" />
+        <polygon points="48,32 43,43 32,48 37,37" fill="#FAF9F6" />
+      </svg>
+    ),
+  },
+  {
+    url: '/avatars/purple.svg',
+    label: '暮紫协同',
+    svg: (
+      <svg viewBox="0 0 80 80" className="h-full w-full" aria-hidden="true">
+        <rect width="80" height="80" rx="40" fill="#6D5A6E" />
+        <circle cx="40" cy="40" r="6" fill="#FAF9F6" />
+        <ellipse cx="40" cy="40" rx="22" ry="9" transform="rotate(-28 40 40)" fill="none" stroke="#FAF9F6" strokeWidth="2" />
+        <ellipse cx="40" cy="40" rx="22" ry="9" transform="rotate(32 40 40)" fill="none" stroke="#FAF9F6" strokeWidth="2" strokeOpacity="0.65" />
+      </svg>
+    ),
+  },
+  {
+    url: '/avatars/pink.svg',
+    label: '暖赭矩阵',
+    svg: (
+      <svg viewBox="0 0 80 80" className="h-full w-full" aria-hidden="true">
+        <rect width="80" height="80" rx="40" fill="#8B6F47" />
+        <rect x="24" y="24" width="13" height="13" rx="1.5" fill="none" stroke="#FAF9F6" strokeWidth="2.2" />
+        <rect x="43" y="24" width="13" height="13" rx="1.5" fill="#FAF9F6" fillOpacity="0.85" />
+        <rect x="24" y="43" width="13" height="13" rx="1.5" fill="#FAF9F6" fillOpacity="0.45" />
+        <rect x="43" y="43" width="13" height="13" rx="1.5" fill="none" stroke="#FAF9F6" strokeWidth="2.2" />
+      </svg>
+    ),
+  },
 ];
 
 export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   initialUser,
   onProfileUpdated,
 }) => {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(
-    initialUser || apiClient.getCurrentUser(),
+  const fallbackUser: UserProfile = {
+    id: 'user-demo',
+    username: '体验用户',
+    email: 'demo@noter.app',
+    avatarUrl: '/avatars/slate.svg',
+    createdAt: new Date().toISOString(),
+  };
+
+  const [currentUser, setCurrentUser] = useState<UserProfile>(
+    initialUser || apiClient.getCurrentUser() || fallbackUser,
   );
-  const [username, setUsername] = useState(currentUser?.username || '');
-  const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatarUrl || '');
+  const [username, setUsername] = useState(currentUser.username || fallbackUser.username);
+  const [avatarUrl, setAvatarUrl] = useState(currentUser.avatarUrl || '/avatars/slate.svg');
   const [showCustomAvatarUrl, setShowCustomAvatarUrl] = useState(false);
   const { preference: themePref, system: systemTheme, setPreference: setThemePref } = useTheme();
   const [loading, setLoading] = useState(false);
@@ -34,32 +122,26 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (initialUser) {
-      setCurrentUser(initialUser);
-      setUsername(initialUser.username || '');
-      setAvatarUrl(initialUser.avatarUrl || '');
-    } else {
-      const u = apiClient.getCurrentUser();
-      if (u) {
-        setCurrentUser(u);
-        setUsername(u.username || '');
-        setAvatarUrl(u.avatarUrl || '');
-      } else {
-        apiClient
-          .ensureAuth()
-          .then(({ user }) => {
-            setCurrentUser(user);
-            setUsername(user.username || '');
-            setAvatarUrl(user.avatarUrl || '');
-          })
-          .catch(() => {});
-      }
+    const resolvedUser = initialUser || apiClient.getCurrentUser();
+    if (resolvedUser) {
+      setCurrentUser(resolvedUser);
+      setUsername(resolvedUser.username || fallbackUser.username);
+      setAvatarUrl(resolvedUser.avatarUrl || '/avatars/slate.svg');
+    } else if (apiClient.getToken()) {
+      apiClient
+        .ensureAuth()
+        .then(({ user }) => {
+          setCurrentUser(user);
+          setUsername(user.username || fallbackUser.username);
+          setAvatarUrl(user.avatarUrl || '/avatars/slate.svg');
+        })
+        .catch(() => {});
     }
   }, [initialUser]);
 
   const hasChanges =
-    username.trim() !== (currentUser?.username || '') ||
-    (avatarUrl.trim() || null) !== (currentUser?.avatarUrl || null);
+    username.trim() !== (currentUser.username || '') ||
+    (avatarUrl.trim() || '/avatars/slate.svg') !== (currentUser.avatarUrl || '/avatars/slate.svg');
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,23 +150,27 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
     const trimmedName = username.trim();
     if (!trimmedName) {
-      setErrorMsg('用户名不能为空');
+      setErrorMsg('显示名称不能为空');
       return;
     }
 
     setLoading(true);
     try {
-      const updated = await apiClient.updateProfile({
-        username: trimmedName,
-        avatarUrl: avatarUrl.trim() ? avatarUrl.trim() : null,
-      });
+      const updated = apiClient.getToken()
+        ? await apiClient.updateProfile({
+            username: trimmedName,
+            avatarUrl: avatarUrl.trim() ? avatarUrl.trim() : null,
+          })
+        : {
+            ...currentUser,
+            username: trimmedName,
+            avatarUrl: avatarUrl.trim() || '/avatars/slate.svg',
+          };
       setCurrentUser(updated);
       setUsername(updated.username);
-      setAvatarUrl(updated.avatarUrl || '');
-      setSuccessMsg('个人资料已成功保存');
-      if (onProfileUpdated) {
-        onProfileUpdated(updated);
-      }
+      setAvatarUrl(updated.avatarUrl || '/avatars/slate.svg');
+      setSuccessMsg('个人资料已保存并同步');
+      onProfileUpdated?.(updated);
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err: any) {
       setErrorMsg(err.message || '更新个人资料失败，请重试');
@@ -93,29 +179,27 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     }
   };
 
-  const previewAvatar =
-    avatarUrl.trim() ||
-    '/avatars/blue.svg';
+  const previewAvatar = avatarUrl.trim() || '/avatars/slate.svg';
 
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-base font-semibold text-[var(--nt-ink)]">个人基本资料</h3>
-        <p className="text-xs text-[var(--nt-muted)] mt-1">
-          更新您的公开显示名称与团队协作头像，更改将即时同步至所有工作空间。
+        <h3 className="text-base font-semibold text-ink">个人基本资料</h3>
+        <p className="mt-1 text-xs text-ink-muted">
+          更新您的公开显示名称、几何徽章头像与外观偏好。
         </p>
       </div>
 
       {successMsg && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 text-xs rounded-lg animate-in fade-in">
-          <Check size={14} className="flex-shrink-0" />
+        <div className="flex items-center gap-2 rounded-lg border border-status-ready/30 bg-status-ready/10 px-3.5 py-2.5 text-xs text-status-ready">
+          <Check size={14} className="shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/30 text-rose-500 text-xs rounded-lg animate-in fade-in">
-          <AlertCircle size={14} className="flex-shrink-0" />
+        <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-500">
+          <AlertCircle size={14} className="shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -123,134 +207,152 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
       <form onSubmit={handleSave} className="space-y-5">
         {/* Avatar Section */}
         <div>
-          <label className="block text-xs font-medium text-[var(--nt-ink)] mb-2">
-            用户头像
-          </label>
+          <label className="mb-2 block text-xs font-medium text-ink">用户头像</label>
           <div className="flex items-center gap-4">
-            <div className="relative group flex-shrink-0">
-              <img
-                src={previewAvatar}
-                alt="头像预览"
-                className="w-12 h-12 rounded-full border border-[var(--nt-line-strong)] object-cover bg-[var(--nt-surface)]"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = '/avatars/slate.svg';
-                }}
-              />
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="text-[11px] text-[var(--nt-muted)] mb-2">选择几何徽章头像</div>
-              <div className="flex flex-wrap items-center gap-2">
-                {AVATAR_PRESETS.map((preset) => (
-                  <button
-                    key={preset.url}
-                    type="button"
-                    title={preset.label}
-                    onClick={() => {
-                      setAvatarUrl(preset.url);
-                      setErrorMsg('');
-                    }}
-                    className={`w-7 h-7 rounded-full border overflow-hidden transition-all ${
-                      avatarUrl === preset.url
-                        ? 'border-[var(--nt-accent)] ring-2 ring-[var(--nt-accent-soft)] scale-105'
-                        : 'border-[var(--nt-line)] hover:border-[var(--nt-line-strong)]'
-                    }`}
+            {(() => {
+              const matchedPreset = AVATAR_PRESETS.find((p) => p.url === previewAvatar);
+              if (matchedPreset) {
+                return (
+                  <div
+                    role="img"
+                    aria-label="头像预览"
+                    className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-line-strong bg-surface"
                   >
-                    <img src={preset.url} alt={preset.label} className="w-full h-full object-cover" />
-                  </button>
-                ))}
-                <button
-                  type="button"
+                    {matchedPreset.svg}
+                  </div>
+                );
+              }
+              return (
+                <img
+                  src={previewAvatar}
+                  alt="头像预览"
+                  className="h-12 w-12 shrink-0 rounded-full border border-line-strong bg-surface object-cover"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = '/avatars/slate.svg';
+                  }}
+                />
+              );
+            })()}
+
+            <div className="min-w-0 flex-1">
+              <div className="mb-2 text-[11px] text-ink-muted">选择几何徽章头像</div>
+              <div className="flex flex-wrap items-center gap-2">
+                {AVATAR_PRESETS.map((preset) => {
+                  const selected = previewAvatar === preset.url;
+                  return (
+                    <button
+                      key={preset.url}
+                      type="button"
+                      title={preset.label}
+                      aria-label={preset.label}
+                      onClick={() => {
+                        setAvatarUrl(preset.url);
+                        setErrorMsg('');
+                      }}
+                      className={cn(
+                        'h-7 w-7 overflow-hidden rounded-full border transition-all',
+                        selected
+                          ? 'scale-105 border-accent ring-2 ring-accent/30'
+                          : 'border-line hover:border-line-strong',
+                      )}
+                    >
+                      {preset.svg}
+                    </button>
+                  );
+                })}
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setShowCustomAvatarUrl((prev) => !prev)}
-                  className="text-[11px] text-[var(--nt-muted)] hover:text-[var(--nt-ink)] px-2 py-1 rounded-[5px] hover:bg-[var(--nt-hover)] transition-colors"
+                  className="h-7 px-2 text-[11px]"
                 >
                   {showCustomAvatarUrl ? '收起链接' : '自定义链接…'}
-                </button>
+                </Button>
               </div>
             </div>
           </div>
 
           {showCustomAvatarUrl && (
-            <div className="mt-3">
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[var(--nt-subtle)]">
-                  <ImageIcon size={14} />
-                </div>
-                <input
-                  type="url"
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                  placeholder="输入自定义头像图片 URL (https://...)"
-                  className="nt-input w-full pl-9 pr-14 py-1.5 text-xs"
-                />
-                {avatarUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setAvatarUrl('')}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-xs text-[var(--nt-subtle)] hover:text-[var(--nt-accent)] transition-colors"
-                    title="清除头像"
-                  >
-                    清除
-                  </button>
-                )}
-              </div>
+            <div className="relative mt-3">
+              <ImageIcon
+                size={14}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle"
+              />
+              <Input
+                type="url"
+                value={avatarUrl}
+                onChange={(e) => setAvatarUrl(e.target.value)}
+                placeholder="输入自定义头像图片 URL (https://...)"
+                className="pl-9 pr-14"
+              />
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={() => setAvatarUrl('/avatars/slate.svg')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-subtle hover:text-accent"
+                >
+                  重置
+                </button>
+              )}
             </div>
           )}
         </div>
 
         {/* Username */}
         <div>
-          <label className="block text-xs font-medium text-[var(--nt-ink)] mb-1">
-            显示名称 (Username)
-          </label>
+          <label className="mb-1 block text-xs font-medium text-ink">显示名称</label>
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[var(--nt-subtle)]">
-              <User size={14} />
-            </div>
-            <input
+            <User
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle"
+            />
+            <Input
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               maxLength={50}
               placeholder="请输入您的昵称或名字"
               required
-              className="nt-input w-full pl-9 pr-3 py-1.5 text-xs"
+              className="pl-9"
             />
           </div>
         </div>
 
         {/* Email (Read-Only) */}
         <div>
-          <label className="block text-xs font-medium text-[var(--nt-ink)] mb-1">
-            注册邮箱 (只读)
-          </label>
+          <label className="mb-1 block text-xs font-medium text-ink">注册邮箱（只读）</label>
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[var(--nt-subtle)]">
-              <Mail size={14} />
-            </div>
-            <input
+            <Mail
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle"
+            />
+            <Input
               type="email"
-              value={currentUser?.email || ''}
+              value={currentUser.email || fallbackUser.email}
               disabled
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-[var(--nt-surface)] border border-[var(--nt-line)] text-[var(--nt-muted)] rounded-lg cursor-not-allowed select-none"
+              className="pl-9 select-none"
             />
           </div>
-          <p className="text-[11px] text-[var(--nt-subtle)] mt-1">
-            主登录邮箱作为租户唯一标识，暂不支持自主变更。
+          <p className="mt-1 text-[11px] text-ink-subtle">
+            主登录邮箱作为工作空间账号标识，不支持在此直接修改。
           </p>
         </div>
 
-        {/* Appearance Theme (3-state: System / Light / Dark) */}
-        <div className="pt-2 border-t border-[var(--nt-line)]">
-          <label className="block text-xs font-medium text-[var(--nt-ink)] mb-1.5">
+        {/* Appearance Theme (3-state) */}
+        <div className="border-t border-line pt-4">
+          <label className="mb-2 block text-xs font-medium text-ink">
             界面外观主题 (Color Scheme)
           </label>
           <div className="grid grid-cols-3 gap-2">
             {(
               [
-                { id: 'system', label: `跟随系统 (${systemTheme === 'dark' ? '当前深色' : '当前浅色'})`, icon: Monitor },
-                { id: 'light', label: '浅色纸面', icon: Sun },
-                { id: 'dark', label: '深邃夜间', icon: Moon },
+                {
+                  id: 'system',
+                  label: `跟随系统 (${systemTheme === 'dark' ? '深色' : '浅色'})`,
+                  icon: Monitor,
+                },
+                { id: 'light', label: '宣纸浅色', icon: Sun },
+                { id: 'dark', label: '墨玉深色', icon: Moon },
               ] as Array<{ id: ThemePreference; label: string; icon: typeof Sun }>
             ).map((opt) => {
               const Icon = opt.icon;
@@ -260,11 +362,12 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => setThemePref(opt.id)}
-                  className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-center gap-1.5 transition-colors ${
+                  className={cn(
+                    'flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs transition-colors',
                     active
-                      ? 'border-[var(--nt-accent)] bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] font-semibold'
-                      : 'border-[var(--nt-line)] bg-[var(--nt-canvas)] text-[var(--nt-muted)] hover:bg-[var(--nt-hover)]'
-                  }`}
+                      ? 'border-accent-border bg-accent-soft font-semibold text-accent'
+                      : 'border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink',
+                  )}
                 >
                   <Icon size={13} />
                   <span className="truncate">{opt.label}</span>
@@ -275,30 +378,26 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
         </div>
 
         {/* Submit */}
-        <div className="flex items-center justify-between pt-4 border-t border-[var(--nt-line)]">
-          <div className="text-xs text-[var(--nt-muted)]">
+        <div className="flex items-center justify-between border-t border-line pt-4">
+          <div className="text-xs text-ink-muted">
             {hasChanges ? (
-              <span className="text-amber-500 font-medium flex items-center gap-1">
+              <span className="flex items-center gap-1 font-medium text-status-wip">
                 <Sparkles size={13} /> 检测到未保存的修改
               </span>
             ) : (
               '资料已是最新'
             )}
           </div>
-          <button
-            type="submit"
-            disabled={loading || !hasChanges}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white text-xs font-medium rounded-md disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          >
+          <Button type="submit" variant="accent" disabled={loading || !hasChanges}>
             {loading ? (
               <>
                 <Loader2 size={13} className="animate-spin" />
-                <span>保存中...</span>
+                <span>保存中…</span>
               </>
             ) : (
               <span>保存个人资料</span>
             )}
-          </button>
+          </Button>
         </div>
       </form>
     </div>

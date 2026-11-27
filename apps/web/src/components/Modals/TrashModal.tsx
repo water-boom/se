@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { X, Trash2, RotateCcw, AlertTriangle, FileText } from 'lucide-react';
 import { kbStore, TrashItem } from '../../services/knowledgeBaseStore';
+import { apiClient } from '../../services/apiClient';
+import { Dialog, DialogContent, DialogTitle, Button, ScrollArea } from '../ui';
 
 export interface TrashModalProps {
   isOpen: boolean;
@@ -20,19 +22,18 @@ export const TrashModal: React.FC<TrashModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       const activeWs = kbStore.getActiveWorkspace();
-      if (activeWs?.id) {
-        kbStore.loadTrash(activeWs.id).then((list) => {
-          setTrashItems([...list]);
-        }).catch((err) => {
-          setError(`获取回收站失败：${err instanceof Error ? err.message : '请稍后重试'}`);
-        });
+      if (activeWs?.id && apiClient.getToken()) {
+        kbStore
+          .loadTrash(activeWs.id)
+          .then((list) => setTrashItems([...list]))
+          .catch((err) => {
+            setError(`获取回收站失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+          });
       } else {
         setTrashItems(kbStore.getTrash());
       }
     }
   }, [isOpen]);
-
-  if (!isOpen) return null;
 
   const refresh = () => setTrashItems(kbStore.getTrash());
 
@@ -40,9 +41,15 @@ export const TrashModal: React.FC<TrashModalProps> = ({
     if (busy) return;
     setBusy(true);
     setError('');
-    try { await action(); refresh(); onRestored?.(); }
-    catch (err) { setError(`操作失败：${err instanceof Error ? err.message : '请稍后重试'}`); }
-    finally { setBusy(false); }
+    try {
+      await action();
+      refresh();
+      onRestored?.();
+    } catch (err) {
+      setError(`操作失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleRestore = (id: string) => {
@@ -62,122 +69,114 @@ export const TrashModal: React.FC<TrashModalProps> = ({
   };
 
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-150 overscroll-contain"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="trash-modal-title"
-        className="nt-popover w-full max-w-lg rounded-2xl overflow-hidden flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--nt-line)] bg-[var(--nt-surface)]">
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-lg overflow-hidden p-0">
+        <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div className="flex items-center gap-2">
-            <Trash2 size={16} className="text-rose-500" aria-hidden="true" />
-            <h2 id="trash-modal-title" className="text-sm font-semibold text-[var(--nt-ink)]">回收站</h2>
+            <Trash2 size={15} className="text-rose-500" aria-hidden="true" />
+            <DialogTitle className="text-sm font-semibold text-ink">回收站</DialogTitle>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭回收站"
-            className="nt-icon-btn p-1"
-          >
-            <X size={15} aria-hidden="true" />
-          </button>
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭回收站">
+            <X size={15} />
+          </Button>
         </div>
 
-        {/* Info Banner */}
-        <div className="bg-[var(--nt-surface)] px-6 py-3 border-b border-[var(--nt-line)] text-xs text-[var(--nt-muted)] flex items-center gap-2">
-          <AlertTriangle size={15} className="text-amber-500 flex-shrink-0" />
+        <div className="flex items-center gap-2 border-b border-line bg-sidebar px-6 py-3 text-xs text-ink-muted">
+          <AlertTriangle size={14} className="shrink-0 text-status-wip" />
           <span>
-            <strong className="text-[var(--nt-ink)]">恢复提示</strong>：恢复文档时，若原先的上级文件夹已被删除，该文档将自动安全放回知识库根目录。
+            <strong className="font-medium text-ink">恢复提示</strong>
+            ：若原上级文件夹已删除，恢复的文档将自动安全放回空间根目录。
           </span>
         </div>
 
-        {/* Content */}
-        <div className="p-6 space-y-4 overflow-y-auto max-h-[calc(85vh-150px)]">
-          {error && <p role="alert" className="text-xs text-rose-500 bg-rose-500/10 p-2.5 rounded-lg border border-rose-500/30">{error}</p>}
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[var(--nt-subtle)] font-semibold uppercase tracking-wider">
-              已删除文档 ({trashItems.length})
-            </span>
-            {trashItems.length > 0 && (
-              <button
-                type="button"
-                onClick={handlePurgeAll}
-                disabled={busy}
-                className="text-xs text-rose-500 hover:underline disabled:opacity-40 font-semibold flex items-center gap-1 transition-colors"
+        <ScrollArea className="max-h-[60vh]">
+          <div className="space-y-4 p-6">
+            {error && (
+              <p
+                role="alert"
+                className="rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-500"
               >
-                <Trash2 size={12} />
-                <span>清空回收站</span>
-              </button>
+                {error}
+              </p>
+            )}
+
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+                已删除文稿 ({trashItems.length})
+              </span>
+              {trashItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handlePurgeAll}
+                  disabled={busy}
+                  className="flex items-center gap-1 text-xs font-medium text-rose-500 hover:underline disabled:opacity-40"
+                >
+                  <Trash2 size={12} />
+                  <span>清空回收站</span>
+                </button>
+              )}
+            </div>
+
+            {trashItems.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-line bg-surface py-12 text-center text-xs text-ink-subtle">
+                回收站为空，暂无已删除文稿
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {trashItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between rounded-lg border border-line bg-surface p-3 text-xs transition-colors hover:border-line-strong"
+                  >
+                    <div className="min-w-0 space-y-1 pr-3">
+                      <div className="flex items-center gap-2 truncate font-semibold text-ink">
+                        <FileText size={14} className="shrink-0 text-accent" />
+                        <span className="truncate">{item.title || '无标题文稿'}</span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[11px] text-ink-muted">
+                        <span>删除于 {new Date(item.deletedAt).toLocaleString()}</span>
+                        <span className="truncate">
+                          原路径：{item.treePath === '/' ? '根目录' : item.treePath}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleRestore(item.id)}
+                        disabled={busy}
+                        className="h-7 px-2.5 text-accent"
+                      >
+                        <RotateCcw size={12} />
+                        <span>恢复</span>
+                      </Button>
+
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => handlePurgeSingle(item.id)}
+                        disabled={busy}
+                        className="text-ink-subtle hover:bg-rose-500/10 hover:text-rose-500"
+                        title="永久删除"
+                      >
+                        <Trash2 size={13} />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
+        </ScrollArea>
 
-          {trashItems.length === 0 ? (
-            <div className="text-center py-12 text-xs text-[var(--nt-subtle)] border border-dashed border-[var(--nt-line)] rounded-xl bg-[var(--nt-surface)]">
-              回收站为空，暂无已删除的文档
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {trashItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-xl flex items-center justify-between text-xs hover:border-[var(--nt-accent)] transition-colors"
-                >
-                  <div className="space-y-1 min-w-0 pr-3">
-                    <div className="flex items-center gap-2 font-semibold text-[var(--nt-ink)] truncate">
-                      <FileText size={14} className="text-[var(--nt-accent)] flex-shrink-0" />
-                      <span className="truncate">{item.title || '无标题文档'}</span>
-                    </div>
-                    <div className="text-[11px] text-[var(--nt-muted)] flex items-center gap-3">
-                      <span>删除时间: {new Date(item.deletedAt).toLocaleString()}</span>
-                      <span className="truncate">原位置: {item.treePath === '/' ? '根目录' : item.treePath}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleRestore(item.id)}
-                      disabled={busy}
-                      className="px-2.5 py-1 bg-[var(--nt-accent-soft)] hover:bg-[var(--nt-active)] text-[var(--nt-accent)] disabled:opacity-40 rounded-lg font-semibold flex items-center gap-1 transition-colors"
-                      title="恢复此文档"
-                    >
-                      <RotateCcw size={12} />
-                      <span>恢复</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handlePurgeSingle(item.id)}
-                      disabled={busy}
-                      className="p-1 hover:bg-rose-500/15 text-[var(--nt-subtle)] hover:text-rose-500 disabled:opacity-40 rounded-md transition-colors"
-                      title="永久删除"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="px-6 py-3 border-t border-[var(--nt-line)] bg-[var(--nt-surface)] flex items-center justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-1.5 text-xs text-[var(--nt-ink)] font-medium hover:bg-[var(--nt-hover)] rounded-lg transition-colors"
-          >
+        <div className="flex items-center justify-end border-t border-line px-6 py-3">
+          <Button variant="ghost" onClick={onClose}>
             完成
-          </button>
+          </Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { RightDrawerTab } from '../../stores/drawerStore';
+import { RightDrawerTab, VersionDrawerFocus } from '../../stores/drawerStore';
 import { CommentsDrawer } from '../Modals/CommentsDrawer';
 import { VersionDrawer } from '../Modals/VersionDrawer';
 import { DocAuditDrawer } from './DocAuditDrawer';
@@ -7,6 +7,7 @@ import { DocAttachmentsDrawer } from './DocAttachmentsDrawer';
 
 export interface RightDrawerHostProps {
   activeDrawer: RightDrawerTab;
+  versionFocus?: VersionDrawerFocus;
   docId: string;
   docTitle: string;
   canViewHistory: boolean;
@@ -18,6 +19,7 @@ export interface RightDrawerHostProps {
 
 export const RightDrawerHost: React.FC<RightDrawerHostProps> = ({
   activeDrawer,
+  versionFocus,
   docId,
   docTitle,
   canViewHistory,
@@ -42,6 +44,8 @@ export const RightDrawerHost: React.FC<RightDrawerHostProps> = ({
           isOpen={activeDrawer === 'versions'}
           docId={docId}
           docTitle={docTitle}
+          initialVersionId={versionFocus?.versionId}
+          initialShowDiff={versionFocus?.showDiff}
           onClose={onClose}
           onVersionRestored={onVersionRestored}
         />

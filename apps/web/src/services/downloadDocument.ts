@@ -7,7 +7,7 @@ export async function downloadDocument(docId: string, title: string, format: Exp
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${title || 'SyncNote文稿'}.${format === 'markdown' ? 'md' : format}`;
+  link.download = `${title || 'Noter文稿'}.${format === 'markdown' ? 'md' : format}`;
   try {
     document.body.appendChild(link);
     link.click();

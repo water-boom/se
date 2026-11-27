@@ -7,22 +7,23 @@ import MarkdownIt from 'markdown-it';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { Code } from 'lucide-react';
+import { toast } from 'sonner';
 import { CommentDto, DocPermission, UserRole } from '@syncnote/shared';
 import { kbStore, LockState, BreadcrumbItem, TagItem } from '../../services/knowledgeBaseStore';
 import { apiClient, ApiRequestError } from '../../services/apiClient';
-import { SubpageGallery } from './SubpageGallery';
 import { CalloutType } from './extensions/CalloutExtension';
 import { buildContentExtensions } from './extensions';
-import { DocumentOutline } from '../Outline/DocumentOutline';
+import { DocumentOutline, InspectorTab } from '../Outline/DocumentOutline';
 import { markdownToHtml } from './markdownToHtml';
 import { DocumentMetaBar } from './DocumentMetaBar';
 import { SlashMenu, SlashCommandItem } from './SlashMenu';
 import { BubbleToolbar } from './BubbleToolbar';
 import { BlockDragHandle } from './BlockDragHandle';
+import { getTopLevelBlockRanges } from './blockReorder';
 import { EditorHeader } from './EditorHeader';
 import { FormattingToolbar } from './FormattingToolbar';
-import { InlineCommentCreator, InlineCommentThreadCard } from './InlineCommentPopover';
-import { buildSlashCommands } from './slashCommands';
+import { InlineCommentThreadCard } from './InlineCommentPopover';
+import { buildSlashCommands, flattenSlashCommands } from './slashCommands';
 import { useTheme } from '../../stores/themeStore';
 import { CoverPlateArt, COVER_PLATE_OPTIONS } from './coverPlates';
 
@@ -60,7 +61,7 @@ export interface CollabEditorProps {
   onToggleFavorite?: () => void;
   onTitleChange?: (newTitle: string) => boolean | void | Promise<boolean | void>;
   onOpenShare?: () => void;
-  onOpenVersions?: () => void;
+  onOpenVersions?: (versionId?: string | null, showDiff?: boolean) => void;
   onOpenComments?: () => void;
   onOpenAudit?: () => void;
   onOpenAttachments?: () => void;
@@ -97,11 +98,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onTitleChange,
   onOpenShare,
   onOpenVersions,
-  onOpenComments,
+  onOpenComments: _onOpenComments,
   onOpenAudit,
   onOpenAttachments,
   onExport,
-  commentCount = 0,
+  commentCount: _commentCount = 0,
   onSelectDoc,
   onNavigateHome,
   onOpenSearch,
@@ -134,9 +135,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const titleFocused = useRef(false);
   const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [docEmoji, setDocEmoji] = useState('📄');
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [coverGradient, setCoverGradient] = useState<string | null>(null);
-  const [showCoverPicker, setShowCoverPicker] = useState(false);
   const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItem[]>(() =>
     kbStore.getBreadcrumbTrail(docId),
   );
@@ -157,19 +156,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   const [lockState, setLockState] = useState<LockState>(() => kbStore.getLockState(docId));
   const [lockPopoverOpen, setLockPopoverOpen] = useState(false);
-  const [lockReasonInput, setLockReasonInput] = useState('');
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
-  const moreMenuRef = useRef<HTMLDivElement>(null);
-  const lockPopoverRef = useRef<HTMLDivElement>(null);
 
   const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [slashMenuPos, setSlashMenuPos] = useState<{ top: number; left: number } | null>(null);
   const [slashQuery, setSlashQuery] = useState('');
   const [slashStartPos, setSlashStartPos] = useState<number | null>(null);
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
-  const [isOutlineOpen, setIsOutlineOpen] = useState(false);
+  const [subSlashIndex, setSubSlashIndex] = useState<number | null>(null);
+  const [isPlainEmptyParagraph, setIsPlainEmptyParagraph] = useState(true);
+  const [isOutlineOpen, setIsOutlineOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 1024,
+  );
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('outline');
+  const [watermarkEnabled, setWatermarkEnabled] = useState(false);
   const canvasScrollRef = useRef<HTMLDivElement>(null);
 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
@@ -184,9 +183,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   } | null>(null);
   const [copiedCodeSuccess, setCopiedCodeSuccess] = useState(false);
 
-  const [showCommentCreator, setShowCommentCreator] = useState(false);
-  const [commentCreatorPos, setCommentCreatorPos] = useState<{ top: number; left: number } | null>(null);
-  const [commentCreatorText, setCommentCreatorText] = useState('');
   const [selectedCommentRange, setSelectedCommentRange] = useState<{
     from: number;
     to: number;
@@ -196,7 +192,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [activeCommentPos, setActiveCommentPos] = useState<{ top: number; left: number } | null>(null);
   const [activeReplyText, setActiveReplyText] = useState('');
   const [docComments, setDocComments] = useState<CommentDto[]>(() => kbStore.getComments(docId));
-  const commentCreatorRef = useRef<HTMLDivElement>(null);
   const commentThreadCardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -293,14 +288,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   const handleEmojiSelect = (emoji: string) => {
     setDocEmoji(emoji);
-    setShowEmojiPicker(false);
     internalYdoc.getMap('metadata').set('icon', emoji);
     kbStore.updateDocMeta(docId, { icon: emoji });
   };
 
   const handleCoverSelect = (gradient: string | null) => {
     setCoverGradient(gradient);
-    setShowCoverPicker(false);
     const ymeta = internalYdoc.getMap('metadata');
     if (gradient) ymeta.set('cover', gradient);
     else ymeta.delete('cover');
@@ -321,19 +314,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      if (exportMenuRef.current && !exportMenuRef.current.contains(target)) setExportMenuOpen(false);
-      if (moreMenuRef.current && !moreMenuRef.current.contains(target)) setMoreMenuOpen(false);
-      if (lockPopoverRef.current && !lockPopoverRef.current.contains(target)) setLockPopoverOpen(false);
-      if (commentCreatorRef.current && !commentCreatorRef.current.contains(target)) {
-        if (!target.closest('.syncnote-bubble-toolbar') && !target.closest('.syncnote-comment-btn')) {
-          setShowCommentCreator(false);
-        }
-      }
       if (commentThreadCardRef.current && !commentThreadCardRef.current.contains(target)) {
         if (!target.closest('.syncnote-comment-mark')) setActiveCommentId(null);
       }
-      setShowEmojiPicker(false);
-      setShowCoverPicker(false);
     };
     window.addEventListener('click', handleClickOutside);
     return () => window.removeEventListener('click', handleClickOutside);
@@ -524,8 +507,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     isLocked ||
     (token ? !isSynced : false);
 
-  const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null);
-  const [isTextSelected, setIsTextSelected] = useState(false);
   const [charCount, setCharCount] = useState<number>(0);
   const [showFormattingBar, setShowFormattingBar] = useState(false);
   const [isFullWidth, setIsFullWidth] = useState<boolean>(() => {
@@ -549,9 +530,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   }, []);
 
   useEffect(() => {
-    const handleScroll = () => {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) setIsTextSelected(false);
+    const handleScroll = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('[data-slash-menu="true"]')) {
+        return;
+      }
       setShowSlashMenu(false);
     };
     window.addEventListener('scroll', handleScroll, true);
@@ -563,6 +545,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const filteredSlashCommandsRef = useRef<SlashCommandItem[]>([]);
   const selectedSlashIndexRef = useRef(selectedSlashIndex);
   selectedSlashIndexRef.current = selectedSlashIndex;
+  const subSlashIndexRef = useRef(subSlashIndex);
+  subSlashIndexRef.current = subSlashIndex;
   const executeSlashCommandRef = useRef<((action: () => void) => void) | null>(null);
 
   const editor = useEditor(
@@ -576,66 +560,79 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       ],
       editable: !isEditorReadOnly,
       editorProps: {
+        attributes: {
+          spellcheck: 'false',
+        },
         handleKeyDown: (_view, event) => {
           if (!showSlashMenuRef.current || filteredSlashCommandsRef.current.length === 0) {
             return false;
           }
+          const activeCmd = filteredSlashCommandsRef.current[selectedSlashIndexRef.current];
+          const activeSubList = activeCmd?.children || [];
           if (event.key === 'ArrowDown') {
             event.preventDefault();
-            setSelectedSlashIndex((prev) => (prev + 1) % filteredSlashCommandsRef.current.length);
+            if (subSlashIndexRef.current !== null && activeSubList.length > 0) {
+              setSubSlashIndex((prev) => ((prev ?? 0) + 1) % activeSubList.length);
+            } else {
+              setSelectedSlashIndex((prev) => (prev + 1) % filteredSlashCommandsRef.current.length);
+              setSubSlashIndex(null);
+            }
             return true;
           }
           if (event.key === 'ArrowUp') {
             event.preventDefault();
-            setSelectedSlashIndex(
-              (prev) =>
-                (prev - 1 + filteredSlashCommandsRef.current.length) %
-                filteredSlashCommandsRef.current.length,
-            );
+            if (subSlashIndexRef.current !== null && activeSubList.length > 0) {
+              setSubSlashIndex((prev) => ((prev ?? 0) - 1 + activeSubList.length) % activeSubList.length);
+            } else {
+              setSelectedSlashIndex(
+                (prev) =>
+                  (prev - 1 + filteredSlashCommandsRef.current.length) %
+                  filteredSlashCommandsRef.current.length,
+              );
+              setSubSlashIndex(null);
+            }
             return true;
+          }
+          if (event.key === 'ArrowRight') {
+            if (activeSubList.length > 0 && subSlashIndexRef.current === null) {
+              event.preventDefault();
+              setSubSlashIndex(0);
+              return true;
+            }
+            return false;
+          }
+          if (event.key === 'ArrowLeft') {
+            if (subSlashIndexRef.current !== null) {
+              event.preventDefault();
+              setSubSlashIndex(null);
+              return true;
+            }
+            return false;
           }
           if (event.key === 'Enter') {
             event.preventDefault();
-            const targetCmd = filteredSlashCommandsRef.current[selectedSlashIndexRef.current];
-            if (targetCmd) executeSlashCommandRef.current?.(targetCmd.action);
+            if (subSlashIndexRef.current !== null && activeSubList[subSlashIndexRef.current]?.action) {
+              executeSlashCommandRef.current?.(activeSubList[subSlashIndexRef.current].action!);
+            } else if (activeSubList.length > 0) {
+              setSubSlashIndex(0);
+            } else if (activeCmd?.action) {
+              executeSlashCommandRef.current?.(activeCmd.action);
+            }
             return true;
           }
           if (event.key === 'Escape') {
             event.preventDefault();
-            setShowSlashMenu(false);
-            setSlashQuery('');
-            setSlashStartPos(null);
+            if (subSlashIndexRef.current !== null) {
+              setSubSlashIndex(null);
+            } else {
+              setShowSlashMenu(false);
+              setSlashQuery('');
+              setSlashStartPos(null);
+            }
             return true;
           }
           return false;
         },
-      },
-      onSelectionUpdate: ({ editor: ed }) => {
-        if (isEditorReadOnly) {
-          setIsTextSelected(false);
-          return;
-        }
-        const { from, to } = ed.state.selection;
-        if (from !== to) {
-          const domSelection = window.getSelection();
-          if (domSelection && domSelection.rangeCount > 0) {
-            const rect = domSelection.getRangeAt(0).getBoundingClientRect();
-            if (rect && rect.width > 0 && rect.top > 0) {
-              const BUBBLE_HEIGHT = 44;
-              const HEADER_OFFSET = 92;
-              let top = rect.top - BUBBLE_HEIGHT - 6;
-              if (top < HEADER_OFFSET) top = rect.bottom + 8;
-              const left = Math.max(
-                140,
-                Math.min(window.innerWidth - 180, rect.left + rect.width / 2),
-              );
-              setBubblePos({ top, left });
-              setIsTextSelected(true);
-              return;
-            }
-          }
-        }
-        setIsTextSelected(false);
       },
       onUpdate: ({ editor: ed }) => {
         setCharCount(ed.state.doc.textContent.length);
@@ -658,9 +655,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             if (domSelection && domSelection.rangeCount > 0) {
               const rect = domSelection.getRangeAt(0).getBoundingClientRect();
               if (rect && rect.top > 0) {
+                const spaceBelow = window.innerHeight - rect.bottom;
+                const menuH = 340;
+                const top =
+                  spaceBelow >= 240
+                    ? rect.bottom + 8
+                    : Math.max(60, Math.min(rect.bottom + 8, window.innerHeight - menuH - 12));
                 setSlashMenuPos({
-                  top: Math.min(window.innerHeight - 380, rect.bottom + 6),
-                  left: Math.min(window.innerWidth - 270, Math.max(20, rect.left)),
+                  top,
+                  left: Math.min(window.innerWidth - 290, Math.max(20, rect.left)),
                 });
                 setShowSlashMenu(true);
                 return;
@@ -671,6 +674,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         setShowSlashMenu(false);
         setSlashQuery('');
         setSlashStartPos(null);
+        setSubSlashIndex(null);
       },
     },
     [internalYdoc, provider],
@@ -681,21 +685,27 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     [editor],
   );
 
+  const flattenedSlashCommands: SlashCommandItem[] = useMemo(
+    () => flattenSlashCommands(slashCommands),
+    [slashCommands],
+  );
+
   const filteredSlashCommands: SlashCommandItem[] = useMemo(() => {
     if (!slashQuery.trim()) return slashCommands;
     const q = slashQuery.toLowerCase().trim();
-    return slashCommands.filter(
+    return flattenedSlashCommands.filter(
       (cmd) =>
         cmd.label.toLowerCase().includes(q) ||
         cmd.id.toLowerCase().includes(q) ||
         cmd.keywords.some((k) => k.toLowerCase().includes(q)),
     );
-  }, [slashCommands, slashQuery]);
+  }, [slashCommands, flattenedSlashCommands, slashQuery]);
 
   filteredSlashCommandsRef.current = filteredSlashCommands;
 
   useEffect(() => {
     setSelectedSlashIndex(0);
+    setSubSlashIndex(null);
   }, [slashQuery]);
 
   const executeSlashCommand = useCallback(
@@ -708,6 +718,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       setShowSlashMenu(false);
       setSlashQuery('');
       setSlashStartPos(null);
+      setSubSlashIndex(null);
     },
     [editor, slashStartPos],
   );
@@ -762,11 +773,66 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   }, [editor, docId, isSynced]);
 
   useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    let dom: HTMLElement | undefined;
+    try {
+      dom = editor.view?.dom;
+    } catch {
+      return;
+    }
+    if (!dom) return;
+    let lastPreventedEnterAt = 0;
+
+    // Prevent Chromium/CDP phantom `beforeinput (insertParagraph)` after ProseMirror
+    // has already handled Enter in `keydown` (e.g. splitting a taskItem/listItem).
+    const onKeyDownBubble = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' && event.defaultPrevented && !editor.view.composing) {
+        lastPreventedEnterAt = performance.now();
+      }
+    };
+    const onBeforeInput = (event: InputEvent) => {
+      if (
+        event.inputType === 'insertParagraph' &&
+        !editor.view.composing &&
+        lastPreventedEnterAt > 0 &&
+        performance.now() - lastPreventedEnterAt < 120
+      ) {
+        event.preventDefault();
+        lastPreventedEnterAt = 0;
+      }
+    };
+
+    dom.addEventListener('keydown', onKeyDownBubble);
+    dom.addEventListener('beforeinput', onBeforeInput);
+    return () => {
+      dom.removeEventListener('keydown', onKeyDownBubble);
+      dom.removeEventListener('beforeinput', onBeforeInput);
+    };
+  }, [editor]);
+
+  useEffect(() => {
     if (editor) {
       editor.setEditable(!isEditorReadOnly);
       setCharCount(editor.state.doc.textContent.length);
     }
   }, [editor, isEditorReadOnly]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const syncEmptyFlag = () => {
+      const { doc } = editor.state;
+      setIsPlainEmptyParagraph(
+        doc.childCount === 1 &&
+          doc.firstChild?.type.name === 'paragraph' &&
+          doc.firstChild.content.size === 0,
+      );
+    };
+    syncEmptyFlag();
+    editor.on('transaction', syncEmptyFlag);
+    return () => {
+      editor.off('transaction', syncEmptyFlag);
+    };
+  }, [editor]);
 
   const seededYdocsRef = useRef<WeakSet<Y.Doc>>(new WeakSet());
 
@@ -793,12 +859,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const handleLockConfirm = async (e?: React.FormEvent) => {
     e?.preventDefault();
     try {
-      await kbStore.acquireLock(docId, myUserId, currentUser.name, lockReasonInput.trim() || undefined);
+      await kbStore.acquireLock(docId, myUserId, currentUser.name);
       setLockState({ ...kbStore.getLockState(docId) });
-      setLockReasonInput('');
       setLockPopoverOpen(false);
+      toast.success('已开启定稿治理锁定');
     } catch (error) {
-      alert(`定稿锁定失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`定稿锁定失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
   };
 
@@ -806,8 +872,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     try {
       await kbStore.unlock(docId, myUserId);
       setLockState({ ...kbStore.getLockState(docId) });
+      toast.success('已解除定稿锁定');
     } catch (error) {
-      alert(`解除定稿失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`解除定稿失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
   };
 
@@ -819,8 +886,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       const text = await file.text();
       const html = mdImporter.render(text);
       editor.chain().focus().insertContent(html).run();
+      toast.success(`已导入 ${file.name}`);
     } catch (err) {
-      alert(`导入 Markdown 失败：${err instanceof Error ? err.message : '格式解析异常'}`);
+      toast.error(`导入 Markdown 失败：${err instanceof Error ? err.message : '格式解析异常'}`);
     }
   };
 
@@ -906,8 +974,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     }
   };
 
-  const handleCreateInlineComment = async () => {
-    if (!commentCreatorText.trim() || !selectedCommentRange || !editor) return;
+  const handleCreateInlineComment = async (content: string) => {
+    if (!content.trim() || !selectedCommentRange || !editor) return;
     const anchorMarkId = `comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const { from, to } = selectedCommentRange;
 
@@ -919,34 +987,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       .run();
 
     try {
-      const created = await kbStore.addComment(docId, commentCreatorText.trim(), anchorMarkId);
+      const created = await kbStore.addComment(docId, content.trim(), anchorMarkId);
       setDocComments((prev) =>
         prev.some((c) => c.anchorMarkId === anchorMarkId || c.id === created.id)
           ? prev
           : [...prev, created],
       );
     } catch {
-      setDocComments((prev) => [
-        ...prev,
-        {
-          id: anchorMarkId,
-          docId,
-          parentId: null,
-          anchorMarkId,
-          content: commentCreatorText.trim(),
-          isResolved: false,
-          authorId: apiClient.getCurrentUser()?.id || 'local-user',
-          authorName: apiClient.getCurrentUser()?.username || '本地用户',
-          authorAvatar: null,
-          replies: [],
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-      ]);
+      // Fallback already persisted inside kbStore
     }
-
-    setShowCommentCreator(false);
-    setCommentCreatorText('');
     setSelectedCommentRange(null);
   };
 
@@ -1005,6 +1054,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     }
   };
 
+  const watermarkDataUri = useMemo(() => {
+    if (!watermarkEnabled) return '';
+    const fill = resolvedTheme === 'dark' ? 'rgba(242,239,233,0.045)' : 'rgba(25,25,24,0.045)';
+    const label = `Noter · ${currentUser.name || 'Internal'}`;
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='320' height='210'><text x='50%' y='50%' fill='${fill}' font-family='monospace' font-size='11' letter-spacing='1.5' text-anchor='middle' transform='rotate(-26 160 105)'>${label}</text></svg>`;
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  }, [watermarkEnabled, resolvedTheme, currentUser.name]);
+
   if (!editor) {
     return (
       <div className="flex-1 flex items-center justify-center p-8 text-[var(--nt-muted)]">
@@ -1018,6 +1075,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   return (
     <div className="sn-editor-shell flex flex-col h-full bg-[var(--nt-canvas)] relative select-text">
+      {watermarkEnabled && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-10 bg-repeat"
+          style={{ backgroundImage: watermarkDataUri }}
+        />
+      )}
       {saveFailed && (
         <div role="alert" className="bg-amber-500/15 px-4 py-2 text-sm text-amber-700 dark:text-amber-300">
           文档暂时无法保存到服务器，请保留此页面并检查服务状态。
@@ -1047,49 +1111,29 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         canViewHistory={canViewHistory}
         isEditorReadOnly={isEditorReadOnly}
         isFavorite={isFavorite}
-        commentCount={commentCount}
         lockPopoverOpen={lockPopoverOpen}
-        lockReasonInput={lockReasonInput}
-        exportMenuOpen={exportMenuOpen}
-        moreMenuOpen={moreMenuOpen}
-        lockPopoverRef={lockPopoverRef}
-        exportMenuRef={exportMenuRef}
-        moreMenuRef={moreMenuRef}
         onToggleSidebar={onToggleSidebar}
         onNavigateHome={onNavigateHome}
         onSelectDoc={onSelectDoc}
         onOpenSearch={onOpenSearch}
         onToggleLockPopover={(e) => {
-          e.stopPropagation();
+          e?.stopPropagation();
           setLockPopoverOpen((prev) => !prev);
         }}
-        onLockReasonChange={setLockReasonInput}
         onLockConfirm={handleLockConfirm}
         onCloseLockPopover={() => setLockPopoverOpen(false)}
         onUnlock={() => void handleUnlock()}
         onOpenShare={onOpenShare}
         onToggleFavorite={onToggleFavorite}
-        onOpenComments={onOpenComments}
-        onOpenVersions={onOpenVersions}
         onToggleFormattingBar={() => setShowFormattingBar((prev) => !prev)}
         onToggleFullWidth={toggleFullWidth}
         onToggleFocusMode={onToggleFocusMode}
         onToggleTheme={toggleTheme}
         onToggleOutline={() => setIsOutlineOpen((prev) => !prev)}
-        onToggleExportMenu={(e) => {
-          e.stopPropagation();
-          setExportMenuOpen((prev) => !prev);
-        }}
         onExport={onExport}
-        onCloseExportMenu={() => setExportMenuOpen(false)}
-        onToggleMoreMenu={(e) => {
-          e.stopPropagation();
-          setMoreMenuOpen((prev) => !prev);
-        }}
         onOpenAudit={onOpenAudit}
         onOpenAttachments={onOpenAttachments}
         onTriggerImportMarkdown={() => mdImportInputRef.current?.click()}
-        onCloseMoreMenu={() => setMoreMenuOpen(false)}
       />
 
       {!isEditorReadOnly && showFormattingBar && (
@@ -1107,6 +1151,20 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             editor={editor}
             scrollContainerRef={canvasScrollRef}
             readOnly={isEditorReadOnly}
+            onInsertBlockAfter={(blockIndex, anchorRect) => {
+              const ranges = getTopLevelBlockRanges(editor.state.doc);
+              const block = ranges[blockIndex];
+              if (!block) return;
+              const insertPos = block.pos + block.node.nodeSize;
+              editor.chain().focus().insertContentAt(insertPos, { type: 'paragraph' }).setTextSelection(insertPos + 1).run();
+              setSlashStartPos(insertPos + 1);
+              setSlashQuery('');
+              setSlashMenuPos({
+                top: Math.min(window.innerHeight - 320, anchorRect.bottom + 8),
+                left: Math.min(window.innerWidth - 270, anchorRect.right + 16),
+              });
+              setShowSlashMenu(true);
+            }}
           />
           <div
             className={`cover-stage group ${
@@ -1159,7 +1217,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           )}
 
           <div
-            className={`sn-editor-canvas pl-10 pr-6 sm:pl-12 sm:pr-10 md:px-12 py-9 mx-auto w-full transition-[max-width] duration-200 ${
+            className={`sn-editor-canvas pl-14 pr-6 sm:pl-14 sm:pr-10 md:px-14 py-9 mx-auto w-full transition-[max-width] duration-200 ${
               isFullWidth ? 'max-w-[1040px]' : 'max-w-[740px]'
             }`}
             onPaste={(e) => {
@@ -1201,16 +1259,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               canUnlock={canUnlock}
               workspaceTags={workspaceTags}
               attachedTagIds={attachedTagIds}
-              showEmojiPicker={showEmojiPicker}
-              showCoverPicker={showCoverPicker}
-              onToggleEmojiPicker={(e) => {
-                e.stopPropagation();
-                setShowEmojiPicker((prev) => !prev);
-              }}
-              onToggleCoverPicker={(e) => {
-                e.stopPropagation();
-                setShowCoverPicker(true);
-              }}
+              ownerName={currentUser.name}
               onSelectEmoji={handleEmojiSelect}
               onSelectCover={handleCoverSelect}
               onTitleChange={handleTitleChange}
@@ -1235,24 +1284,42 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             />
 
             <div
-              className="min-h-[220px] pb-4"
+              className="relative min-h-[220px] pb-4"
               onMouseMove={handleEditorMouseMove}
               onClick={handleEditorClick}
             >
+              {!isEditorReadOnly && isPlainEmptyParagraph && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-0 top-[0.45rem] select-none text-[15.5px] leading-[1.82] text-ink-subtle/75"
+                >
+                  输入正文，或在行首键入 “/” 呼出排版指令…
+                </span>
+              )}
               <EditorContent editor={editor} />
             </div>
-
-            <SubpageGallery
-              docId={docId}
-              onSelectDoc={onSelectDoc}
-              readOnly={isEditorReadOnly}
-            />
           </div>
         </div>
 
         <DocumentOutline
           editor={editor}
           isOpen={isOutlineOpen && !isFocusMode}
+          docId={docId}
+          docTitle={localTitle || title}
+          isLocked={isLocked}
+          canEdit={!isEditorReadOnly}
+          canViewHistory={canViewHistory}
+          activeTab={inspectorTab}
+          onTabChange={setInspectorTab}
+          watermarkEnabled={watermarkEnabled}
+          onToggleWatermark={setWatermarkEnabled}
+          onExportMarkdown={() => onExport?.('markdown')}
+          pendingQuote={selectedCommentRange?.text}
+          onClearPendingQuote={() => setSelectedCommentRange(null)}
+          onCreateCommentWithMark={handleCreateInlineComment}
+          onSelectDoc={onSelectDoc}
+          onNavigateHome={onNavigateHome}
+          onOpenVersionSheet={(verId, showDiff) => onOpenVersions?.(verId, showDiff)}
           onOpen={() => setIsOutlineOpen(true)}
           onClose={() => setIsOutlineOpen(false)}
           scrollContainerRef={canvasScrollRef}
@@ -1263,39 +1330,29 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         <SlashMenu
           commands={filteredSlashCommands}
           selectedIndex={selectedSlashIndex}
+          activeSubIndex={subSlashIndex}
           position={slashMenuPos}
           query={slashQuery}
           onSelect={executeSlashCommand}
           onHoverIndex={setSelectedSlashIndex}
+          onHoverSubIndex={setSubSlashIndex}
         />
       )}
 
-      {isTextSelected && bubblePos && !isEditorReadOnly && (
-        <BubbleToolbar
-          editor={editor}
-          position={bubblePos}
-          onStartInlineComment={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const { from, to } = editor.state.selection;
-            if (from === to) return;
-            const selectedText = editor.state.doc.textBetween(from, to, ' ');
-            const domSelection = window.getSelection();
-            let targetTop = bubblePos.top + 40;
-            let targetLeft = Math.max(20, Math.min(window.innerWidth - 340, bubblePos.left - 140));
-            if (domSelection && domSelection.rangeCount > 0) {
-              const rect = domSelection.getRangeAt(0).getBoundingClientRect();
-              targetTop = Math.max(60, rect.bottom + 8);
-              targetLeft = Math.max(20, Math.min(window.innerWidth - 340, rect.left));
-            }
-            setCommentCreatorPos({ top: targetTop, left: targetLeft });
-            setSelectedCommentRange({ from, to, text: selectedText });
-            setCommentCreatorText('');
-            setShowCommentCreator(true);
-            setIsTextSelected(false);
-          }}
-        />
-      )}
+      <BubbleToolbar
+        editor={editor}
+        readOnly={isEditorReadOnly}
+        onStartInlineComment={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const { from, to } = editor.state.selection;
+          if (from === to) return;
+          const selectedText = editor.state.doc.textBetween(from, to, ' ');
+          setSelectedCommentRange({ from, to, text: selectedText });
+          setIsOutlineOpen(true);
+          setInspectorTab('comments');
+        }}
+      />
 
       {hoveredCodePre && (
         <button
@@ -1338,18 +1395,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         className="hidden"
         onChange={handleImportMarkdown}
       />
-
-      {showCommentCreator && commentCreatorPos && !isEditorReadOnly && (
-        <InlineCommentCreator
-          creatorRef={commentCreatorRef}
-          position={commentCreatorPos}
-          selectedText={selectedCommentRange?.text}
-          text={commentCreatorText}
-          onChangeText={setCommentCreatorText}
-          onSubmit={() => void handleCreateInlineComment()}
-          onClose={() => setShowCommentCreator(false)}
-        />
-      )}
 
       {activeCommentId && activeCommentPos && (
         <InlineCommentThreadCard

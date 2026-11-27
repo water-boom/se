@@ -3,13 +3,13 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { SyncNoteClient } from './client.js';
 
 /**
- * Register core SyncNote tools to an MCP server instance.
+ * Register core Noter tools to an MCP server instance.
  */
 export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient): void {
   /** 查询当前授权用户可访问的工作区列表。 */
   server.tool(
     'list_workspaces',
-    'Retrieve accessible workspaces for the authenticated user in SyncNote',
+    'Retrieve accessible workspaces for the authenticated user in Noter',
     {},
     async () => {
       try {

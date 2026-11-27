@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { PanelLeftOpen, Focus } from 'lucide-react';
+import { Focus } from 'lucide-react';
+import { Toaster, toast } from 'sonner';
 import { CollabEditor, CollabUser } from './components/Editor/CollabEditor';
 import { SearchModal } from './components/Modals/SearchModal';
 import { ShareModal } from './components/Modals/ShareModal';
@@ -8,21 +9,42 @@ import { TrashModal } from './components/Modals/TrashModal';
 import { SettingsModal, SettingsTab } from './components/Settings/SettingsModal';
 import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
-import {
-  kbStore,
-  ExtendedDocNode,
-} from './services/knowledgeBaseStore';
+import { kbStore, ExtendedDocNode } from './services/knowledgeBaseStore';
 import { useDrawerStore } from './stores/drawerStore';
 import { apiClient, ApiRequestError } from './services/apiClient';
 import { downloadDocument, ExportFormat } from './services/downloadDocument';
 import { AuthScreen } from './components/AuthScreen';
 import { UserProfile, UserRole } from '@syncnote/shared';
 import { PublicSharePage } from './components/PublicSharePage';
+import {
+  TooltipProvider,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Button,
+  Input,
+  Kbd,
+} from './components/ui';
 
 export default function App() {
   const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
   if (shareMatch) return <PublicSharePage token={decodeURIComponent(shareMatch[1])} />;
-  return <AuthenticatedApp />;
+  return (
+    <TooltipProvider delayDuration={250}>
+      <Toaster
+        position="bottom-center"
+        toastOptions={{
+          style: {
+            background: 'var(--nt-ink)',
+            color: 'var(--nt-canvas)',
+            border: '1px solid var(--nt-line-strong)',
+            fontSize: '12px',
+          },
+        }}
+      />
+      <AuthenticatedApp />
+    </TooltipProvider>
+  );
 }
 
 function AuthenticatedApp() {
@@ -36,56 +58,94 @@ function AuthenticatedApp() {
 
   useEffect(() => {
     let active = true;
-    apiClient.ensureAuth().then(({ user }) => {
-      if (active) authenticate(user);
-    }).catch((error) => {
-      if (active) setAuthState(error instanceof ApiRequestError && error.status === 401 ? 'login' : 'unavailable');
-    });
-    return () => { active = false; };
+    apiClient
+      .ensureAuth()
+      .then(({ user }) => {
+        if (active) authenticate(user);
+      })
+      .catch((error) => {
+        if (active) {
+          setAuthState(
+            error instanceof ApiRequestError && error.status === 401 ? 'login' : 'unavailable',
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [retry]);
 
-  if (authState === 'checking') return <main className="p-8 text-sm text-gray-500">正在检查登录状态…</main>;
-  if (authState === 'unavailable') return (
-    <main className="p-8 text-sm">
-      无法连接后端服务（PostgreSQL/Redis 未就绪）。{' '}
-      <button className="text-[var(--nt-accent)] mr-3 underline" onClick={() => { setAuthState('checking'); setRetry((n) => n + 1); }}>重试连接</button>
-      <button
-        className="text-white bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] px-3 py-1.5 rounded-md text-xs font-medium transition-colors"
-        onClick={() => authenticate({
-          id: 'user-demo',
-          username: '体验用户',
-          email: 'demo@syncnote.app',
-          avatarUrl: '/avatars/blue.svg',
-          createdAt: new Date().toISOString(),
-        })}
-      >
-        以本地离线体验模式进入工作台
-      </button>
-    </main>
-  );
+  if (authState === 'checking') {
+    return (
+      <main className="flex h-screen items-center justify-center bg-canvas text-xs text-ink-muted">
+        正在载入 Noter 工作空间…
+      </main>
+    );
+  }
+  if (authState === 'unavailable') {
+    return (
+      <main className="flex h-screen items-center justify-center bg-canvas p-8 text-sm text-ink">
+        <div className="space-y-4 rounded-xl border border-line bg-surface p-6 shadow-ambient">
+          <p className="text-xs text-ink-muted">无法连接后端服务，您可以重连或进入本地离线体验模式。</p>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setAuthState('checking');
+                setRetry((n) => n + 1);
+              }}
+            >
+              重试连接
+            </Button>
+            <Button
+              variant="accent"
+              onClick={() =>
+                authenticate({
+                  id: 'user-demo',
+                  username: '体验用户',
+                  email: 'demo@noter.app',
+                  avatarUrl: '/avatars/slate.svg',
+                  createdAt: new Date().toISOString(),
+                })
+              }
+            >
+              进入本地离线体验模式
+            </Button>
+          </div>
+        </div>
+      </main>
+    );
+  }
   if (authState === 'login') return <AuthScreen onAuthenticated={authenticate} />;
-  return <WorkspaceApp onLogout={async () => {
-    try {
-      await apiClient.logout();
-      kbStore.suspendUser();
-      setAuthState('login');
-    } catch (error) {
-      alert(`退出失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    }
-  }} />;
+
+  return (
+    <WorkspaceApp
+      onLogout={async () => {
+        try {
+          await apiClient.logout();
+          kbStore.suspendUser();
+          setAuthState('login');
+        } catch (error) {
+          toast.error(`退出失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+        }
+      }}
+    />
+  );
 }
 
 function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [currentUser, setCurrentUser] = useState<CollabUser>(() => {
     const user = apiClient.getCurrentUser();
     return {
-      id: user?.id || 'user-current',
-      name: user?.username || 'Alex (我)',
+      id: user?.id || 'user-demo',
+      name: user?.username || '体验用户',
       color: '#B8422C',
       avatar: user?.avatarUrl || '/avatars/slate.svg',
     };
   });
-  const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+
+  const searchParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const initialModal = searchParams?.get('modal');
   const initialTab = searchParams?.get('tab') as SettingsTab | null;
   const initialDocParam = searchParams?.get('docId');
@@ -108,22 +168,15 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [favorites, setFavorites] = useState<ExtendedDocNode[]>(() => kbStore.getFavorites());
   const [trashCount, setTrashCount] = useState<number>(() => kbStore.getTrash().length);
 
-  // Modern Web Guidance: SPA View Transitions for Document Navigation
+  // Instant clean navigation without full-screen ViewTransition ghosting
   const navigateToDoc = (id: string) => {
     if (typeof window !== 'undefined' && window.innerWidth < 1024) setIsSidebarOpen(false);
-    if (typeof document !== 'undefined' && 'startViewTransition' in document) {
-      (document as any).startViewTransition(() => {
-        setSelectedDocId(id);
-      });
-    } else {
-      setSelectedDocId(id);
-    }
+    setSelectedDocId(id);
   };
 
-  // Modals & mutually exclusive Right Drawer state
   const [searchOpen, setSearchOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(() => initialModal === 'share');
-  const { activeDrawer, setActiveDrawer, toggleDrawer, closeDrawer } = useDrawerStore();
+  const { activeDrawer, versionFocus, setActiveDrawer, toggleDrawer, closeDrawer } = useDrawerStore();
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('');
   const [settingsOpen, setSettingsOpen] = useState(() => initialModal === 'settings');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(() => initialTab || 'general');
@@ -140,17 +193,15 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
   const selectedNode = kbStore.findDoc(selectedDocId);
 
-  // Modern Web Guidance: Keep page title unique and front-loaded
   useEffect(() => {
     if (typeof document === 'undefined') return;
     if (selectedDocId && selectedNode) {
-      document.title = `${selectedNode.title || '无标题文稿'} · SyncNote`;
+      document.title = `${selectedNode.title || '无标题文稿'} · Noter`;
     } else {
-      document.title = '工作台概览 · SyncNote';
+      document.title = '工作台概览 · Noter';
     }
   }, [selectedDocId, selectedNode?.title]);
 
-  // Initialize store from real backend
   useEffect(() => {
     kbStore.init().then(() => {
       refreshTree();
@@ -159,7 +210,6 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       setAllWorkspaces([...kbStore.getWorkspaces()]);
       const currentTree = kbStore.getTree();
 
-      // Deep linking via query parameters (e.g. ?view=dashboard, ?docId=..., ?modal=settings&tab=audit)
       const params = new URLSearchParams(window.location.search);
       const viewParam = params.get('view');
       const docParam = params.get('docId');
@@ -210,26 +260,12 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     return () => unsubscribe();
   }, []);
 
-  // Global Ctrl+K / Cmd+K search shortcut
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
   const handleSelectWorkspace = async (wsId: string) => {
     await kbStore.setActiveWorkspace(wsId);
     setActiveWorkspace(kbStore.getActiveWorkspace());
     const newTree = kbStore.getTree();
     setTreeData(newTree);
-    if (newTree[0]) {
-      setSelectedDocId(newTree[0].id);
-    }
+    setSelectedDocId(newTree[0]?.id || '');
     setWsDropdownOpen(false);
     refreshTree();
   };
@@ -247,9 +283,12 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       setNewWsSlug('');
       setNewWsPromptOpen(false);
       refreshTree();
+      toast.success(`已创建工作空间《${ws.name}》`);
     } catch (error) {
-      alert(`创建工作空间失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    } finally { setIsCreatingWorkspace(false); }
+      toast.error(`创建工作空间失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    } finally {
+      setIsCreatingWorkspace(false);
+    }
   };
 
   const handleAddDoc = async (parentId: string | null = null, isRestricted: boolean = false) => {
@@ -259,19 +298,17 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     try {
       const doc = await kbStore.createDoc(
         parentId,
-        parentId ? '新建子页面' : isRestricted ? '新建私有草稿' : '新建知识库',
+        parentId ? '新建子文稿' : isRestricted ? '未命名私人草稿' : '未命名文稿',
         isRestricted,
       );
       if (kbStore.getActiveWorkspace()?.id === doc.workspaceId) {
         refreshTree();
         if (kbStore.findDoc(doc.id)) {
           setSelectedDocId(doc.id);
-        } else {
-          alert('页面已创建，但目录尚未更新，请刷新页面查看。');
         }
       }
     } catch (error) {
-      alert(`创建页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`创建页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     } finally {
       creatingDocRef.current = false;
       setIsCreatingDoc(false);
@@ -279,8 +316,12 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   };
 
   const handleToggleRestricted = async (docId: string) => {
-    try { await kbStore.toggleRestricted(docId); refreshTree(); }
-    catch (error) { alert(`权限设置失败：${error instanceof Error ? error.message : '请稍后重试'}`); }
+    try {
+      await kbStore.toggleRestricted(docId);
+      refreshTree();
+    } catch (error) {
+      toast.error(`权限设置失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    }
   };
 
   const handleRenameDoc = async (docId: string, newTitle: string): Promise<boolean> => {
@@ -289,7 +330,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       refreshTree();
       return true;
     } catch (error) {
-      alert(`保存标题失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`保存标题失败：${error instanceof Error ? error.message : '请稍后重试'}`);
       return false;
     }
   };
@@ -303,8 +344,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     try {
       await kbStore.moveDoc(docId, targetParentId, prevDocId, nextDocId);
       refreshTree();
+      toast.success('目录排序已更新');
     } catch (error) {
-      alert(`移动页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`移动页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
   };
 
@@ -313,8 +355,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       await kbStore.deleteDoc(docId);
       refreshTree();
       if (!kbStore.findDoc(selectedDocId)) setSelectedDocId(kbStore.getTree()[0]?.id || '');
+      toast.success('已移入回收站');
     } catch (error) {
-      alert(`删除页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`删除页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
   };
 
@@ -323,13 +366,13 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       await kbStore.toggleFavorite(docId);
       refreshTree();
     } catch (error) {
-      alert(`收藏操作失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`收藏操作失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
   };
 
   const handleToggleLock = async (docId: string) => {
     const lockState = kbStore.getLockState(docId);
-    const myUserId = currentUser.id || 'user-current';
+    const myUserId = currentUser.id || 'user-demo';
     const isLockedByMe =
       lockState.isLocked &&
       (lockState.lockedBy === myUserId ||
@@ -343,12 +386,14 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           throw new Error('仅加锁本人或空间管理员/所有者可解除定稿锁');
         }
         await kbStore.unlock(docId, myUserId);
+        toast.success('已解除定稿锁定');
       } else {
         await kbStore.acquireLock(docId, myUserId, currentUser.name);
+        toast.success('已开启定稿锁定');
       }
       refreshTree();
     } catch (error) {
-      alert(`锁操作失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`锁操作失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
   };
 
@@ -356,21 +401,25 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     if (!selectedNode) return;
     try {
       await downloadDocument(selectedNode.id, selectedNode.title, format);
+      toast.success(`已导出《${selectedNode.title}》`);
     } catch (error) {
-      alert(`导出失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`导出失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
   };
 
-  const [isSidebarOpen, setIsSidebarOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 1024,
+  );
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    if (typeof window === 'undefined') return 280;
-    const saved = localStorage.getItem('syncnote:sidebar-width');
+    if (typeof window === 'undefined') return 260;
+    const saved =
+      localStorage.getItem('noter:sidebar-width') || localStorage.getItem('syncnote:sidebar-width');
     if (saved) {
       const parsed = parseInt(saved, 10);
-      if (!isNaN(parsed) && parsed >= 220 && parsed <= 460) return parsed;
+      if (!isNaN(parsed) && parsed >= 210 && parsed <= 420) return parsed;
     }
-    return 280;
+    return 260;
   });
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const sidebarWidthRef = useRef(sidebarWidth);
@@ -384,7 +433,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
       const deltaX = moveEvent.clientX - startX;
-      const newWidth = Math.min(460, Math.max(220, startWidth + deltaX));
+      const newWidth = Math.min(420, Math.max(210, startWidth + deltaX));
       setSidebarWidth(newWidth);
     };
 
@@ -393,7 +442,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
       if (typeof window !== 'undefined') {
-        localStorage.setItem('syncnote:sidebar-width', String(sidebarWidthRef.current));
+        localStorage.setItem('noter:sidebar-width', String(sidebarWidthRef.current));
       }
     };
 
@@ -402,13 +451,13 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   };
 
   const handleResetSidebarWidth = () => {
-    setSidebarWidth(280);
+    setSidebarWidth(260);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('syncnote:sidebar-width', '280');
+      localStorage.setItem('noter:sidebar-width', '260');
     }
+    toast.info('侧栏宽度已复位至 260px');
   };
 
-  // Keyboard shortcuts (Cmd/Ctrl + \ to toggle sidebar, Cmd/Ctrl + . to toggle Focus Mode, Cmd/Ctrl + K for search)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
@@ -422,7 +471,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setSearchOpen(true);
+        setSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -430,13 +479,12 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   }, []);
 
   return (
-    <div className="sn-shell flex h-screen w-screen overflow-hidden bg-[var(--nt-canvas)] text-[var(--nt-ink)] select-none">
-      {/* Modern Web Guidance: Skip Link for Keyboard & Screen Reader Accessibility */}
+    <div className="sn-shell flex h-screen w-screen overflow-hidden bg-canvas text-ink select-none">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:bg-[var(--nt-accent)] focus:text-white focus:rounded focus:shadow-md focus:text-xs focus:font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[var(--nt-accent)]"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-accent focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-white"
       >
-        跳至正文内容 (Skip to main content)
+        跳至正文内容
       </a>
 
       <LeftSidebar
@@ -481,7 +529,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
         onSelectTagFilter={setSelectedTagFilter}
         onSelectDoc={navigateToDoc}
-        onAddDoc={(parentId) => handleAddDoc(parentId)}
+        onAddDoc={(parentId, isRestricted) => handleAddDoc(parentId, isRestricted)}
         onMoveDoc={handleMoveDoc}
         onRenameDoc={handleRenameDoc}
         onDeleteDoc={handleDeleteDoc}
@@ -494,33 +542,24 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onResetSidebarWidth={handleResetSidebarWidth}
       />
 
-      {!isSidebarOpen && !isFocusMode && !selectedDocId && (
-        <button
-          type="button"
-          onClick={() => setIsSidebarOpen(true)}
-          className="sn-sidebar-reopen fixed top-2.5 left-3 z-40 px-2 py-1.5 rounded-md bg-[var(--nt-canvas)]/95 hover:bg-[var(--nt-hover)] text-[var(--nt-muted)] hover:text-[var(--nt-ink)] transition-all shadow-xs border border-[var(--nt-line)] flex items-center gap-1.5 text-xs font-medium group select-none backdrop-blur-xs"
-          title="展开侧边栏 (Ctrl+\)"
-        >
-          <PanelLeftOpen size={15} />
-          <span className="hidden sm:inline text-[11px]">展开侧边栏</span>
-        </button>
-      )}
-
       {isFocusMode && (
         <button
           type="button"
           onClick={() => setIsFocusMode(false)}
-          className="fixed bottom-4 right-5 z-50 px-3 py-1.5 rounded-full bg-[var(--nt-canvas)]/92 hover:bg-[var(--nt-hover)] text-[var(--nt-muted)] hover:text-[var(--nt-ink)] border border-[var(--nt-line)] shadow-md backdrop-blur-md flex items-center gap-1.5 text-xs font-medium transition-colors"
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full border border-line-strong bg-[var(--nt-popover)] px-3.5 py-1.5 text-xs font-medium text-ink-muted shadow-float backdrop-blur-md transition-colors hover:text-ink"
           title="退出专注写作模式 (Ctrl+.)"
         >
-          <Focus size={13} className="text-[var(--nt-accent)]" />
+          <Focus size={13} className="text-accent" />
           <span>退出专注模式</span>
-          <span className="kbd-key">Ctrl .</span>
+          <Kbd>Ctrl .</Kbd>
         </button>
       )}
 
-      {/* Main Document Content Area */}
-      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col h-full overflow-hidden bg-[var(--nt-canvas)] relative outline-none">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="relative flex h-full flex-1 flex-col overflow-hidden bg-canvas outline-none"
+      >
         {selectedDocId && selectedNode ? (
           <CollabEditor
             key={selectedDocId}
@@ -530,7 +569,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             currentUser={currentUser}
             currentUserRole={activeWorkspace?.role}
             isFavorite={selectedNode.isFavorite}
-            workspaceName={activeWorkspace?.name || 'SyncNote 工作空间'}
+            workspaceName={activeWorkspace?.name || 'Noter 工作空间'}
             isSidebarOpen={isSidebarOpen}
             isFocusMode={isFocusMode}
             onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
@@ -538,7 +577,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             onToggleFavorite={() => handleToggleFavorite(selectedDocId)}
             onTitleChange={(newTitle) => handleRenameDoc(selectedDocId, newTitle)}
             onOpenShare={() => setShareOpen(true)}
-            onOpenVersions={() => toggleDrawer('versions')}
+            onOpenVersions={(versionId?: string | null, showDiff?: boolean) =>
+              setActiveDrawer('versions', { versionId, showDiff })
+            }
             onOpenComments={() => toggleDrawer('comments')}
             onOpenAudit={() => toggleDrawer('audit')}
             onOpenAttachments={() => toggleDrawer('attachments')}
@@ -562,11 +603,16 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         )}
       </main>
 
-      {/* All Modal Dialogs */}
       <SearchModal
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}
         onSelectDoc={navigateToDoc}
+        onNavigateHome={() => navigateToDoc('')}
+        onCreateDoc={() => void handleAddDoc(null)}
+        onOpenSettings={() => {
+          setSettingsTab('general');
+          setSettingsOpen(true);
+        }}
       />
 
       <ShareModal
@@ -578,6 +624,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
       <RightDrawerHost
         activeDrawer={activeDrawer}
+        versionFocus={versionFocus}
         docId={selectedDocId}
         docTitle={selectedNode?.title || '当前文档'}
         canViewHistory={activeWorkspace?.role !== UserRole.VIEWER}
@@ -611,70 +658,51 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           setAllWorkspaces([...kbStore.getWorkspaces()]);
           const newTree = kbStore.getTree();
           setTreeData(newTree);
-          if (newTree.length > 0) {
-            setSelectedDocId(newTree[0].id);
-          } else {
-            setSelectedDocId('');
-          }
+          setSelectedDocId(newTree[0]?.id || '');
           refreshTree();
         }}
       />
 
-      <TrashModal
-        isOpen={trashOpen}
-        onClose={() => setTrashOpen(false)}
-        onRestored={refreshTree}
-      />
+      <TrashModal isOpen={trashOpen} onClose={() => setTrashOpen(false)} onRestored={refreshTree} />
 
-      {/* Create Workspace Modal */}
-      {newWsPromptOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
-          <form
-            onSubmit={handleCreateWorkspace}
-            className="nt-popover w-full max-w-sm p-6 space-y-4"
-          >
-            <h3 className="text-sm font-semibold text-[var(--nt-ink)]">新建团队工作空间</h3>
+      <Dialog open={newWsPromptOpen} onOpenChange={setNewWsPromptOpen}>
+        <DialogContent className="max-w-sm p-6">
+          <form onSubmit={handleCreateWorkspace} className="space-y-4">
+            <DialogTitle className="text-sm font-semibold text-ink">新建团队工作空间</DialogTitle>
             <div>
-              <label className="block text-xs font-medium text-[var(--nt-muted)] mb-1">空间名称</label>
-              <input
+              <label className="mb-1 block text-xs font-medium text-ink-muted">空间名称</label>
+              <Input
                 type="text"
                 required
                 value={newWsName}
                 onChange={(e) => setNewWsName(e.target.value)}
-                placeholder="例如：市场运营知识库"
-                className="nt-input w-full px-3 py-1.5 text-xs"
+                placeholder="例如：研发工程院知识库"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--nt-muted)] mb-1">空间网址标识 (英文简称，用于链接)</label>
-              <input
+              <label className="mb-1 block text-xs font-medium text-ink-muted">
+                空间网址标识（英文简称）
+              </label>
+              <Input
                 type="text"
                 required
                 value={newWsSlug}
                 onChange={(e) => setNewWsSlug(e.target.value)}
-                placeholder="例如：marketing 或 team"
-                className="nt-input w-full px-3 py-1.5 text-xs font-mono"
+                placeholder="例如：engineering"
+                className="font-mono-tabular"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setNewWsPromptOpen(false)}
-                className="px-3 py-1.5 text-xs text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] rounded-md transition-colors duration-150"
-              >
+              <Button variant="ghost" onClick={() => setNewWsPromptOpen(false)}>
                 取消
-              </button>
-              <button
-                type="submit"
-                disabled={isCreatingWorkspace}
-                className="px-4 py-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white rounded-md text-xs font-medium disabled:opacity-40 transition-colors duration-150"
-              >
+              </Button>
+              <Button type="submit" variant="accent" disabled={isCreatingWorkspace}>
                 {isCreatingWorkspace ? '创建中…' : '确认创建'}
-              </button>
+              </Button>
             </div>
           </form>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

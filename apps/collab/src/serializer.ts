@@ -149,6 +149,27 @@ export function astToMarkdown(node: any): string {
   if (node.type === 'table') {
     return serializeTable(node);
   }
+  if (node.type === 'bitable') {
+    const cols: Array<{ id: string; name: string }> = Array.isArray(node.attrs?.columns)
+      ? node.attrs.columns
+      : [
+          { id: 'col-title', name: '事项名称' },
+          { id: 'col-status', name: '状态' },
+        ];
+    const rows: Array<{ cells?: Record<string, string> }> = Array.isArray(node.attrs?.rows)
+      ? node.attrs.rows
+      : [];
+    const header = `| ${cols.map((c) => String(c.name || '').replace(/\|/g, '\\|')).join(' | ')} |`;
+    const sep = `| ${cols.map(() => '---').join(' | ')} |`;
+    const body = rows.map(
+      (r) =>
+        `| ${cols
+          .map((c) => String(r.cells?.[c.id] || '').replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|'))
+          .join(' | ')} |`,
+    );
+    const titlePrefix = node.attrs?.title ? `**${node.attrs.title}**\n\n` : '';
+    return `${titlePrefix}${[header, sep, ...body].join('\n')}`;
+  }
   if (node.type === 'codeBlock') {
     const lang = node.attrs?.language || '';
     const text = (node.content || []).map(astToMarkdown).join('');

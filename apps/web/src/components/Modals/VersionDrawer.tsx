@@ -4,11 +4,15 @@ import { DocumentVersionDetail, VersionDiffResult } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { FormulaText } from '../Editor/FormulaText';
+import { Dialog, SheetContent, DialogTitle, Button, Input, Badge, ScrollArea } from '../ui';
+import { cn } from '../../lib/utils';
 
 export interface VersionDrawerProps {
   isOpen: boolean;
   docId: string;
   docTitle: string;
+  initialVersionId?: string | null;
+  initialShowDiff?: boolean;
   onClose: () => void;
   onVersionRestored?: () => void;
 }
@@ -16,13 +20,17 @@ export interface VersionDrawerProps {
 export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   isOpen,
   docId,
+  initialVersionId,
+  initialShowDiff = false,
   onClose,
   onVersionRestored,
 }) => {
   const [selectedVerId, setSelectedVerId] = useState<string | null>(null);
   const [changeNote, setChangeNote] = useState('');
   const [isCreating, setIsCreating] = useState(false);
-  const [versionList, setVersionList] = useState<DocumentVersionDetail[]>(() => kbStore.getVersions(docId));
+  const [versionList, setVersionList] = useState<DocumentVersionDetail[]>(() =>
+    kbStore.getVersions(docId),
+  );
   const [detail, setDetail] = useState<DocumentVersionDetail | null>(null);
   const [showDiff, setShowDiff] = useState(false);
   const [diffResult, setDiffResult] = useState<VersionDiffResult | null>(null);
@@ -32,29 +40,58 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   useEffect(() => {
     if (isOpen && docId) {
       let active = true;
-      setSelectedVerId(null);
+      const localList = kbStore.getVersions(docId);
+      setVersionList(localList);
+      setSelectedVerId(
+        initialVersionId && localList.some((v) => v.id === initialVersionId)
+          ? initialVersionId
+          : localList[0]?.id || null,
+      );
+      setShowDiff(Boolean(initialShowDiff));
       setDetail(null);
       setError('');
-      kbStore.loadVersions(docId).then((v) => {
-        if (active) { setVersionList([...v]); setSelectedVerId(v[0]?.id || null); }
-      }).catch((err) => {
-        if (active) setError(`获取版本失败：${err instanceof Error ? err.message : '请稍后重试'}`);
-      });
-      return () => { active = false; };
+      if (apiClient.getToken()) {
+        kbStore
+          .loadVersions(docId)
+          .then((v) => {
+            if (active) {
+              setVersionList([...v]);
+              setSelectedVerId(
+                initialVersionId && v.some((item) => item.id === initialVersionId)
+                  ? initialVersionId
+                  : v[0]?.id || null,
+              );
+            }
+          })
+          .catch((err) => {
+            if (active) setError(`获取版本失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+          });
+      }
+      return () => {
+        active = false;
+      };
     }
-  }, [isOpen, docId]);
+  }, [isOpen, docId, initialVersionId, initialShowDiff]);
 
   useEffect(() => {
     if (!isOpen || !selectedVerId) return;
     let active = true;
-    setDetail(null);
+    const localMatch = kbStore.getVersions(docId).find((v) => v.id === selectedVerId) || null;
+    setDetail(localMatch);
     setDiffResult(null);
-    kbStore.loadVersionDetail(docId, selectedVerId).then((result) => {
-      if (active) setDetail(result);
-    }).catch((err) => {
-      if (active) setError(`读取版本内容失败：${err instanceof Error ? err.message : '请稍后重试'}`);
-    });
-    return () => { active = false; };
+    kbStore
+      .loadVersionDetail(docId, selectedVerId)
+      .then((result) => {
+        if (active) setDetail(result);
+      })
+      .catch((err) => {
+        if (active && !localMatch) {
+          setError(`读取版本内容失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [isOpen, docId, selectedVerId]);
 
   useEffect(() => {
@@ -74,7 +111,29 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
         if (active) setDiffResult(res);
       })
       .catch(() => {
-        if (active) setDiffResult(null);
+        if (!active) return;
+        const prev = versionList.find((v) => v.versionNum === target.versionNum - 1);
+        if (prev && (typeof target.contentMd === 'string' || typeof prev.contentMd === 'string')) {
+          const prevLines = (prev.contentMd || '').split('\n');
+          const nextLines = (target.contentMd || '').split('\n');
+          const prevSet = new Set(prevLines);
+          const nextSet = new Set(nextLines);
+          const chunks: VersionDiffResult['diffChunks'] = [];
+          prevLines.forEach((line) => {
+            if (!nextSet.has(line)) chunks.push({ type: 'delete', value: line });
+          });
+          nextLines.forEach((line) => {
+            if (prevSet.has(line)) chunks.push({ type: 'retain', value: line });
+            else chunks.push({ type: 'add', value: line });
+          });
+          setDiffResult({
+            baseVersion: prev.versionNum,
+            targetVersion: target.versionNum,
+            diffChunks: chunks,
+          });
+        } else {
+          setDiffResult(null);
+        }
       });
     return () => {
       active = false;
@@ -84,12 +143,9 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   const versions = versionList;
   const selectedVersion = versions.find((v) => v.id === selectedVerId) || versions[0];
 
-  if (!isOpen) return null;
-
   const handleCreateSnapshot = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!changeNote.trim()) return;
-    if (busy) return;
+    if (!changeNote.trim() || busy) return;
     setBusy(true);
     setError('');
     try {
@@ -98,219 +154,248 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
       setChangeNote('');
       setIsCreating(false);
       setSelectedVerId(v.id);
-    } catch (err) { setError(`创建快照失败：${err instanceof Error ? err.message : '请稍后重试'}`); }
-    finally { setBusy(false); }
+    } catch (err) {
+      setError(`创建快照失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleRestore = async (ver: DocumentVersionDetail) => {
-    if (busy || !confirm(`恢复 V${ver.versionNum} 将生成新版本。当前在线编辑器可能覆盖恢复内容，请先停止协同编辑并备份内容。是否继续？`)) return;
+    if (
+      busy ||
+      !confirm(
+        `恢复 V${ver.versionNum} 将前向生成新版本。恢复前系统会自动备份当前内容，是否继续？`,
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     setError('');
     try {
       await kbStore.restoreVersion(docId, ver.id);
       onVersionRestored?.();
       onClose();
-    } catch (err) { setError(`恢复版本失败：${err instanceof Error ? err.message : '请稍后重试'}`); }
-    finally { setBusy(false); }
+    } catch (err) {
+      setError(`恢复版本失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 overflow-hidden bg-black/40 backdrop-blur-sm flex justify-end animate-in fade-in duration-150 overscroll-contain"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="version-drawer-title"
-        className="w-full max-w-2xl bg-[var(--nt-canvas)] text-[var(--nt-ink)] h-full shadow-[var(--nt-shadow)] flex flex-col border-l border-[var(--nt-line)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Drawer Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--nt-line)] bg-[var(--nt-surface)]">
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent widthClass="max-w-2xl" className="p-0">
+        <div className="flex shrink-0 items-center justify-between border-b border-line px-6 py-4">
           <div className="flex items-center gap-2">
-            <History size={16} className="text-[var(--nt-accent)]" aria-hidden="true" />
-            <h2 id="version-drawer-title" className="text-sm font-semibold text-[var(--nt-ink)]">历史版本与里程碑快照</h2>
+            <History size={15} className="text-accent" aria-hidden="true" />
+            <DialogTitle className="text-sm font-semibold text-ink">
+              历史版本与里程碑快照
+            </DialogTitle>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭历史版本"
-            className="nt-icon-btn p-1"
-          >
-            <X size={15} aria-hidden="true" />
-          </button>
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭历史版本">
+            <X size={15} />
+          </Button>
         </div>
 
-        {/* Drawer Body: Two Column layout (Versions list & Preview) */}
-        <div className="flex-1 flex overflow-hidden">
-          {error && <p role="alert" className="absolute bottom-4 left-4 text-xs text-rose-500 bg-rose-500/10 p-2.5 rounded-lg border border-rose-500/30 z-10">{error}</p>}
-          {/* Left: Versions Timeline */}
-          <div className="w-64 border-r border-[var(--nt-line)] flex flex-col bg-[var(--nt-sidebar)]">
-            {/* Create Snapshot Button */}
-            <div className="p-3 border-b border-[var(--nt-line)]">
-              {isCreating ? (
-                <form onSubmit={handleCreateSnapshot} className="space-y-2">
-                  <input
-                    type="text"
-                    value={changeNote}
-                    onChange={(e) => setChangeNote(e.target.value)}
-                    placeholder="输入版本变更备注..."
-                    className="nt-input w-full px-2.5 py-1.5 text-xs"
-                    autoFocus
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="flex-1 py-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white rounded-md text-[11px] font-semibold disabled:opacity-40 transition-colors duration-150 shadow-sm"
-                    >
-                      确认创建
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsCreating(false)}
-                      className="px-2.5 py-1.5 bg-[var(--nt-canvas)] border border-[var(--nt-line)] text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] rounded-md text-[11px] font-medium transition-colors duration-150"
-                    >
-                      取消
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsCreating(true)}
-                  className="w-full py-1.5 px-3 bg-[var(--nt-canvas)] border border-[var(--nt-line)] hover:bg-[var(--nt-hover)] rounded-lg text-xs font-semibold text-[var(--nt-accent)] flex items-center justify-center gap-1.5 transition-colors duration-150"
-                >
-                  <Plus size={13} />
-                  <span>打点里程碑快照</span>
-                </button>
-              )}
+        {error && (
+          <p
+            role="alert"
+            className="mx-6 mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-500"
+          >
+            {error}
+          </p>
+        )}
+
+        {versions.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-line bg-surface text-ink-subtle">
+              <History size={20} />
             </div>
-
-            {/* List */}
-            <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-              {versions.length === 0 ? (
-                <div className="text-xs text-[var(--nt-subtle)] py-8 text-center">暂无快照记录</div>
-              ) : (
-                versions.map((ver) => {
-                  const isSelected = selectedVersion?.id === ver.id;
-                  return (
-                    <div
-                      key={ver.id}
-                      onClick={() => setSelectedVerId(ver.id)}
-                      className={`p-2.5 rounded-lg border text-xs cursor-pointer transition-colors duration-150 ${
-                        isSelected
-                          ? 'bg-[var(--nt-accent-soft)] border-[var(--nt-accent)]/40'
-                          : 'bg-[var(--nt-canvas)] border-[var(--nt-line)] hover:bg-[var(--nt-hover)]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between font-semibold text-[var(--nt-ink)]">
-                        <span className="flex items-center gap-1 text-[var(--nt-accent)]">
-                          <span className="px-1.5 py-0.5 bg-[var(--nt-surface)] rounded text-[10px] font-bold border border-[var(--nt-line)]">
-                            V{ver.versionNum}
-                          </span>
-                        </span>
-                        <span className="text-[10px] text-[var(--nt-subtle)] font-normal">
-                          {new Date(ver.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[var(--nt-muted)] mt-1 line-clamp-1">
-                        {ver.changeNote || '手动快照'}
-                      </div>
-                      <div className="flex items-center gap-1 text-[11px] text-[var(--nt-subtle)] mt-1">
-                        <User size={10} />
-                        <span>{ver.authorName}</span>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-ink">暂无历史版本快照</p>
+              <p className="max-w-xs text-xs leading-relaxed text-ink-muted">
+                你可以随时为当前文稿打点一个里程碑快照，后续支持逐行 Diff 比对与前向无损恢复。
+              </p>
             </div>
-          </div>
-
-          {/* Right: Snapshot Preview */}
-          <div className="flex-1 flex flex-col bg-[var(--nt-canvas)] overflow-hidden">
-            {selectedVersion ? (
-              <>
-                <div className="px-6 py-3 border-b border-[var(--nt-line)] flex items-center justify-between bg-[var(--nt-surface)]">
-                  <div>
-                    <div className="text-sm font-semibold text-[var(--nt-ink)] flex items-center gap-2">
-                      <span>V{selectedVersion.versionNum} 快照预览</span>
-                      <span className="text-xs text-[var(--nt-muted)] font-normal">
-                        ({new Date(selectedVersion.createdAt).toLocaleString()})
-                      </span>
-                    </div>
-                    <div className="text-xs text-[var(--nt-muted)] mt-0.5">
-                      操作者: {selectedVersion.authorName} · 变更说明: {selectedVersion.changeNote || '无'}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {selectedVersion.versionNum > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowDiff((prev) => !prev)}
-                        className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                          showDiff
-                            ? 'bg-[var(--nt-accent-soft)] border-[var(--nt-accent)] text-[var(--nt-accent)]'
-                            : 'bg-[var(--nt-canvas)] border-[var(--nt-line)] text-[var(--nt-ink)] hover:bg-[var(--nt-hover)]'
-                        }`}
-                        title="与上一版本进行 Myers Diff 差异对比"
-                      >
-                        <GitCompare size={13} />
-                        <span>{showDiff ? '返回全文' : '对比 V' + (selectedVersion.versionNum - 1)}</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => handleRestore(selectedVersion)}
-                      disabled={busy}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white rounded-lg text-xs font-semibold transition-colors shadow-sm"
-                      title="恢复此版本内容并单调递增生成新版本"
-                    >
-                      <RotateCcw size={13} />
-                      <span>恢复至此版本</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-6 font-mono text-xs text-[var(--nt-ink)] whitespace-pre-wrap bg-[var(--nt-canvas)] leading-relaxed">
-                  {showDiff && diffResult ? (
-                    <div className="space-y-1">
-                      <div className="text-[11px] font-sans text-[var(--nt-muted)] mb-3">
-                        正在对比 V{diffResult.baseVersion} → V{diffResult.targetVersion}
-                      </div>
-                      {diffResult.diffChunks.map((chunk, idx) => (
-                        <div
-                          key={idx}
-                          className={`px-2 py-0.5 rounded ${
-                            chunk.type === 'add'
-                              ? 'bg-emerald-500/15 text-emerald-500'
-                              : chunk.type === 'delete'
-                                ? 'bg-rose-500/15 text-rose-500 line-through'
-                                : 'text-[var(--nt-ink)]'
-                          }`}
-                        >
-                          {chunk.type === 'add' ? '+ ' : chunk.type === 'delete' ? '- ' : '  '}
-                          {chunk.value}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <FormulaText text={detail?.id === selectedVersion.id ? (detail.contentMd || '该快照为空') : '正在加载版本内容…'} />
-                  )}
-                </div>
-              </>
+            {isCreating ? (
+              <form onSubmit={handleCreateSnapshot} className="flex w-full max-w-sm gap-2">
+                <Input
+                  value={changeNote}
+                  onChange={(e) => setChangeNote(e.target.value)}
+                  placeholder="输入里程碑备注（如 v1.0 初稿定版）…"
+                  autoFocus
+                />
+                <Button type="submit" variant="accent" disabled={busy}>
+                  保存
+                </Button>
+                <Button variant="ghost" onClick={() => setIsCreating(false)}>
+                  取消
+                </Button>
+              </form>
             ) : (
-              <div className="flex-1 flex items-center justify-center text-xs text-[var(--nt-subtle)]">
-                请从左侧选择版本快照进行查阅
-              </div>
+              <Button variant="accent" onClick={() => setIsCreating(true)}>
+                <Plus size={13} />
+                <span>打点首个里程碑快照</span>
+              </Button>
             )}
           </div>
-        </div>
-      </div>
-    </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            {/* Left Versions Timeline */}
+            <div className="flex w-60 shrink-0 flex-col border-r border-line bg-sidebar">
+              <div className="border-b border-line p-3">
+                {isCreating ? (
+                  <form onSubmit={handleCreateSnapshot} className="space-y-2">
+                    <Input
+                      value={changeNote}
+                      onChange={(e) => setChangeNote(e.target.value)}
+                      placeholder="输入版本变更备注…"
+                      autoFocus
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <Button type="submit" variant="accent" size="sm" className="flex-1" disabled={busy}>
+                        确认创建
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setIsCreating(false)}>
+                        取消
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <Button
+                    variant="outline"
+                    className="w-full text-accent"
+                    onClick={() => setIsCreating(true)}
+                  >
+                    <Plus size={13} />
+                    <span>打点里程碑快照</span>
+                  </Button>
+                )}
+              </div>
+
+              <ScrollArea className="flex-1 min-h-0">
+                <div className="space-y-1.5 p-2">
+                  {versions.map((ver) => {
+                    const isSelected = selectedVersion?.id === ver.id;
+                    return (
+                      <button
+                        key={ver.id}
+                        type="button"
+                        onClick={() => setSelectedVerId(ver.id)}
+                        className={cn(
+                          'w-full rounded-lg border p-2.5 text-left text-xs transition-colors',
+                          isSelected
+                            ? 'border-accent-border bg-accent-soft'
+                            : 'border-line bg-surface hover:bg-hover',
+                        )}
+                      >
+                        <div className="flex items-center justify-between">
+                          <Badge variant={isSelected ? 'accent' : 'neutral'} className="font-mono-tabular">
+                            V{ver.versionNum}
+                          </Badge>
+                          <span className="font-mono-tabular text-[10px] text-ink-subtle">
+                            {new Date(ver.createdAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 line-clamp-1 text-[11.5px] font-medium text-ink">
+                          {ver.changeNote || '手动里程碑快照'}
+                        </div>
+                        <div className="mt-1 flex items-center gap-1 text-[10.5px] text-ink-subtle">
+                          <User size={10} />
+                          <span>{ver.authorName}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </ScrollArea>
+            </div>
+
+            {/* Right Snapshot Preview */}
+            <div className="flex min-w-0 flex-1 flex-col bg-canvas">
+              {selectedVersion && (
+                <>
+                  <div className="flex shrink-0 items-center justify-between border-b border-line bg-surface px-5 py-3">
+                    <div className="min-w-0 pr-2">
+                      <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                        <span>V{selectedVersion.versionNum} 快照</span>
+                        <span className="font-mono-tabular text-[11px] font-normal text-ink-subtle">
+                          {new Date(selectedVersion.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-ink-muted">
+                        操作者：{selectedVersion.authorName} · {selectedVersion.changeNote || '无备注'}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {selectedVersion.versionNum > 1 && (
+                        <Button
+                          variant={showDiff ? 'accent' : 'outline'}
+                          size="sm"
+                          onClick={() => setShowDiff((prev) => !prev)}
+                        >
+                          <GitCompare size={12.5} />
+                          <span>{showDiff ? '返回全文' : `对比 V${selectedVersion.versionNum - 1}`}</span>
+                        </Button>
+                      )}
+                      <Button
+                        variant="accent"
+                        size="sm"
+                        onClick={() => handleRestore(selectedVersion)}
+                        disabled={busy}
+                      >
+                        <RotateCcw size={12.5} />
+                        <span>恢复至此版本</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  <ScrollArea className="flex-1 min-h-0">
+                    <div className="p-6 font-mono text-xs leading-relaxed text-ink whitespace-pre-wrap">
+                      {showDiff && diffResult ? (
+                        <div className="space-y-1">
+                          <div className="mb-3 font-sans text-[11px] text-ink-muted">
+                            正在对比 V{diffResult.baseVersion} → V{diffResult.targetVersion}
+                          </div>
+                          {diffResult.diffChunks.map((chunk, idx) => (
+                            <div
+                              key={idx}
+                              className={cn(
+                                'rounded px-2 py-0.5',
+                                chunk.type === 'add'
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : chunk.type === 'delete'
+                                    ? 'bg-rose-500/15 text-rose-600 line-through dark:text-rose-400'
+                                    : 'text-ink',
+                              )}
+                            >
+                              {chunk.type === 'add' ? '+ ' : chunk.type === 'delete' ? '- ' : '  '}
+                              {chunk.value}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <FormulaText
+                          text={
+                            detail?.id === selectedVersion.id
+                              ? detail.contentMd || '该快照为空'
+                              : '正在加载版本内容…'
+                          }
+                        />
+                      )}
+                    </div>
+                  </ScrollArea>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </SheetContent>
+    </Dialog>
   );
 };

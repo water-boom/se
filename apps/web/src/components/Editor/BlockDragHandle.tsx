@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Editor } from '@tiptap/react';
-import { GripVertical, ArrowUp, ArrowDown, Copy, Trash2 } from 'lucide-react';
+import { GripVertical, Plus, ArrowUp, ArrowDown, Copy, Trash2 } from 'lucide-react';
 import {
   BlockRect,
   computeBlockDropTarget,
@@ -14,6 +14,7 @@ export interface BlockDragHandleProps {
   editor: Editor | null;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   readOnly?: boolean;
+  onInsertBlockAfter?: (blockIndex: number, anchorRect: DOMRect) => void;
 }
 
 interface HoveredBlockState {
@@ -60,6 +61,7 @@ export const BlockDragHandle: React.FC<BlockDragHandleProps> = ({
   editor,
   scrollContainerRef,
   readOnly = false,
+  onInsertBlockAfter,
 }) => {
   const [hovered, setHovered] = useState<HoveredBlockState | null>(null);
   const [dragState, setDragState] = useState<DragOverlayState | null>(null);
@@ -155,7 +157,7 @@ export const BlockDragHandle: React.FC<BlockDragHandleProps> = ({
       }
 
       const containerPos = toContainerCoords(matched.top, matched.left);
-      const handleLeft = Math.max(4, containerPos.left - 26);
+      const handleLeft = Math.max(6, containerPos.left - 48);
 
       setHovered({
         index: matched.index,
@@ -323,14 +325,29 @@ export const BlockDragHandle: React.FC<BlockDragHandleProps> = ({
           onMouseLeave={() => {
             isHoveringHandleRef.current = false;
           }}
+          className="flex items-center gap-0.5 select-none"
         >
+          {onInsertBlockAfter && (
+            <button
+              type="button"
+              aria-label="在下方插入内容块"
+              title="在下方插入内容块"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInsertBlockAfter(hovered.index, e.currentTarget.getBoundingClientRect());
+              }}
+              className="flex h-5 w-5 items-center justify-center rounded-[4px] text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
+            >
+              <Plus size={12.5} />
+            </button>
+          )}
           <button
             type="button"
             data-testid="block-drag-handle"
             aria-label="拖动调整块顺序或点击操作块"
             title="拖动调整顺序 · 点击打开块菜单"
             onPointerDown={handlePointerDown}
-            className="w-5 h-5 rounded-[4px] flex items-center justify-center text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] hover:bg-[var(--nt-hover)] cursor-grab active:cursor-grabbing transition-colors select-none"
+            className="flex h-5 w-5 cursor-grab items-center justify-center rounded-[4px] text-ink-subtle transition-colors hover:bg-hover hover:text-ink active:cursor-grabbing"
           >
             <GripVertical size={13} />
           </button>

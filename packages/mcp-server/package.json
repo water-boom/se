@@ -1,7 +1,7 @@
 {
   "name": "@syncnote/mcp-server",
   "version": "1.0.0",
-  "description": "Standard Model Context Protocol (MCP) server for SyncNote",
+  "description": "Standard Model Context Protocol (MCP) server for Noter",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

@@ -11,6 +11,7 @@ import { FormulaExtension } from '../FormulaExtension';
 import { CalloutExtension } from './CalloutExtension';
 import { CodeBlockExtension } from './CodeBlockExtension';
 import { CommentMark } from './CommentExtension';
+import { BitableExtension } from './BitableExtension';
 
 export function buildContentExtensions(options?: { collaboration?: boolean }) {
   return [
@@ -32,6 +33,7 @@ export function buildContentExtensions(options?: { collaboration?: boolean }) {
     }),
     CodeBlockExtension,
     CalloutExtension,
+    BitableExtension,
     CommentMark,
   ];
 }

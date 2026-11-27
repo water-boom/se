@@ -17,6 +17,15 @@ import {
 } from 'lucide-react';
 import { ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
 import { DocEmblemIcon } from '../Editor/emblems';
+import { toast } from 'sonner';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from '../ui';
 
 export interface DirectoryTreeProps {
   nodes: ExtendedDocNode[];
@@ -142,29 +151,12 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   const [renamingTitle, setRenamingTitle] = useState<string>('');
   const renameInputRef = useRef<HTMLInputElement>(null);
 
-  // Dropdown menu state
-  const [menuDocId, setMenuDocId] = useState<string | null>(null);
-  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     if (renamingId && renameInputRef.current) {
       renameInputRef.current.focus();
       renameInputRef.current.select();
     }
   }, [renamingId]);
-
-  // Click outside to close context menu
-  useEffect(() => {
-    const handleOutsideClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuDocId(null);
-        setMenuPos(null);
-      }
-    };
-    window.addEventListener('click', handleOutsideClick);
-    return () => window.removeEventListener('click', handleOutsideClick);
-  }, []);
 
   const toggleExpand = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -181,7 +173,6 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
   const handleStartRename = (node: ExtendedDocNode, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    setMenuDocId(null);
     setRenamingId(node.id);
     setRenamingTitle(node.title || '');
   };
@@ -323,13 +314,6 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
     setDropPosition(null);
   };
 
-  const handleOpenMenu = (node: ExtendedDocNode, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
-    setMenuPos({ x: rect.right + 4, y: rect.top });
-    setMenuDocId(node.id);
-  };
-
   const renderNode = (node: ExtendedDocNode, level = 0) => {
     const isExpanded = expandedIds.has(node.id);
     const isSelected = selectedDocId === node.id;
@@ -373,7 +357,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           }}
           onDoubleClick={(e) => handleStartRename(node, e)}
           style={{ paddingLeft: `${level * 16 + 8}px` }}
-          className={`nt-tree-row group relative flex items-center pr-2 py-1.5 my-0.5 cursor-pointer rounded-[6px] text-[12.5px] transition-colors duration-150 outline-none ${
+          className={`nt-tree-row group relative flex w-full min-w-0 items-center pr-2 py-1.5 my-0.5 cursor-pointer rounded-[6px] text-[12.5px] transition-colors duration-150 outline-none ${
             isSelected
               ? 'is-selected'
               : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
@@ -383,7 +367,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           <button
             type="button"
             onClick={(e) => toggleExpand(node.id, e)}
-            className={`w-4 h-4 mr-0.5 flex items-center justify-center text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] rounded ${
+            className={`w-4 h-4 mr-0.5 flex shrink-0 items-center justify-center text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] rounded ${
               hasChildren ? 'visible' : 'invisible'
             }`}
           >
@@ -453,7 +437,10 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           </div>
 
           {/* Hover Quick Actions */}
-          <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-1 transition-opacity flex-shrink-0">
+          <div
+            className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-1 transition-opacity flex-shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               title="新建子页面"
@@ -463,18 +450,92 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 onAddDoc?.(node.id);
                 setExpandedIds((prev) => new Set(prev).add(node.id));
               }}
-              className="p-0.5 hover:bg-[var(--nt-hover)] rounded text-[var(--nt-subtle)] hover:text-[var(--nt-ink)]"
+              className="p-0.5 hover:bg-hover rounded text-ink-subtle hover:text-ink"
             >
               <Plus size={13} />
             </button>
-            <button
-              type="button"
-              title="操作菜单"
-              onClick={(e) => handleOpenMenu(node, e)}
-              className="p-0.5 hover:bg-[var(--nt-hover)] rounded text-[var(--nt-subtle)] hover:text-[var(--nt-ink)]"
-            >
-              <MoreHorizontal size={13} />
-            </button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  title="操作菜单"
+                  onClick={(e) => e.stopPropagation()}
+                  className="p-0.5 hover:bg-hover rounded text-ink-subtle hover:text-ink"
+                >
+                  <MoreHorizontal size={13} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="right" className="w-52">
+                <DropdownMenuLabel className="truncate font-medium normal-case tracking-normal text-ink-muted">
+                  {node.title || '无标题文稿'}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => onToggleFavorite?.(node.id)}>
+                  <Star
+                    size={13}
+                    className={node.isFavorite ? 'text-accent fill-accent' : 'text-ink-subtle'}
+                  />
+                  <span>{node.isFavorite ? '取消星标收藏' : '加入星标收藏'}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => handleStartRename(node)}>
+                  <Edit2 size={13} className="text-ink-subtle" />
+                  <span>重命名 (F2)</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    navigator.clipboard?.writeText?.(window.location.href);
+                    toast.success('已复制页面链接');
+                  }}
+                >
+                  <Copy size={13} className="text-ink-subtle" />
+                  <span>复制页面链接</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onToggleRestricted?.(node.id)}>
+                  <Shield
+                    size={13}
+                    className={node.isRestricted ? 'text-accent' : 'text-ink-subtle'}
+                  />
+                  <span>{node.isRestricted ? '转为团队公开文档' : '设为私人草稿'}</span>
+                </DropdownMenuItem>
+                {node.isLocked ? (
+                  isNodeLockedByMe ? (
+                    <DropdownMenuItem
+                      onSelect={() => onToggleLock?.(node.id)}
+                      className="text-accent"
+                    >
+                      <Unlock size={13} className="text-accent" />
+                      <span>解除定稿锁定</span>
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem disabled>
+                      <Lock size={13} className="text-rose-500" />
+                      <span>已定稿锁定（只读保护中）</span>
+                    </DropdownMenuItem>
+                  )
+                ) : (
+                  <DropdownMenuItem onSelect={() => onToggleLock?.(node.id)}>
+                    <Lock size={13} className="text-ink-subtle" />
+                    <span>定稿治理锁定</span>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={isNodeLockedByOther}
+                  onSelect={() => {
+                    if (isNodeLockedByOther) {
+                      toast.error('该文档已定稿锁定，暂不可移入回收站');
+                      return;
+                    }
+                    onDeleteDoc?.(node.id);
+                  }}
+                  className="text-rose-600 dark:text-rose-400"
+                >
+                  <Trash2 size={13} />
+                  <span>移入回收站</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
@@ -494,7 +555,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
             }`}
           >
-            <div className="overflow-hidden flex flex-col relative">
+            <div className="overflow-hidden min-w-0 w-full flex flex-col relative">
               {/* Vertical connector guide line for nested children */}
               <div
                 className="absolute top-0 bottom-1 border-l border-[var(--nt-line)] pointer-events-none"
@@ -508,10 +569,8 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
     );
   };
 
-  const activeMenuDoc = menuDocId ? findNodeInList(nodes, menuDocId) : null;
-
   return (
-    <div role="tree" aria-label="知识库目录树" className="flex flex-col space-y-3 py-1">
+    <div role="tree" aria-label="知识库目录树" className="flex w-full min-w-0 flex-col space-y-3 py-1">
       {/* 1. Team Knowledge Bases Section */}
       <div role="group" aria-label="团队文档" className="flex flex-col">
         <div className="flex items-center justify-between px-1.5 py-1 text-[10.5px] font-medium text-[var(--nt-subtle)] uppercase tracking-widest group">
@@ -582,141 +641,6 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
         )}
       </div>
 
-      {/* Node Context Menu */}
-      {menuPos && activeMenuDoc && (
-        <div
-          ref={menuRef}
-          style={{
-            position: 'fixed',
-            top: `${Math.min(window.innerHeight - 200, menuPos.y)}px`,
-            left: `${Math.min(window.innerWidth - 180, menuPos.x)}px`,
-          }}
-          className="nt-popover z-50 w-48 backdrop-blur-md py-1.5 text-xs animate-in fade-in zoom-in-95 duration-100"
-        >
-          <div className="px-3 py-1.5 border-b border-[var(--nt-line)] font-semibold text-[var(--nt-muted)] truncate">
-            {activeMenuDoc.title || '无标题文档'}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              onToggleFavorite?.(activeMenuDoc.id);
-              setMenuDocId(null);
-            }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] transition-colors duration-150"
-          >
-            <Star
-              size={14}
-              className={activeMenuDoc.isFavorite ? 'text-amber-500 fill-amber-500' : 'text-[var(--nt-subtle)]'}
-            />
-            <span>{activeMenuDoc.isFavorite ? '取消收藏' : '加入收藏夹'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => handleStartRename(activeMenuDoc, e)}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] transition-colors duration-150"
-          >
-            <Edit2 size={14} className="text-[var(--nt-subtle)]" />
-            <span>重命名 (Enter)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText?.(window.location.href);
-              setMenuDocId(null);
-            }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] transition-colors duration-150"
-          >
-            <Copy size={14} className="text-[var(--nt-subtle)]" />
-            <span>复制页面链接</span>
-          </button>
-
-          {/* Privacy & Restriction Toggle */}
-          <button
-            type="button"
-            onClick={() => {
-              onToggleRestricted?.(activeMenuDoc.id);
-              setMenuDocId(null);
-            }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] transition-colors duration-150"
-          >
-            <Shield
-              size={14}
-              className={activeMenuDoc.isRestricted ? 'text-[var(--nt-accent)]' : 'text-[var(--nt-subtle)]'}
-            />
-            <span>{activeMenuDoc.isRestricted ? '转为团队文档' : '设为私人草稿 (仅自己可见)'}</span>
-          </button>
-
-          {/* Exclusive Lease Lock Toggle */}
-          {activeMenuDoc.isLocked ? (
-            activeMenuDoc.lockedBy === currentUserId || activeMenuDoc.lockedBy === 'user-current' ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleLock?.(activeMenuDoc.id);
-                  setMenuDocId(null);
-                }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[var(--nt-hover)] text-amber-500 transition-colors duration-150"
-              >
-                <Unlock size={14} className="text-amber-500" />
-                <span>退出专心编辑模式</span>
-              </button>
-            ) : (
-              <div className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-rose-500 opacity-80 cursor-not-allowed">
-                <Lock size={14} className="text-rose-500" />
-                <span>他人正在编辑中 (保护中)</span>
-              </div>
-            )
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                onToggleLock?.(activeMenuDoc.id);
-                setMenuDocId(null);
-              }}
-              className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] transition-colors duration-150"
-            >
-              <Lock size={14} className="text-[var(--nt-subtle)]" />
-              <span>开启专心编辑模式</span>
-            </button>
-          )}
-
-          <div className="my-1 border-t border-[var(--nt-line)]" />
-
-          <button
-            type="button"
-            disabled={
-              activeMenuDoc.isLocked &&
-              activeMenuDoc.lockedBy !== currentUserId &&
-              activeMenuDoc.lockedBy !== 'user-current'
-            }
-            onClick={() => {
-              if (
-                activeMenuDoc.isLocked &&
-                activeMenuDoc.lockedBy !== currentUserId &&
-                activeMenuDoc.lockedBy !== 'user-current'
-              ) {
-                alert('该文档正有成员在专心编辑中，暂不可移入回收站');
-                return;
-              }
-              onDeleteDoc?.(activeMenuDoc.id);
-              setMenuDocId(null);
-            }}
-            className={`w-full px-3 py-1.5 text-left flex items-center gap-2 transition-colors duration-150 ${
-              activeMenuDoc.isLocked &&
-              activeMenuDoc.lockedBy !== currentUserId &&
-              activeMenuDoc.lockedBy !== 'user-current'
-                ? 'opacity-40 cursor-not-allowed text-[var(--nt-subtle)]'
-                : 'text-rose-500 hover:bg-rose-500/10'
-            }`}
-          >
-            <Trash2 size={14} />
-            <span>移入回收站</span>
-          </button>
-        </div>
-      )}
     </div>
   );
 };

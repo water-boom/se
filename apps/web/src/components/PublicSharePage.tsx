@@ -4,6 +4,7 @@ import { addShareComment, getShareComments, getShareMetadata, openShare, refresh
 import { API_BASE_URL } from '../services/apiClient';
 import { ReadOnlyDocument } from './Editor/ReadOnlyDocument';
 import { FormulaText } from './Editor/FormulaText';
+import { BrandMark } from './BrandMark';
 
 export function PublicSharePage({ token }: { token: string }) {
   const [metadata, setMetadata] = useState<PublicShareMetadata | null>(null);
@@ -80,11 +81,9 @@ export function PublicSharePage({ token }: { token: string }) {
   return (
     <main className="min-h-screen bg-[var(--nt-surface)] px-4 py-12 flex flex-col items-center">
       <div className="w-full max-w-3xl rounded-2xl border border-[var(--nt-line)] bg-[var(--nt-canvas)] p-8 sm:p-12 shadow-[var(--nt-shadow)]">
-        <div className="mb-6 flex items-center gap-2 text-xs font-semibold text-[var(--nt-muted)] uppercase tracking-wider">
-          <div className="w-5 h-5 rounded-[5px] border border-[var(--nt-ink)] flex items-center justify-center text-[var(--nt-ink)] text-[10px] font-semibold">
-            S
-          </div>
-          <span>SyncNote · 公开分享文稿</span>
+        <div className="mb-6 flex items-center gap-2.5 text-xs font-semibold text-ink-muted uppercase tracking-wider">
+          <BrandMark className="h-5 w-5" />
+          <span>Noter · 公开分享文稿</span>
         </div>
 
         {metadata && <h1 className="mb-6 text-2xl sm:text-3xl font-bold tracking-tight text-[var(--nt-ink)]">{metadata.title}</h1>}

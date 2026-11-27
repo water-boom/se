@@ -2,7 +2,7 @@
   "name": "syncnote-monorepo",
   "version": "1.0.0",
   "private": true,
-  "description": "SyncNote - Online Collaborative Knowledge Base Platform",
+  "description": "Noter - Online Collaborative Knowledge Base Platform",
   "scripts": {
     "dev": "pnpm --parallel -r run dev",
     "build": "pnpm -r run build",

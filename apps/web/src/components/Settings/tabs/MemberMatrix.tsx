@@ -199,7 +199,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                 required
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="输入被邀请人账号邮箱 (如 colleague@syncnote.test)..."
+                placeholder="输入被邀请人账号邮箱 (如 colleague@noter.local)..."
                 className="nt-input w-full pl-8 pr-3 py-1.5 text-xs"
               />
             </div>

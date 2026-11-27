@@ -2,16 +2,27 @@ import { useEffect, useState } from 'react';
 
 export type RightDrawerTab = 'comments' | 'versions' | 'audit' | 'attachments' | null;
 
+export interface VersionDrawerFocus {
+  versionId?: string | null;
+  showDiff?: boolean;
+}
+
 class DrawerStore {
   private activeDrawer: RightDrawerTab = null;
+  private versionFocus: VersionDrawerFocus = {};
   private listeners = new Set<() => void>();
 
   public getActiveDrawer(): RightDrawerTab {
     return this.activeDrawer;
   }
 
-  public setActiveDrawer(tab: RightDrawerTab): void {
+  public getVersionFocus(): VersionDrawerFocus {
+    return this.versionFocus;
+  }
+
+  public setActiveDrawer(tab: RightDrawerTab, focus?: VersionDrawerFocus): void {
     this.activeDrawer = tab;
+    this.versionFocus = focus || {};
     this.listeners.forEach((fn) => fn());
   }
 
@@ -21,7 +32,9 @@ class DrawerStore {
 
   public close(): void {
     if (this.activeDrawer !== null) {
-      this.setActiveDrawer(null);
+      this.activeDrawer = null;
+      this.versionFocus = {};
+      this.listeners.forEach((fn) => fn());
     }
   }
 
@@ -35,15 +48,24 @@ export const drawerStore = new DrawerStore();
 
 export function useDrawerStore() {
   const [activeDrawer, setActive] = useState<RightDrawerTab>(() => drawerStore.getActiveDrawer());
+  const [versionFocus, setVersionFocus] = useState<VersionDrawerFocus>(() =>
+    drawerStore.getVersionFocus(),
+  );
 
   useEffect(() => {
     setActive(drawerStore.getActiveDrawer());
-    return drawerStore.subscribe(() => setActive(drawerStore.getActiveDrawer()));
+    setVersionFocus(drawerStore.getVersionFocus());
+    return drawerStore.subscribe(() => {
+      setActive(drawerStore.getActiveDrawer());
+      setVersionFocus(drawerStore.getVersionFocus());
+    });
   }, []);
 
   return {
     activeDrawer,
-    setActiveDrawer: (tab: RightDrawerTab) => drawerStore.setActiveDrawer(tab),
+    versionFocus,
+    setActiveDrawer: (tab: RightDrawerTab, focus?: VersionDrawerFocus) =>
+      drawerStore.setActiveDrawer(tab, focus),
     toggleDrawer: (tab: Exclude<RightDrawerTab, null>) => drawerStore.toggleDrawer(tab),
     closeDrawer: () => drawerStore.close(),
   };
