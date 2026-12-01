@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Paperclip, Download, Trash2, FileText } from 'lucide-react';
 import { AttachmentDto } from '@syncnote/shared';
 import { apiClient } from '../../services/apiClient';
+import { Dialog, DialogClose, DialogDescription, DialogTitle, SheetContent } from '../ui/dialog';
 
 export interface DocAttachmentsDrawerProps {
   isOpen: boolean;
@@ -9,6 +10,7 @@ export interface DocAttachmentsDrawerProps {
   docTitle: string;
   canEdit: boolean;
   isLocked: boolean;
+  listRevision: number;
   onClose: () => void;
 }
 
@@ -25,32 +27,33 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
   docTitle,
   canEdit,
   isLocked,
+  listRevision,
   onClose,
 }) => {
   const [attachments, setAttachments] = useState<AttachmentDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
-
-  const loadList = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const list = await apiClient.getDocumentAttachments(docId);
-      setAttachments(list);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载文档附件失败');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const returnFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isOpen || !docId) return;
-    void loadList();
-  }, [isOpen, docId]);
-
-  if (!isOpen) return null;
+    let active = true;
+    setLoading(true);
+    setError('');
+    setAttachments([]);
+    void apiClient.getDocumentAttachments(docId)
+      .then((list) => {
+        if (active) setAttachments(list);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : '加载文档附件失败');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [isOpen, docId, listRevision]);
 
   const handleDownload = async (att: AttachmentDto) => {
     setBusyId(att.id);
@@ -85,35 +88,37 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
   };
 
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 overflow-hidden bg-black/30 backdrop-blur-sm flex justify-end animate-in fade-in duration-150 overscroll-contain"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="doc-attachments-drawer-title"
-        className="w-full max-w-md bg-[var(--nt-canvas)] text-[var(--nt-ink)] h-full shadow-2xl flex flex-col border-l border-[var(--nt-line)]"
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent
+        widthClass="max-w-md"
+        className="overscroll-contain"
+        onOpenAutoFocus={() => {
+          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (returnFocus.current?.isConnected) {
+            event.preventDefault();
+            returnFocus.current.focus();
+          }
+        }}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--nt-line)] bg-[var(--nt-surface)]">
           <div className="flex items-center gap-2 min-w-0">
             <Paperclip size={16} className="text-[var(--nt-accent)] flex-shrink-0" />
             <div className="min-w-0">
-              <h2 id="doc-attachments-drawer-title" className="text-sm font-semibold text-[var(--nt-ink)]">
+              <DialogTitle className="text-sm font-semibold text-[var(--nt-ink)]">
                 文档附件 ({attachments.length})
-              </h2>
-              <p className="text-[11px] text-[var(--nt-muted)] truncate">{docTitle}</p>
+              </DialogTitle>
+              <DialogDescription className="text-[11px] text-[var(--nt-muted)] truncate">{docTitle}</DialogDescription>
             </div>
           </div>
-          <button
+          <DialogClose
             type="button"
-            onClick={onClose}
             aria-label="关闭文档附件"
             className="nt-icon-btn p-1.5"
           >
             <X size={16} />
-          </button>
+          </DialogClose>
         </div>
 
         {error && (
@@ -124,7 +129,7 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[var(--nt-canvas)]">
           {loading ? (
-            <div className="py-12 text-center text-xs text-[var(--nt-subtle)]">正在加载附件...</div>
+            <div role="status" className="py-12 text-center text-xs text-[var(--nt-subtle)]">正在加载附件...</div>
           ) : attachments.length === 0 ? (
             <div className="py-12 text-center text-xs text-[var(--nt-subtle)]">当前文档尚未上传附件</div>
           ) : (
@@ -148,6 +153,7 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
                     disabled={busyId === att.id}
                     onClick={() => void handleDownload(att)}
                     className="nt-icon-btn p-1.5 text-[var(--nt-accent)]"
+                    aria-label={`下载 ${att.filename}`}
                     title="下载附件"
                   >
                     <Download size={14} />
@@ -158,6 +164,7 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
                       disabled={busyId === att.id}
                       onClick={() => void handleDelete(att)}
                       className="p-1.5 hover:bg-rose-500/15 rounded text-[var(--nt-subtle)] hover:text-rose-500 transition-colors"
+                      aria-label={`删除 ${att.filename}`}
                       title="删除附件"
                     >
                       <Trash2 size={14} />
@@ -168,7 +175,7 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
             ))
           )}
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Dialog>
   );
 };

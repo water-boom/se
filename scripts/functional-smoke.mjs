@@ -279,10 +279,14 @@ await test("并发发布快照保持唯一且连续的版本号", async () => {
   assert.equal(new Set(numbers).size, 4);
   assert.equal(numbers[3] - numbers[0], 3);
 });
-await test("排他锁即时广播并阻止其他协作者写入", async () => {
+await test("定稿锁广播并阻止所有在线协作者写入", async () => {
   await request(`/documents/${page.id}/lock`, owner, "POST", null, 201);
-  await until(() => b.events.some((e) => e.type === "DOC_LOCKED"), 3000);
-  append(b.doc, "不应写入的锁定内容");
+  await until(
+    () => [a, b].every((peer) => peer.events.some((e) => e.type === "DOC_LOCKED")),
+    3000,
+  );
+  append(a.doc, "不应写入的锁定内容：加锁人");
+  append(b.doc, "不应写入的锁定内容：协作者");
   await new Promise((r) => setTimeout(r, 2400));
   assert.ok(
     !(await request(`/documents/${page.id}`, owner)).contentMd.includes(
@@ -475,13 +479,18 @@ await test("附件直传、确认、下载与秒传", async () => {
     201,
   );
   assert.ok((await fetch(upload.uploadUrl, { method: "PUT", body: bytes })).ok);
-  await request(
+  const confirmed = await request(
     "/attachments/confirm",
     owner,
     "POST",
     { attachmentId: upload.attachmentId },
     201,
   );
+  assert.equal(confirmed.filename, meta.filename);
+  const attachments = await request(`/documents/${page.id}/attachments`, viewer);
+  assert.ok(attachments.some((item) =>
+    item.id === upload.attachmentId && item.filename === meta.filename,
+  ));
   const download = await request(
     `/attachments/${upload.attachmentId}/download`,
     viewer,
@@ -521,6 +530,77 @@ await test("未上传附件不得确认", async () => {
     { attachmentId: upload.attachmentId },
     [400, 404],
   );
+});
+await test("并发上传同一空间时不会超额预留", async () => {
+  const quotaWorkspace = await request("/workspaces", owner, "POST", {
+    name: "配额并发验收", slug: `${run}-quota`,
+  }, 201);
+  await request(`/workspaces/${quotaWorkspace.id}`, owner, "PATCH", {
+    storageQuotaBytes: 1024 * 1024,
+  });
+  const allocations = await Promise.all(["first", "second"].map((name) => {
+    const filename = `${name}.bin`;
+    return request("/attachments/presign-upload", owner, "POST", {
+      workspaceId: quotaWorkspace.id,
+      filename,
+      mimeType: "application/octet-stream",
+      fileSize: 700 * 1024,
+      fileSha256: createHash("sha256").update(filename).digest("hex"),
+    }, [201, 400]);
+  }));
+  assert.equal(allocations.filter((item) => item?.attachmentId).length, 1);
+});
+await test("粉碎清理无引用附件并保护历史中早先的附件 ID 引用", async () => {
+  const origin = await request("/documents", owner, "POST", {
+    workspaceId: space.id, title: "附件来源页",
+  }, 201);
+  const surviving = await request("/documents", owner, "POST", {
+    workspaceId: space.id, title: "保留附件版本页",
+  }, 201);
+  const uploadFile = async (filename) => {
+    const bytes = Buffer.from(`${run} ${filename}`);
+    const metadata = {
+      workspaceId: space.id,
+      docId: origin.id,
+      filename,
+      mimeType: "text/plain",
+      fileSize: bytes.length,
+      fileSha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+    const upload = await request("/attachments/presign-upload", owner, "POST", metadata, 201);
+    assert.ok((await fetch(upload.uploadUrl, { method: "PUT", body: bytes })).ok);
+    await request("/attachments/confirm", owner, "POST", { attachmentId: upload.attachmentId }, 201);
+    const { downloadUrl } = await request(`/attachments/${upload.attachmentId}/download`, owner);
+    return { ...upload, metadata, downloadUrl };
+  };
+  const retained = await uploadFile("retained.txt");
+  const unused = await uploadFile("unused.txt");
+  const alias = await request("/attachments/presign-upload", owner, "POST", retained.metadata, 201);
+  assert.equal(alias.isHitDeduplication, true);
+  assert.equal(alias.fileKey, retained.fileKey);
+
+  const peer = await connect(surviving.id, owner);
+  const fragment = peer.doc.getXmlFragment("default");
+  const image = new Y.XmlElement("image");
+  image.setAttribute("attachmentId", retained.attachmentId);
+  fragment.insert(0, [image]);
+  await until(async () => JSON.stringify(
+    (await request(`/documents/${surviving.id}`, owner)).contentAst,
+  ).includes(retained.attachmentId));
+  await request(`/documents/${surviving.id}/versions`, owner, "POST", { changeNote: "保留文件引用" }, 201);
+  fragment.delete(0, 1);
+  append(peer.doc, "当前正文不含附件");
+  await until(async () => {
+    const current = await request(`/documents/${surviving.id}`, owner);
+    return current.contentMd.includes("当前正文不含附件") &&
+      !JSON.stringify(current.contentAst).includes(retained.attachmentId);
+  });
+  await request(`/attachments/${retained.attachmentId}`, owner, "DELETE", null, 200);
+  await request(`/documents/${origin.id}`, owner, "DELETE", null, 200);
+  await request(`/documents/${origin.id}/purge`, owner, "DELETE", null, 200);
+  await request(`/attachments/${alias.attachmentId}/download`, owner, "GET", null, 404);
+  assert.equal((await fetch(retained.downloadUrl)).status, 200);
+  assert.equal((await fetch(unused.downloadUrl)).status, 404);
 });
 await test("附件实际大小、100MB限制与私有附件元数据隔离", async () => {
   await request(
@@ -668,21 +748,36 @@ await test("长篇中文及四格式导出不丢末尾内容", async () => {
   }
   peer.provider.destroy();
 });
-await test("真实60秒租约到期后自动解锁", async () => {
+await test("定稿锁在连接断开后保持，授权解锁时恢复协同写入", async () => {
   const doc = await request(
     "/documents",
     owner,
     "POST",
-    { workspaceId: space.id, title: "锁到期回归" },
+    { workspaceId: space.id, title: "定稿锁持久化回归" },
     201,
   );
-  const peer = await connect(doc.id, owner);
-  await request(`/documents/${doc.id}/lock`, owner, "POST", null, 201);
-  await until(
-    () => peer.events.some((event) => event.type === "DOC_UNLOCKED"),
-    63000,
+  const locker = await connect(doc.id, owner);
+  const lock = await request(`/documents/${doc.id}/lock`, owner, "POST", {
+    reason: "验收定稿",
+  }, 201);
+  assert.equal(lock.isLocked, true);
+  locker.provider.configuration.websocketProvider?.destroy();
+  locker.provider.destroy();
+  await request(`/documents/${doc.id}/unlock`, editor, "POST", null, 403);
+  const lockedDoc = await request(`/documents/${doc.id}`, editor);
+  assert.equal(lockedDoc.isLocked, true);
+  assert.equal(lockedDoc.lockReason, "验收定稿");
+
+  const peer = await connect(doc.id, editor);
+  assert.equal((await request(`/documents/${doc.id}`, owner)).isLocked, true);
+  await request(`/documents/${doc.id}/unlock`, owner, "POST", null, 201);
+  await until(() => peer.events.some((event) => event.type === "DOC_UNLOCKED"), 3000);
+  const text = "授权解锁后继续协同编辑";
+  append(peer.doc, text);
+  await until(async () =>
+    (await request(`/documents/${doc.id}`, owner)).contentMd.includes(text),
   );
-  assert.equal((await request(`/documents/${doc.id}`, owner)).isLocked, false);
+  peer.provider.configuration.websocketProvider?.destroy();
   peer.provider.destroy();
 });
 for (const client of clients) {

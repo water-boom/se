@@ -1,3 +1,5 @@
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex } from '@noble/hashes/utils';
 import {
   AuthResponseData,
   UserProfile,
@@ -40,12 +42,20 @@ export class ApiRequestError extends Error {
   constructor(message: string, public readonly status: number) { super(message); }
 }
 
-/** 计算文件或 Blob 对象的 SHA-256 哈希。 */
+/** 流式计算 SHA-256，支持无 Web Crypto 的局域网 HTTP 页面。 */
 export async function computeFileSha256(file: Blob): Promise<string> {
-  const buffer = await file.arrayBuffer();
-  const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+  const hash = sha256.create();
+  const reader = file.stream().getReader();
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      hash.update(chunk.value);
+    }
+    return bytesToHex(hash.digest());
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export class ApiClient {
@@ -561,15 +571,15 @@ export class ApiClient {
     });
   }
 
-  /** 执行图片直传管道：计算哈希、秒传检测、预签名上传与服务端确认。 */
-  async uploadImagePipeline(
+  /** 上传文档附件，普通文件在下载时再申请临时地址。 */
+  async uploadAttachment(
     file: File | Blob,
     workspaceId?: string,
     docId?: string,
     customFilename?: string,
-  ): Promise<{ fileUrl: string; attachmentId: string; filename: string; isExisted: boolean }> {
-    const filename = customFilename || (file instanceof File ? file.name : 'pasted-image.png');
-    const mimeType = file.type || 'image/png';
+  ): Promise<{ attachmentId: string; filename: string; isExisted: boolean }> {
+    const filename = customFilename || (file instanceof File ? file.name : 'attachment');
+    const mimeType = file.type || 'application/octet-stream';
     const sha256 = await computeFileSha256(file);
 
     const presignRes = await this.presignUpload({
@@ -582,9 +592,7 @@ export class ApiClient {
     });
 
     if (presignRes.isHitDeduplication) {
-      const downloadInfo = await this.getAttachmentDownloadUrl(presignRes.attachmentId);
       return {
-        fileUrl: downloadInfo.downloadUrl,
         attachmentId: presignRes.attachmentId,
         filename,
         isExisted: true,
@@ -607,18 +615,27 @@ export class ApiClient {
       throw new Error(`直传对象存储失败: HTTP ${uploadRes.status}`);
     }
 
-    await this.confirmUpload({
+    const attachment = await this.confirmUpload({
       attachmentId: presignRes.attachmentId,
     });
 
-    const downloadInfo = await this.getAttachmentDownloadUrl(presignRes.attachmentId);
-
     return {
-      fileUrl: downloadInfo.downloadUrl,
-      attachmentId: presignRes.attachmentId,
-      filename,
+      attachmentId: attachment.id,
+      filename: attachment.filename,
       isExisted: false,
     };
+  }
+
+  async uploadImagePipeline(
+    file: File | Blob,
+    workspaceId?: string,
+    docId?: string,
+    customFilename?: string,
+  ): Promise<{ fileUrl: string; attachmentId: string; filename: string; isExisted: boolean }> {
+    const filename = customFilename || (file instanceof File ? file.name : 'pasted-image.png');
+    const attachment = await this.uploadAttachment(file, workspaceId, docId, filename);
+    const { downloadUrl } = await this.getAttachmentDownloadUrl(attachment.attachmentId);
+    return { ...attachment, fileUrl: downloadUrl };
   }
 }
 

@@ -144,7 +144,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                     <TabsTrigger value="general" className={navItemClass(activeTab === 'general')}>
                       <Sliders size={14} />
-                      <span>通用属性与解散</span>
+                      <span>空间设置</span>
                     </TabsTrigger>
                     <TabsTrigger value="members" className={navItemClass(activeTab === 'members')}>
                       <Users size={14} />

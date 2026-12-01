@@ -18,6 +18,85 @@ describe('Task-32: Image Upload Pipeline & Markdown Image Rendering', () => {
     expect(/^[0-9a-f]{64}$/.test(hash)).toBe(true);
   });
 
+  it('computes the correct SHA-256 when Web Crypto is unavailable on the LAN', async () => {
+    vi.stubGlobal('crypto', undefined);
+    try {
+      await expect(computeFileSha256(new Blob(['abc']))).resolves.toBe(
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uploads a PDF using its own MIME type and defers generating a download URL', async () => {
+    const file = new File(['%PDF-test'], '验收说明.pdf', { type: 'application/pdf' });
+    const uploadUrl = 'https://minio.local/test.pdf?upload=true';
+    const presign = vi.spyOn(apiClient, 'presignUpload').mockResolvedValueOnce({
+      isHitDeduplication: false,
+      attachmentId: 'att-pdf',
+      uploadUrl,
+      fileKey: 'workspaces/ws-1/attachments/test.pdf',
+    });
+    const put = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response());
+    const confirm = vi.spyOn(apiClient, 'confirmUpload').mockResolvedValueOnce({
+      id: 'att-pdf',
+      filename: file.name,
+      fileSize: file.size,
+      mimeType: file.type,
+      fileKey: 'workspaces/ws-1/attachments/test.pdf',
+      docId: 'doc-1',
+      createdAt: new Date().toISOString(),
+    });
+    const getDownload = vi.spyOn(apiClient, 'getAttachmentDownloadUrl');
+
+    await expect(apiClient.uploadAttachment(file, 'ws-1', 'doc-1')).resolves.toEqual({
+      attachmentId: 'att-pdf',
+      filename: file.name,
+      isExisted: false,
+    });
+    expect(presign).toHaveBeenCalledWith({
+      workspaceId: 'ws-1',
+      docId: 'doc-1',
+      filename: file.name,
+      fileSize: file.size,
+      mimeType: 'application/pdf',
+      fileSha256: await computeFileSha256(file),
+    });
+    expect(put).toHaveBeenCalledWith(uploadUrl, {
+      method: 'PUT',
+      body: file,
+      headers: { 'Content-Type': 'application/pdf' },
+    });
+    expect(confirm).toHaveBeenCalledWith({ attachmentId: 'att-pdf' });
+    expect(getDownload).not.toHaveBeenCalled();
+  });
+
+  it('reuses a normal file without a binary PUT or an immediate download URL', async () => {
+    const file = new File(['opaque archive'], 'sample.zip');
+    const presign = vi.spyOn(apiClient, 'presignUpload').mockResolvedValueOnce({
+      isHitDeduplication: true,
+      attachmentId: 'att-zip',
+      fileKey: 'workspaces/ws-1/attachments/archive.zip',
+    });
+    const put = vi.spyOn(globalThis, 'fetch');
+    const confirm = vi.spyOn(apiClient, 'confirmUpload');
+    const getDownload = vi.spyOn(apiClient, 'getAttachmentDownloadUrl');
+
+    await expect(apiClient.uploadAttachment(file, 'ws-1', 'doc-1')).resolves.toEqual({
+      attachmentId: 'att-zip',
+      filename: file.name,
+      isExisted: true,
+    });
+    expect(presign).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'sample.zip',
+      mimeType: 'application/octet-stream',
+    }));
+    expect(put).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(getDownload).not.toHaveBeenCalled();
+  });
+
   it('successfully handles image deduplication (秒传) without uploading binary stream', async () => {
     const mockFile = new File(['fake-image-bytes'], 'architecture.png', { type: 'image/png' });
 

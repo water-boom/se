@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { formatAvatarInitials } from '../src/lib/utils';
 import { buildSlashCommands, flattenSlashCommands } from '../src/components/Editor/slashCommands';
 import { serializeBitableToMarkdown } from '../src/components/Editor/extensions/BitableExtension';
@@ -47,5 +47,15 @@ describe('Editor UI Polish & Hierarchy', () => {
     expect(md).toContain('**排期表**');
     expect(md).toContain('| 任务 | 状态 |');
     expect(md).toContain('| 功能验收 | 已定稿 |');
+  });
+
+  it('makes the attachment picker discoverable for file, PDF, and ZIP searches', () => {
+    const openPicker = vi.fn();
+    const attachment = flattenSlashCommands(buildSlashCommands(null, openPicker))
+      .find((item) => item.keywords.includes('附件'));
+
+    expect(attachment?.keywords).toEqual(expect.arrayContaining(['file', 'pdf', 'zip']));
+    attachment?.action?.();
+    expect(openPicker).toHaveBeenCalledOnce();
   });
 });

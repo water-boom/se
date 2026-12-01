@@ -135,9 +135,10 @@ describe('DocumentOutline System Unit Tests', () => {
       expect(calculateReadingProgress(1000, 2000, 1000)).toBe(100);
     });
 
-    it('returns 100 when content fits entirely within client height without scrolling', () => {
-      expect(calculateReadingProgress(0, 500, 800)).toBe(100);
-      expect(calculateReadingProgress(0, 800, 800)).toBe(100);
+    it('reports no progress for non-scrollable documents', () => {
+      expect(calculateReadingProgress(0, 500, 800)).toBeNull();
+      expect(calculateReadingProgress(0, 800, 800)).toBeNull();
+      expect(calculateReadingProgress(0, 801, 800)).toBeNull();
     });
 
     it('clamps between 0 and 100 when values are out of bounds', () => {
@@ -152,7 +153,17 @@ describe('DocumentOutline System Unit Tests', () => {
       expect(html).toBe('');
     });
 
-    it('renders floating minimap HUD when isOpen is false and headings exist', () => {
+    it('renders a standalone inspector quick-entry at the edge when there are no headings', () => {
+      const html = renderToStaticMarkup(
+        <DocumentOutline editor={null} isOpen={false} onOpen={() => {}} />,
+      );
+      expect(html).toContain('data-testid="floating-outline-minimap"');
+      expect(html).toContain('aria-label="展开完整检查器"');
+      expect(html).not.toContain('sn-minimap-ticks');
+      expect(html).not.toContain('sn-minimap-preview');
+    });
+
+    it('renders page navigation from actual headings when the inspector is closed', () => {
       const mockEditor: any = {
         state: {
           doc: {
@@ -168,16 +179,17 @@ describe('DocumentOutline System Unit Tests', () => {
       };
 
       const html = renderToStaticMarkup(<DocumentOutline editor={mockEditor} isOpen={false} />);
-      expect(html).toContain('data-testid="floating-outline-minimap"');
+      expect(html).toContain('aria-label="本页目录"');
+      expect(html).not.toContain('role="progressbar"');
       expect(html).toContain('总览');
     });
 
-    it('renders navigation drawer and reading radar when isOpen is true', () => {
+    it('renders the inspector without a duplicate page navigation', () => {
       const html = renderToStaticMarkup(<DocumentOutline editor={null} isOpen={true} />);
       expect(html).toContain('role="navigation"');
       expect(html).toContain('aria-label="文档大纲导航"');
       expect(html).toContain('文档大纲');
-      expect(html).toContain('阅读进度');
+      expect(html).not.toContain('aria-label="本页目录"');
       expect(html).toContain('检索大纲章节...');
       expect(html).toContain('暂无大纲内容');
     });
@@ -203,7 +215,7 @@ describe('DocumentOutline System Unit Tests', () => {
       expect(html).toContain('技术路线选型');
       expect(html).toContain('H1');
       expect(html).toContain('H2');
-      expect(html).toContain('平滑定位');
+      expect(html).not.toContain('aria-label="本页目录"');
     });
 
     it('renders unified inspector tabs and isolates history tab when canViewHistory is false', () => {

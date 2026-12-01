@@ -208,6 +208,7 @@ model Attachment {
   fileSha256  String    @map("file_sha256") @db.VarChar(64)
   createdBy   String    @map("created_by") @db.VarChar(36)
   createdAt   DateTime  @default(now()) @map("created_at")
+  removedAt   DateTime? @map("removed_at")
 
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   document    Document? @relation(fields: [docId], references: [id], onDelete: SetNull)
@@ -215,6 +216,7 @@ model Attachment {
 
   @@index([docId], map: "idx_attachment_doc_id")
   @@index([workspaceId, fileSha256], map: "idx_attachment_sha")
+  @@index([removedAt, id], map: "idx_attachment_removed")
   @@map("attachment")
 }
 

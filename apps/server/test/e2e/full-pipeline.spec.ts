@@ -41,6 +41,7 @@ describe('SyncNote Full-Pipeline End-to-End Smoke & Acceptance (Task-24)', () =>
 
   const mockPrisma: any = {
     $queryRaw: jest.fn(async () => []),
+    attachment: { findMany: jest.fn(async () => []) },
     $connect: jest.fn(),
     $disconnect: jest.fn(),
     user: {

@@ -84,6 +84,7 @@ export class KnowledgeBaseStore {
   private sessionGeneration = 0;
   private initPromise: Promise<void> | null = null;
   private titleUpdates = new Map<string, Promise<void>>();
+  private documentSaveBarriers = new Map<string, () => Promise<void>>();
   private tree: ExtendedDocNode[] = [];
   private workspaces: WorkspaceSummary[] = [];
   private activeWorkspaceId: string = '';
@@ -100,6 +101,7 @@ export class KnowledgeBaseStore {
   public prepareUser(userId: string): void {
     if (this.storageUserId === userId) return;
     this.sessionGeneration++;
+    this.documentSaveBarriers.clear();
     this.initPromise = null;
     this.storageUserId = userId;
     this.storageKey = `${STORAGE_KEY}:${userId}`;
@@ -119,6 +121,7 @@ export class KnowledgeBaseStore {
 
   public suspendUser(): void {
     this.sessionGeneration++;
+    this.documentSaveBarriers.clear();
     this.storageUserId = null;
     this.storageKey = null;
     this.initPromise = null;
@@ -1088,6 +1091,40 @@ export class KnowledgeBaseStore {
     return newTag;
   }
 
+  public async createDocumentTag(docId: string, name: string, color: string): Promise<void> {
+    const workspaceId = this.activeWorkspaceId;
+    const generation = this.sessionGeneration;
+    if (!workspaceId || !apiClient.getToken()) {
+      const localTag = this.tags.find((tag) => tag.name === name) ?? this.createTag(name, color);
+      this.attachTag(docId, localTag.id);
+      return;
+    }
+
+    let tag = this.tags.find((item) => item.name === name);
+    if (!tag) {
+      try {
+        tag = await apiClient.createTag(workspaceId, name, color);
+      } catch (error) {
+        if (!(error instanceof ApiRequestError) || error.status !== 409) throw error;
+        tag = (await apiClient.getTags(workspaceId)).find((item) => item.name === name);
+        if (!tag) throw error;
+      }
+    }
+    if (this.sessionGeneration !== generation || this.activeWorkspaceId !== workspaceId) return;
+    const createdTag = tag;
+    if (!this.tags.some((item) => item.id === createdTag.id)) {
+      this.tags.push(createdTag);
+      this.notify();
+    }
+    await apiClient.attachTag(docId, createdTag.id);
+    if (this.sessionGeneration !== generation || this.activeWorkspaceId !== workspaceId) return;
+    const doc = this.findDoc(docId);
+    if (doc && !doc.tags?.includes(createdTag.id)) {
+      doc.tags = [...(doc.tags ?? []), createdTag.id];
+      this.notify();
+    }
+  }
+
   public deleteTag(id: string): void {
     this.tags = this.tags.filter((t) => t.id !== id);
     this.notify();
@@ -1228,8 +1265,13 @@ export class KnowledgeBaseStore {
   }
 
   public async loadVersions(docId: string): Promise<DocumentVersionDetail[]> {
+    const generation = this.sessionGeneration;
+    const previous = this.versions[docId];
     try {
       const summaries = await apiClient.getVersions(docId);
+      if (generation !== this.sessionGeneration || previous !== this.versions[docId]) {
+        return this.versions[docId] || [];
+      }
       const existingMap = new Map((this.versions[docId] || []).map((v) => [v.id, v]));
       const details = summaries.map((summary) => ({
         ...summary,
@@ -1259,8 +1301,17 @@ export class KnowledgeBaseStore {
     }
   }
 
+  public registerDocumentSaveBarrier(docId: string, waitForSave: () => Promise<void>): () => void {
+    this.documentSaveBarriers.set(docId, waitForSave);
+    return () => {
+      if (this.documentSaveBarriers.get(docId) === waitForSave) this.documentSaveBarriers.delete(docId);
+    };
+  }
+
   public async createVersion(docId: string, changeNote: string): Promise<DocumentVersionDetail> {
     const generation = this.sessionGeneration;
+    await this.documentSaveBarriers.get(docId)?.();
+    if (generation !== this.sessionGeneration) throw new Error('会话已切换，请重新打开文稿。');
     let item: DocumentVersionDetail;
     try {
       const summary = await apiClient.createVersion(docId, changeNote);
@@ -1334,8 +1385,13 @@ export class KnowledgeBaseStore {
   }
 
   public async loadComments(docId: string): Promise<CommentDto[]> {
+    const generation = this.sessionGeneration;
+    const previous = this.comments[docId];
     try {
       const list = await apiClient.getComments(docId);
+      if (generation !== this.sessionGeneration || previous !== this.comments[docId]) {
+        return this.comments[docId] || [];
+      }
       this.comments[docId] = list;
       this.notify();
       return list;

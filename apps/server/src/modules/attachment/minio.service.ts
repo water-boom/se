@@ -43,11 +43,13 @@ export class MinioService {
     return this.client.presignedGetObject(this.bucket, fileKey, expirySeconds);
   }
 
-  async deleteObject(fileKey: string): Promise<void> {
+  async deleteObject(fileKey: string): Promise<boolean> {
     try {
       await this.client.removeObject(this.bucket, fileKey);
+      return true;
     } catch (err) {
       this.logger.warn(`Failed to delete object ${fileKey} from MinIO: ${(err as any)?.message}`);
+      return false;
     }
   }
 

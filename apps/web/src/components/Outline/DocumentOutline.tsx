@@ -4,6 +4,7 @@ import {
   ListTree,
   Search,
   X,
+  PanelRight,
   ChevronDown,
   ChevronRight,
   BookOpen,
@@ -51,6 +52,16 @@ export interface OutlineHeading {
   pos: number;
 }
 
+const HEADING_SCROLL_OFFSET = 24;
+const HEADING_ACTIVE_OFFSET = 96;
+const SCROLL_EPSILON = 2;
+
+const INSPECTOR_WIDTH_KEY = 'noter.inspectorWidth';
+const MIN_INSPECTOR_WIDTH = 248;
+const MAX_INSPECTOR_WIDTH = 480;
+const clampInspectorWidth = (width: number) =>
+  Math.max(MIN_INSPECTOR_WIDTH, Math.min(MAX_INSPECTOR_WIDTH, width));
+
 export type InspectorTab = 'outline' | 'comments' | 'history' | 'info';
 
 /**
@@ -94,9 +105,9 @@ export function calculateReadingProgress(
   scrollTop: number,
   scrollHeight: number,
   clientHeight: number,
-): number {
+): number | null {
   const maxScroll = scrollHeight - clientHeight;
-  if (maxScroll <= 0) return 100;
+  if (maxScroll <= SCROLL_EPSILON) return null;
   const progress = (scrollTop / maxScroll) * 100;
   return Math.min(100, Math.max(0, Math.round(progress)));
 }
@@ -120,6 +131,7 @@ export interface DocumentOutlineProps {
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
   onOpenVersionSheet?: (versionId?: string | null, showDiff?: boolean) => void;
+  showPageOutline?: boolean;
   onOpen?: () => void;
   onClose?: () => void;
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
@@ -175,6 +187,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   onSelectDoc,
   onNavigateHome,
   onOpenVersionSheet,
+  showPageOutline = true,
   onOpen,
   onClose,
   scrollContainerRef,
@@ -198,10 +211,27 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
-  const [readingProgress, setReadingProgress] = useState(0);
-  const [collapsedH2Ids, setCollapsedH2Ids] = useState<Set<string>>(new Set());
+  const [readingProgress, setReadingProgress] = useState<number | null>(null);
   const [minimapHovered, setMinimapHovered] = useState(false);
-  const rafIdRef = useRef<number | null>(null);
+  const [collapsedH2Ids, setCollapsedH2Ids] = useState<Set<string>>(new Set());
+  const activeJump = useRef<{ id: string; top: number; arrived: boolean } | null>(null);
+  const [inspectorWidth, setInspectorWidth] = useState(() => {
+    try {
+      const stored = Number(localStorage.getItem(INSPECTOR_WIDTH_KEY));
+      return stored > 0 ? clampInspectorWidth(stored) : 288;
+    } catch {
+      return 288;
+    }
+  });
+  const resizeStart = useRef<{ x: number; width: number } | null>(null);
+
+  const resizeInspector = (width: number, persist = false) => {
+    const nextWidth = clampInspectorWidth(width);
+    setInspectorWidth(nextWidth);
+    if (persist) {
+      try { localStorage.setItem(INSPECTOR_WIDTH_KEY, String(nextWidth)); } catch {}
+    }
+  };
 
   // Comments, versions, lineage & audit state synchronized with kbStore
   const [comments, setComments] = useState<CommentDto[]>(() =>
@@ -263,6 +293,41 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     return kbStore.subscribe(sync);
   }, [docId, canViewHistory]);
 
+  useEffect(() => {
+    if (!docId || !isOpen || !apiClient.getToken() || !['comments', 'history'].includes(activeTab)) return;
+    let busy = false;
+    let disposed = false;
+    const refresh = async () => {
+      if (busy || disposed || document.visibilityState === 'hidden' || !navigator.onLine) return;
+      busy = true;
+      try {
+        if (activeTab === 'comments') {
+          await kbStore.loadComments(docId);
+        } else if (canViewHistory) {
+          const [, logs] = await Promise.all([
+            kbStore.loadVersions(docId),
+            apiClient.getDocumentAuditLogs(docId),
+          ]);
+          if (!disposed) setAuditLogs(logs.slice(0, 12));
+        }
+      } catch {
+        // Keep the last loaded panel and try again on the next refresh.
+      } finally {
+        busy = false;
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(refresh, 5000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [docId, isOpen, activeTab, canViewHistory]);
+
   // 1. Scan headings on editor mount and updates
   useEffect(() => {
     if (!editor) return;
@@ -277,114 +342,103 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
 
     updateHeadings();
     editor.on('update', updateHeadings);
-    editor.on('transaction', updateHeadings);
 
-    return () => {
-      editor.off('update', updateHeadings);
-      editor.off('transaction', updateHeadings);
-    };
+    return () => { editor.off('update', updateHeadings); };
   }, [editor]);
 
-  // 2. Two-way ScrollSpy & reading progress tracking
+  const getScrollContainer = useCallback(() =>
+    scrollContainerRef?.current ?? editor?.view.dom.closest<HTMLElement>('.overflow-y-auto'),
+  [editor, scrollContainerRef]);
+
   useEffect(() => {
-    if (!editor) return;
+    const container = getScrollContainer();
+    if (!editor || !container) return;
+    const headingNodes = headings.flatMap((heading) => {
+      const element = editor.view.nodeDOM(heading.pos);
+      return element instanceof HTMLElement ? [{ id: heading.id, element }] : [];
+    });
+    let frame: number | undefined;
 
-    const findContainer = (): HTMLElement | null => {
-      if (scrollContainerRef?.current) return scrollContainerRef.current;
-      if (typeof editor.view?.dom?.closest === 'function') {
-        const parentScroll = editor.view.dom.closest('.overflow-y-auto') as HTMLElement | null;
-        if (parentScroll) return parentScroll;
-      }
-      return null;
-    };
+    const updateReadingPosition = () => {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        const { scrollTop, scrollHeight, clientHeight } = container;
+        setReadingProgress(calculateReadingProgress(scrollTop, scrollHeight, clientHeight));
 
-    const container = findContainer();
-    if (!container) return;
-
-    const handleScroll = () => {
-      if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
-
-      rafIdRef.current = requestAnimationFrame(() => {
-        const progress = calculateReadingProgress(
-          container.scrollTop,
-          container.scrollHeight,
-          container.clientHeight,
-        );
-        setReadingProgress(progress);
-
-        if (!editor.view?.dom) return;
-        const headingElements = Array.from(
-          editor.view.dom.querySelectorAll<HTMLElement>('h1, h2, h3'),
-        );
-        if (headingElements.length === 0) return;
-
-        const containerRect = container.getBoundingClientRect();
-        let currentActive: OutlineHeading | null = null;
-
-        for (let i = 0; i < headingElements.length; i++) {
-          const el = headingElements[i];
-          const rect = el.getBoundingClientRect();
-          if (rect.top - containerRect.top <= 140) {
-            const headingText = (el.textContent || '').trim();
-            const matched = headings.find((h) => h.text === headingText);
-            if (matched) currentActive = matched;
-          } else {
-            break;
+        const jump = activeJump.current;
+        if (jump) {
+          const atDestination = Math.abs(jump.top - scrollTop) <= SCROLL_EPSILON;
+          if (atDestination) jump.arrived = true;
+          if ((atDestination || !jump.arrived) && headingNodes.some((heading) => heading.id === jump.id)) {
+            setActiveHeadingId(jump.id);
+            return;
           }
+          activeJump.current = null;
         }
 
-        if (currentActive) {
-          setActiveHeadingId(currentActive.id);
-        } else if (headings.length > 0 && container.scrollTop < 60) {
-          setActiveHeadingId(headings[0].id);
+        const activationY = container.getBoundingClientRect().top + HEADING_ACTIVE_OFFSET;
+        let currentId: string | null = null;
+        for (const { id, element } of headingNodes) {
+          if (element.getBoundingClientRect().top > activationY) break;
+          currentId = id;
         }
+        const atBottom = scrollHeight - clientHeight > SCROLL_EPSILON &&
+          scrollHeight - clientHeight - scrollTop <= SCROLL_EPSILON;
+        if (atBottom && headingNodes.length) currentId = headingNodes[headingNodes.length - 1].id;
+        setActiveHeadingId(currentId);
       });
     };
+    const interruptJump = () => {
+      activeJump.current = null;
+      updateReadingPosition();
+    };
+    const finishScroll = () => {
+      const jump = activeJump.current;
+      if (jump && Math.abs(jump.top - container.scrollTop) > SCROLL_EPSILON) interruptJump();
+    };
 
-    container.addEventListener('scroll', handleScroll, { passive: true });
-    handleScroll();
+    container.addEventListener('scroll', updateReadingPosition, { passive: true });
+    container.addEventListener('scrollend', finishScroll);
+    container.addEventListener('wheel', interruptJump, { passive: true });
+    container.addEventListener('pointerdown', interruptJump, { passive: true });
+    container.addEventListener('keydown', interruptJump);
+    const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateReadingPosition);
+    sizeObserver?.observe(container);
+    sizeObserver?.observe(editor.view.dom.closest('.sn-editor-canvas') ?? editor.view.dom);
+    const cover = container.querySelector('.cover-stage');
+    if (cover) sizeObserver?.observe(cover);
+    updateReadingPosition();
 
     return () => {
-      container.removeEventListener('scroll', handleScroll);
-      if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
+      container.removeEventListener('scroll', updateReadingPosition);
+      container.removeEventListener('scrollend', finishScroll);
+      container.removeEventListener('wheel', interruptJump);
+      container.removeEventListener('pointerdown', interruptJump);
+      container.removeEventListener('keydown', interruptJump);
+      sizeObserver?.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
     };
-  }, [editor, isOpen, headings, scrollContainerRef]);
+  }, [editor, headings, getScrollContainer]);
 
-  const handleHeadingClick = useCallback(
-    (heading: OutlineHeading) => {
-      if (!editor || !editor.view) return;
-      let domNode: HTMLElement | null = null;
-
-      try {
-        const node = editor.view.nodeDOM(heading.pos);
-        if (node instanceof HTMLElement) domNode = node;
-        else if (node && (node as any).parentElement) domNode = (node as any).parentElement;
-      } catch {
-        // Fallback
-      }
-
-      if (!domNode && editor.view.dom) {
-        const elements = editor.view.dom.querySelectorAll<HTMLElement>('h1, h2, h3');
-        for (const el of Array.from(elements)) {
-          if ((el.textContent || '').trim() === heading.text) {
-            domNode = el;
-            break;
-          }
-        }
-      }
-
-      if (domNode) {
-        domNode.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        domNode.classList.remove('heading-pulsing');
-        void domNode.offsetWidth;
-        domNode.classList.add('heading-pulsing');
-        setTimeout(() => domNode?.classList.remove('heading-pulsing'), 1600);
-      }
-
-      setActiveHeadingId(heading.id);
-    },
-    [editor],
-  );
+  const handleHeadingClick = useCallback((heading: OutlineHeading) => {
+    const container = getScrollContainer();
+    const element = editor?.view.nodeDOM(heading.pos);
+    if (!container || !(element instanceof HTMLElement)) return;
+    const desiredTop = container.scrollTop + element.getBoundingClientRect().top -
+      container.getBoundingClientRect().top - HEADING_SCROLL_OFFSET;
+    const top = Math.max(0, Math.min(desiredTop, container.scrollHeight - container.clientHeight));
+    activeJump.current = {
+      id: heading.id,
+      top,
+      arrived: Math.abs(top - container.scrollTop) <= SCROLL_EPSILON,
+    };
+    setActiveHeadingId(heading.id);
+    container.scrollTo({
+      top,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }, [editor, getScrollContainer]);
 
   const toggleH2Collapse = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -514,114 +568,145 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     }
   };
 
-  // Collapsed state: render floating reading Minimap HUD when document has headings
-  if (!isOpen) {
-    if (headings.length === 0) return null;
+  const progress = readingProgress !== null && (
+    <div
+      className={cn('sn-reading-progress', isOpen && 'sn-reading-progress-with-inspector')}
+      style={{ '--sn-inspector-width': `${inspectorWidth}px` } as React.CSSProperties}
+      role="progressbar"
+      aria-label="阅读进度"
+      aria-valuenow={readingProgress}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <div style={{ transform: `scaleX(${readingProgress / 100})` }} />
+    </div>
+  );
 
+  if (!isOpen) {
     return (
-      <div
-        role="navigation"
-        aria-label="悬浮阅读目录导航"
-        data-testid="floating-outline-minimap"
-        onMouseEnter={() => setMinimapHovered(true)}
-        onMouseLeave={() => setMinimapHovered(false)}
-        className="hidden md:flex fixed right-4 top-1/2 -translate-y-1/2 z-30 flex-col items-end gap-1.5 select-none"
-      >
-        <div className="flex flex-col items-end gap-1.5 rounded-xl border border-line bg-[var(--nt-popover)] px-2 py-2.5 shadow-ambient backdrop-blur-md">
-          {onOpen && (
-            <Tooltip>
-              <TooltipTrigger asChild>
+      <>
+        {progress}
+        {showPageOutline && (headings.length > 0 || onOpen) && (
+          <nav
+            className="sn-outline-minimap"
+            aria-label={headings.length > 0 ? '本页目录' : '上下文检查器快捷入口'}
+            data-testid="floating-outline-minimap"
+            onMouseEnter={() => setMinimapHovered(true)}
+            onMouseLeave={() => setMinimapHovered(false)}
+            onFocus={() => setMinimapHovered(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setMinimapHovered(false);
+              }
+            }}
+          >
+            <div className="sn-minimap-strip">
+              {onOpen && (
                 <button
                   type="button"
+                  className="sn-minimap-open"
                   onClick={onOpen}
-                  className="mb-0.5 flex h-5 w-5 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-hover hover:text-ink"
-                  aria-label="展开右侧检查器"
+                  title="展开完整检查器"
+                  aria-label="展开完整检查器"
                 >
-                  <ListTree size={12} />
+                  <ListTree size={12} strokeWidth={1.75} />
                 </button>
-              </TooltipTrigger>
-              <TooltipContent side="left">展开上下文检查器</TooltipContent>
-            </Tooltip>
-          )}
-          {(headings.length > 0 ? headings.slice(0, 20) : []).map((h) => {
-            const isActive = activeHeadingId === h.id;
-            const widthClass = h.level === 1 ? 'w-4' : h.level === 2 ? 'w-2.5' : 'w-1.5';
-            return (
-              <button
-                key={h.id}
-                type="button"
-                onClick={() => handleHeadingClick(h)}
-                title={h.text}
-                aria-label={`跳转到 ${h.text}`}
-                className="group flex items-center justify-end py-0.5 pl-1"
-              >
-                <span
-                  className={cn(
-                    'block h-[2px] rounded-full transition-all',
-                    isActive
-                      ? 'w-5 bg-accent'
-                      : cn(widthClass, 'bg-ink-subtle/40 group-hover:bg-ink/70'),
-                  )}
-                />
-              </button>
-            );
-          })}
-          {headings.length === 0 && (
-            <div className="h-3 w-3 rounded-full border border-line-strong" />
-          )}
-        </div>
-
-        {minimapHovered && (
-          <div className="nt-popover absolute right-full top-1/2 mr-2.5 max-h-[340px] w-60 -translate-y-1/2 overflow-y-auto p-3 text-xs">
-            <div className="mb-2 flex items-center justify-between border-b border-line pb-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
-                章节快速导览
-              </span>
-              <span className="font-mono-tabular text-[10.5px] font-semibold text-accent">
-                {readingProgress}%
-              </span>
-            </div>
-            {headings.length === 0 ? (
-              <p className="py-3 text-center text-[11px] text-ink-subtle">暂无章节标题</p>
-            ) : (
-              <div className="space-y-0.5">
-                {headings.map((h) => {
-                  const isActive = activeHeadingId === h.id;
-                  const indent = h.level === 1 ? 'pl-1.5' : h.level === 2 ? 'pl-4' : 'pl-6';
-                  return (
-                    <button
-                      key={h.id}
-                      type="button"
-                      onClick={() => handleHeadingClick(h)}
-                      className={cn(
-                        'w-full truncate rounded-md py-1 pr-2 text-left transition-colors',
-                        indent,
-                        isActive
-                          ? 'bg-accent-soft font-semibold text-accent'
-                          : 'text-ink-muted hover:bg-hover hover:text-ink',
-                      )}
-                    >
-                      {h.text}
-                    </button>
-                  );
-                })}
+              )}
+              {headings.length > 0 && (
+              <div className="sn-minimap-ticks" aria-hidden="true">
+                {headings.slice(0, 24).map((heading) => (
+                  <button
+                    key={heading.id}
+                    type="button"
+                    tabIndex={-1}
+                    data-level={heading.level}
+                    data-active={heading.id === activeHeadingId ? 'true' : undefined}
+                    title={heading.text}
+                    onClick={() => handleHeadingClick(heading)}
+                  >
+                    <span />
+                  </button>
+                ))}
               </div>
+              )}
+            </div>
+            {headings.length > 0 && (
+            <div className="sn-minimap-preview" data-open={minimapHovered ? 'true' : undefined}>
+              <div className="sn-minimap-preview-head">
+                <span>快速目录跳转</span>
+                {readingProgress !== null && (
+                  <span className="sn-minimap-progress">{readingProgress}%</span>
+                )}
+              </div>
+              <ol>
+                {headings.map((heading) => (
+                  <li key={heading.id}>
+                    <button
+                      type="button"
+                      data-level={heading.level}
+                      aria-current={heading.id === activeHeadingId ? 'location' : undefined}
+                      onClick={() => handleHeadingClick(heading)}
+                    >
+                      {heading.text}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </div>
             )}
-          </div>
+          </nav>
         )}
-      </div>
+      </>
     );
   }
 
   return (
-    <aside
-      role="navigation"
-      aria-label="文档大纲导航"
-      className={cn(
-        'sn-document-outline z-20 flex h-full w-[288px] shrink-0 flex-col border-l border-line bg-sidebar select-none',
-        className,
-      )}
-    >
+    <>
+      {progress}
+      <aside
+        role="navigation"
+        aria-label="文档大纲导航"
+        className={cn(
+          'sn-document-outline z-20 flex h-full shrink-0 flex-col border-l border-line bg-sidebar select-none',
+          className,
+        )}
+        style={{ '--sn-inspector-width': `${inspectorWidth}px` } as React.CSSProperties}
+      >
+      <div
+        className="sn-inspector-resize"
+        role="separator"
+        aria-label="调整检查器宽度"
+        aria-orientation="vertical"
+        aria-valuemin={MIN_INSPECTOR_WIDTH}
+        aria-valuemax={MAX_INSPECTOR_WIDTH}
+        aria-valuenow={inspectorWidth}
+        tabIndex={0}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          resizeStart.current = { x: event.clientX, width: inspectorWidth };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const start = resizeStart.current;
+          if (start) resizeInspector(start.width + start.x - event.clientX);
+        }}
+        onPointerUp={(event) => {
+          const start = resizeStart.current;
+          resizeStart.current = null;
+          if (start) resizeInspector(start.width + start.x - event.clientX, true);
+        }}
+        onPointerCancel={() => {
+          if (resizeStart.current) resizeInspector(resizeStart.current.width);
+          resizeStart.current = null;
+        }}
+        onLostPointerCapture={() => { resizeStart.current = null; }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          resizeInspector(inspectorWidth + (event.key === 'ArrowLeft' ? 16 : -16), true);
+        }}
+      />
       <Tabs
         value={activeTab}
         onValueChange={(v) => setTab(v as InspectorTab)}
@@ -642,10 +727,10 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                     onClick={onClose}
                     aria-label="收起上下文检查器"
                   >
-                    <X size={13} />
+                    <PanelRight size={13} strokeWidth={1.5} />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>收起抽屉，切换右侧微缩刻度尺</TooltipContent>
+                <TooltipContent>收起右侧检查器</TooltipContent>
               </Tooltip>
             )}
           </div>
@@ -668,26 +753,12 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
         {/* TAB 1: DYNAMIC OUTLINE */}
         <TabsContent value="outline" className="flex min-h-0 flex-1 flex-col">
           <span className="sr-only">文档大纲</span>
-          <div className="border-b border-line px-3.5 py-2.5">
-            <div className="mb-1.5 flex items-center justify-between text-[11px]">
-              <span className="font-medium text-ink">阅读进度</span>
-              <span className="font-mono-tabular font-semibold text-accent">
-                {readingProgress}%
-              </span>
-            </div>
-            <div className="mb-1.5 h-[2px] w-full overflow-hidden rounded-full bg-line">
-              <div
-                className="h-full rounded-full bg-accent transition-all duration-150"
-                style={{ width: `${readingProgress}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[10.5px] text-ink-subtle">
-              <span className="flex items-center gap-1">
-                <BookOpen size={10} />
-                预计阅读 {estimatedReadTime} 分钟
-              </span>
-              <span className="font-mono-tabular">{headings.length} 章节</span>
-            </div>
+          <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5 text-[11px] text-ink-muted">
+            <span className="flex items-center gap-1">
+              <BookOpen size={11} />
+              预计阅读 {estimatedReadTime} 分钟
+            </span>
+            <span className="font-mono-tabular">{headings.length} 节</span>
           </div>
 
           <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
@@ -735,7 +806,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   <p className="text-[11px] leading-relaxed text-ink-subtle">
                     {searchQuery
                       ? '尝试使用更短的关键词'
-                      : '在正文中使用 / 插入 H1 / H2 / H3 标题，此处将自动建立建筑标尺大纲'}
+                      : '在正文中添加标题后，会在这里显示。'}
                   </p>
                 </div>
               ) : (
@@ -766,6 +837,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                         key={heading.id}
                         role="button"
                         tabIndex={0}
+                        aria-current={isActive ? 'location' : undefined}
                         onClick={() => handleHeadingClick(heading)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
@@ -816,12 +888,6 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
               )}
             </div>
           </ScrollArea>
-          <div className="flex items-center justify-between border-t border-line px-3.5 py-2 text-[10px] text-ink-subtle">
-            <span>点击快速直达正文</span>
-            <span className="font-mono-tabular rounded bg-hover px-1.5 py-0.5 text-[9.5px] text-ink-muted">
-              平滑定位
-            </span>
-          </div>
         </TabsContent>
 
         {/* TAB 2: MARGIN COMMENTS & CHRONOLOGICAL TIMESTAMPS */}
@@ -853,9 +919,15 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                 已解决
               </button>
             </div>
-            <span className="font-mono-tabular text-[11px] text-ink-subtle">
-              {visibleComments.length} 条
-            </span>
+            {canViewHistory && canEdit && !isLocked ? (
+              <button
+                type="button"
+                onClick={() => { setCreatingSnapshot(true); setTab('history'); }}
+                className="rounded px-1.5 py-1 text-[11px] text-ink-muted hover:bg-hover hover:text-ink"
+              >保存评审快照</button>
+            ) : (
+              <span className="font-mono-tabular text-[11px] text-ink-subtle">{visibleComments.length} 条</span>
+            )}
           </div>
 
           {docNode && (
@@ -962,7 +1034,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                 className="w-full resize-none rounded-md border border-line bg-surface p-2.5 text-xs leading-relaxed text-ink placeholder:text-ink-subtle focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent-soft"
               />
               <div className="flex items-center justify-between">
-                <span className="text-[10.5px] text-ink-subtle">边读边评 · 实时同步</span>
+                <span className="text-[10.5px] text-ink-subtle">打开批注时自动更新</span>
                 <Button
                   type="submit"
                   variant="accent"
@@ -1031,7 +1103,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                       size="sm"
                       disabled={!snapshotNote.trim() || historyBusy}
                     >
-                      保存节点
+                      {historyBusy ? '正在保存…' : '保存节点'}
                     </Button>
                   </div>
                 </form>
@@ -1305,6 +1377,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
           </ScrollArea>
         </TabsContent>
       </Tabs>
-    </aside>
+      </aside>
+    </>
   );
 };

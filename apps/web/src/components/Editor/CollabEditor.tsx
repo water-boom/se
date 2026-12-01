@@ -1,12 +1,12 @@
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import Collaboration from '@tiptap/extension-collaboration';
 import CollaborationCaret from '@tiptap/extension-collaboration-caret';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import MarkdownIt from 'markdown-it';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import { Code } from 'lucide-react';
+import { Code, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { CommentDto, DocPermission, UserRole } from '@syncnote/shared';
 import { kbStore, LockState, BreadcrumbItem, TagItem } from '../../services/knowledgeBaseStore';
@@ -16,7 +16,7 @@ import { buildContentExtensions } from './extensions';
 import { DocumentOutline, InspectorTab } from '../Outline/DocumentOutline';
 import { markdownToHtml } from './markdownToHtml';
 import { DocumentMetaBar } from './DocumentMetaBar';
-import { SlashMenu, SlashCommandItem } from './SlashMenu';
+import { SlashMenu, type SlashAnchor, type SlashCommandItem } from './SlashMenu';
 import { BubbleToolbar } from './BubbleToolbar';
 import { BlockDragHandle } from './BlockDragHandle';
 import { getTopLevelBlockRanges } from './blockReorder';
@@ -65,6 +65,7 @@ export interface CollabEditorProps {
   onOpenComments?: () => void;
   onOpenAudit?: () => void;
   onOpenAttachments?: () => void;
+  onAttachmentsUploaded?: (hasStandaloneFiles: boolean) => void;
   onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
   commentCount?: number;
   onSelectDoc?: (docId: string) => void;
@@ -101,6 +102,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onOpenComments: _onOpenComments,
   onOpenAudit,
   onOpenAttachments,
+  onAttachmentsUploaded,
   onExport,
   commentCount: _commentCount = 0,
   onSelectDoc,
@@ -116,16 +118,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [isSynced, setIsSynced] = useState<boolean>(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const savedVector = useRef<number[] | null>(null);
+  const savedSnapshot = useRef<Y.Snapshot | null>(null);
 
   useEffect(() => {
-    savedVector.current = null;
+    savedSnapshot.current = null;
     const changed = () => {
-      const local = Y.encodeStateVector(internalYdoc);
-      const ack = savedVector.current;
-      setIsSaving(
-        !ack || local.length !== ack.length || local.some((byte, index) => byte !== ack[index]),
-      );
+      const ack = savedSnapshot.current;
+      setIsSaving(!ack || !Y.equalSnapshots(Y.snapshot(internalYdoc), ack));
     };
     internalYdoc.on('update', changed);
     return () => internalYdoc.off('update', changed);
@@ -158,20 +157,21 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [lockPopoverOpen, setLockPopoverOpen] = useState(false);
 
   const [showSlashMenu, setShowSlashMenu] = useState(false);
-  const [slashMenuPos, setSlashMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [slashMenuPos, setSlashMenuPos] = useState<SlashAnchor | null>(null);
+  const [manualInsertPos, setManualInsertPos] = useState<number | null>(null);
+  const [tablePickerOnly, setTablePickerOnly] = useState(false);
   const [slashQuery, setSlashQuery] = useState('');
   const [slashStartPos, setSlashStartPos] = useState<number | null>(null);
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
   const [subSlashIndex, setSubSlashIndex] = useState<number | null>(null);
   const [isPlainEmptyParagraph, setIsPlainEmptyParagraph] = useState(true);
-  const [isOutlineOpen, setIsOutlineOpen] = useState(
-    () => typeof window === 'undefined' || window.innerWidth >= 1024,
-  );
+  const [isOutlineOpen, setIsOutlineOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('outline');
   const [watermarkEnabled, setWatermarkEnabled] = useState(false);
   const canvasScrollRef = useRef<HTMLDivElement>(null);
 
-  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isUploadingAttachment, setIsUploadingAttachment] = useState(false);
+  const uploadInFlight = useRef(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mdImportInputRef = useRef<HTMLInputElement>(null);
@@ -428,13 +428,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         const message = JSON.parse(payload);
         if (message.type === 'DOCUMENT_SAVE_FAILED') setSaveFailed(true);
         if (message.type === 'DOCUMENT_SAVE_RECOVERED') setSaveFailed(false);
-        if (message.type === 'DOCUMENT_SAVED' && Array.isArray(message.stateVector)) {
-          savedVector.current = message.stateVector;
-          const local = Y.encodeStateVector(internalYdoc);
-          setIsSaving(
-            local.length !== message.stateVector.length ||
-              local.some((byte, index) => byte !== message.stateVector[index]),
-          );
+        if (message.type === 'DOCUMENT_SAVED' && Array.isArray(message.snapshot)) {
+          const ack = Y.decodeSnapshot(Uint8Array.from(message.snapshot));
+          savedSnapshot.current = ack;
+          setIsSaving(!Y.equalSnapshots(Y.snapshot(internalYdoc), ack));
         }
         if (message.type === 'DOC_LOCKED' || message.type === 'DOC_UNLOCKED') {
           kbStore.applyLockEvent(docId, message);
@@ -469,7 +466,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       if (!provider.awareness) return;
       const states = Array.from(provider.awareness.getStates().values());
       const users = states.map((s: any) => s.user).filter(Boolean) as CollabUser[];
-      setActiveUsers(users);
+      // 同一用户多标签页/重连残留会产生重复 awareness 条目，按 id（缺省按姓名）去重
+      const seen = new Set<string>();
+      const unique = users.filter((u) => {
+        const key = u.id || u.name;
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      setActiveUsers(unique);
     };
 
     provider.awareness.on('change', updateUsers);
@@ -507,6 +512,41 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     isLocked ||
     (token ? !isSynced : false);
 
+  useEffect(() => {
+    if (!token) return;
+    const waiting = new AbortController();
+    const unregister = kbStore.registerDocumentSaveBarrier(docId, async () => {
+      if (!provider?.isSynced || isEditorReadOnly) throw new Error('文稿当前无法保存快照。');
+      const ack = savedSnapshot.current;
+      if (ack && Y.equalSnapshots(Y.snapshot(internalYdoc), ack)) return;
+      const requiredUpdate = Y.encodeStateAsUpdate(internalYdoc);
+
+      await new Promise<void>((resolve, reject) => {
+        const finish = (error?: Error) => {
+          window.clearTimeout(timeout);
+          provider.off('stateless', checkSaved);
+          provider.off('disconnect', interrupted);
+          waiting.signal.removeEventListener('abort', interrupted);
+          if (error) reject(error);
+          else resolve();
+        };
+        const checkSaved = () => {
+          const persisted = savedSnapshot.current;
+          if (persisted && Y.snapshotContainsUpdate(persisted, requiredUpdate)) finish();
+        };
+        const interrupted = () => finish(new Error('协同连接已变化，请重新保存快照。'));
+        const timeout = window.setTimeout(() => finish(new Error('正文尚未保存，请稍后重试。')), 12000);
+        waiting.signal.addEventListener('abort', interrupted, { once: true });
+        provider.on('stateless', checkSaved);
+        provider.on('disconnect', interrupted);
+      });
+    });
+    return () => {
+      waiting.abort();
+      unregister();
+    };
+  }, [docId, internalYdoc, isEditorReadOnly, provider, token]);
+
   const [charCount, setCharCount] = useState<number>(0);
   const [showFormattingBar, setShowFormattingBar] = useState(false);
   const [isFullWidth, setIsFullWidth] = useState<boolean>(() => {
@@ -527,17 +567,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       } catch {}
       return next;
     });
-  }, []);
-
-  useEffect(() => {
-    const handleScroll = (e: Event) => {
-      if (e.target instanceof Element && e.target.closest('[data-slash-menu="true"]')) {
-        return;
-      }
-      setShowSlashMenu(false);
-    };
-    window.addEventListener('scroll', handleScroll, true);
-    return () => window.removeEventListener('scroll', handleScroll, true);
   }, []);
 
   const showSlashMenuRef = useRef(showSlashMenu);
@@ -639,12 +668,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         const text = ed.getText();
         if (text !== undefined) kbStore.updateContentMd(docId, text);
 
+        if (!ed.isFocused) return;
         const { from } = ed.state.selection;
         const resolved = ed.state.doc.resolve(from);
         const lineStart = resolved.start();
         const textBefore = ed.state.doc.textBetween(lineStart, from, '\n', '\0');
         const lastSlashIndex = textBefore.lastIndexOf('/');
-        if (lastSlashIndex !== -1) {
+        if (lastSlashIndex === 0 || (lastSlashIndex > 0 && /\s/.test(textBefore[lastSlashIndex - 1]))) {
           const query = textBefore.slice(lastSlashIndex + 1);
           if (!/\s/.test(query)) {
             const slashPos = lineStart + lastSlashIndex;
@@ -655,16 +685,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             if (domSelection && domSelection.rangeCount > 0) {
               const rect = domSelection.getRangeAt(0).getBoundingClientRect();
               if (rect && rect.top > 0) {
-                const spaceBelow = window.innerHeight - rect.bottom;
-                const menuH = 340;
-                const top =
-                  spaceBelow >= 240
-                    ? rect.bottom + 8
-                    : Math.max(60, Math.min(rect.bottom + 8, window.innerHeight - menuH - 12));
-                setSlashMenuPos({
-                  top,
-                  left: Math.min(window.innerWidth - 290, Math.max(20, rect.left)),
-                });
+                setManualInsertPos(null);
+                setTablePickerOnly(false);
+                setSlashMenuPos(rect);
                 setShowSlashMenu(true);
                 return;
               }
@@ -680,9 +703,18 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     [internalYdoc, provider],
   );
 
+  const openAttachmentPicker = useCallback(() => {
+    if (isEditorReadOnly || uploadInFlight.current) return;
+    if (!token) {
+      setUploadError('请连接服务并登录后上传附件。');
+      return;
+    }
+    fileInputRef.current?.click();
+  }, [isEditorReadOnly, token]);
+
   const slashCommands: SlashCommandItem[] = useMemo(
-    () => buildSlashCommands(editor, () => fileInputRef.current?.click()),
-    [editor],
+    () => buildSlashCommands(editor, openAttachmentPicker),
+    [editor, openAttachmentPicker],
   );
 
   const flattenedSlashCommands: SlashCommandItem[] = useMemo(
@@ -708,19 +740,39 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     setSubSlashIndex(null);
   }, [slashQuery]);
 
+  const selectedCellTable = useEditorState({
+    editor,
+    selector: ({ editor: current }) => current?.isActive('table') ?? false,
+  });
+
+  const openInsertMenu = (anchor: SlashAnchor, insertPos: number | null, onlyTable = false) => {
+    setSlashStartPos(null);
+    setManualInsertPos(insertPos);
+    setTablePickerOnly(onlyTable);
+    setSlashQuery('');
+    setSelectedSlashIndex(0);
+    setSubSlashIndex(null);
+    setSlashMenuPos(anchor);
+    setShowSlashMenu(true);
+  };
+
   const executeSlashCommand = useCallback(
     (action: () => void) => {
-      if (!editor) return;
+      if (!editor?.isEditable) return;
       const { from } = editor.state.selection;
-      const deleteFrom = slashStartPos !== null ? slashStartPos : Math.max(0, from - 1);
-      editor.commands.deleteRange({ from: deleteFrom, to: from });
+      if (slashStartPos !== null && slashStartPos < from) {
+        editor.commands.deleteRange({ from: slashStartPos, to: from });
+      } else if (manualInsertPos !== null) {
+        const pos = Math.min(manualInsertPos, editor.state.doc.content.size);
+        editor.chain().insertContentAt(pos, { type: 'paragraph' }).setTextSelection(pos + 1).run();
+      }
       action();
       setShowSlashMenu(false);
       setSlashQuery('');
       setSlashStartPos(null);
       setSubSlashIndex(null);
     },
-    [editor, slashStartPos],
+    [editor, slashStartPos, manualInsertPos],
   );
 
   executeSlashCommandRef.current = executeSlashCommand;
@@ -944,34 +996,70 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     }
   };
 
-  const handleImageUpload = async (file: File | Blob, customName?: string) => {
-    if (!editor || isEditorReadOnly) return;
-    const wsId = kbStore.getActiveWorkspace()?.id || 'ws-default';
-    setIsUploadingImage(true);
+  const handleAttachmentUpload = async (files: File[]) => {
+    if (!editor || isEditorReadOnly || uploadInFlight.current || files.length === 0) return;
+    if (!token) {
+      setUploadError('请连接服务并登录后上传附件。');
+      return;
+    }
+
+    const workspaceId = kbStore.getActiveWorkspace()?.id;
+    uploadInFlight.current = true;
+    setIsUploadingAttachment(true);
     setUploadError(null);
+    const failures: string[] = [];
+    let uploaded = 0;
+    let hasStandaloneFiles = false;
     try {
-      const res = await apiClient.uploadImagePipeline(file, wsId, docId, customName);
-      editor
-        .chain()
-        .focus()
-        .insertContent({
-          type: 'image',
-          attrs: { src: res.fileUrl, alt: res.filename, attachmentId: res.attachmentId },
-        })
-        .run();
-    } catch (err: any) {
-      setUploadError(err?.message || '图片上传失败，请重试');
+      for (const file of files) {
+        if (editor.isDestroyed) break;
+        if (!editor.isEditable) {
+          failures.push('当前文档已切换为只读，剩余文件暂停上传。');
+          break;
+        }
+        let confirmed = false;
+        try {
+          const attachment = await apiClient.uploadAttachment(file, workspaceId, docId);
+          confirmed = true;
+          uploaded++;
+          if (!file.type.startsWith('image/')) {
+            hasStandaloneFiles = true;
+            continue;
+          }
+
+          const { downloadUrl } = await apiClient.getAttachmentDownloadUrl(attachment.attachmentId);
+          const inserted = !editor.isDestroyed && editor.isEditable && editor
+            .chain()
+            .focus()
+            .insertContent({
+              type: 'image',
+              attrs: { src: downloadUrl, alt: attachment.filename, attachmentId: attachment.attachmentId },
+            })
+            .run();
+          if (!inserted) hasStandaloneFiles = true;
+        } catch (err) {
+          if (confirmed) hasStandaloneFiles = true;
+          const reason = err instanceof Error ? err.message : '请重试';
+          failures.push(confirmed ? `${file.name} 已上传，插入图片失败：${reason}` : `${file.name}：${reason}`);
+        }
+      }
+      if (!editor.isDestroyed) {
+        if (uploaded > 0) {
+          onAttachmentsUploaded?.(hasStandaloneFiles);
+          toast.success(`已上传 ${uploaded} 个附件`);
+        }
+        if (failures.length > 0) setUploadError(failures.join('；'));
+      }
     } finally {
-      setIsUploadingImage(false);
+      uploadInFlight.current = false;
+      if (!editor.isDestroyed) setIsUploadingAttachment(false);
     }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      void handleImageUpload(file);
-      e.target.value = '';
-    }
+    const files = Array.from(e.currentTarget.files ?? []);
+    e.currentTarget.value = '';
+    void handleAttachmentUpload(files);
   };
 
   const handleCreateInlineComment = async (content: string) => {
@@ -1139,13 +1227,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       {!isEditorReadOnly && showFormattingBar && (
         <FormattingToolbar
           editor={editor}
-          isUploadingImage={isUploadingImage}
-          onTriggerImageUpload={() => fileInputRef.current?.click()}
+          isUploadingAttachment={isUploadingAttachment}
+          onTriggerAttachmentUpload={openAttachmentPicker}
+          onOpenTablePicker={(anchor) => openInsertMenu(anchor, null, true)}
         />
       )}
 
       {/* 3. Main Canvas & Outline */}
-      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+      <div className="sn-editor-workspace flex-1 flex min-h-0 overflow-hidden relative">
         <div ref={canvasScrollRef} className="flex-1 overflow-y-auto w-full relative">
           <BlockDragHandle
             editor={editor}
@@ -1156,14 +1245,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               const block = ranges[blockIndex];
               if (!block) return;
               const insertPos = block.pos + block.node.nodeSize;
-              editor.chain().focus().insertContentAt(insertPos, { type: 'paragraph' }).setTextSelection(insertPos + 1).run();
-              setSlashStartPos(insertPos + 1);
-              setSlashQuery('');
-              setSlashMenuPos({
-                top: Math.min(window.innerHeight - 320, anchorRect.bottom + 8),
-                left: Math.min(window.innerWidth - 270, anchorRect.right + 16),
-              });
-              setShowSlashMenu(true);
+              openInsertMenu(anchorRect, insertPos);
             }}
           />
           <div
@@ -1197,18 +1279,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             )}
           </div>
 
-          {isUploadingImage && (
-            <div className="bg-[var(--nt-accent-soft)] border-b border-[var(--nt-accent-border)] px-8 py-2 text-xs text-[var(--nt-ink)] flex items-center gap-2">
+          {isUploadingAttachment && (
+            <div role="status" className="bg-[var(--nt-accent-soft)] border-b border-[var(--nt-accent-border)] px-8 py-2 text-xs text-[var(--nt-ink)] flex items-center gap-2">
               <div className="w-3.5 h-3.5 border-2 border-[var(--nt-accent)] border-t-transparent rounded-full animate-spin" />
-              <span>正在通过 MinIO S3 上传图片（SHA-256 去重）…</span>
+              <span>正在上传附件…</span>
             </div>
           )}
           {uploadError && (
             <div className="bg-[var(--nt-accent-soft)] border-b border-[var(--nt-accent-border)] px-8 py-2 text-xs text-[var(--nt-accent)] flex items-center justify-between">
-              <span>图片上传异常：{uploadError}</span>
+              <span role="alert">附件上传提示：{uploadError}</span>
               <button
                 type="button"
                 onClick={() => setUploadError(null)}
+                aria-label="关闭附件上传提示"
                 className="font-bold px-1 hover:opacity-75"
               >
                 ×
@@ -1220,32 +1303,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             className={`sn-editor-canvas pl-14 pr-6 sm:pl-14 sm:pr-10 md:px-14 py-9 mx-auto w-full transition-[max-width] duration-200 ${
               isFullWidth ? 'max-w-[1040px]' : 'max-w-[740px]'
             }`}
-            onPaste={(e) => {
-              if (isEditorReadOnly) return;
-              const items = e.clipboardData?.items;
-              if (!items) return;
-              for (let i = 0; i < items.length; i++) {
-                if (items[i].type.startsWith('image/')) {
-                  const file = items[i].getAsFile();
-                  if (file) {
-                    e.preventDefault();
-                    void handleImageUpload(file, `pasted-image-${Date.now()}.png`);
-                    return;
-                  }
-                }
-              }
-            }}
-            onDragOver={(e) => {
-              if (!isEditorReadOnly && e.dataTransfer?.types?.includes('Files')) e.preventDefault();
-            }}
-            onDrop={(e) => {
-              if (isEditorReadOnly) return;
-              const file = e.dataTransfer?.files?.[0];
-              if (file && file.type.startsWith('image/')) {
-                e.preventDefault();
-                void handleImageUpload(file);
-              }
-            }}
           >
             <DocumentMetaBar
               docEmoji={docEmoji}
@@ -1279,6 +1336,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               onTitleEnter={() => editor?.commands.focus()}
               titleTextareaRef={titleTextareaRef}
               onAttachTag={(tagId) => kbStore.attachTag(docId, tagId)}
+              onCreateTag={(name, color) => kbStore.createDocumentTag(docId, name, color)}
               onDetachTag={(tagId) => kbStore.detachTag(docId, tagId)}
               onUnlock={() => void handleUnlock()}
             />
@@ -1287,16 +1345,67 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               className="relative min-h-[220px] pb-4"
               onMouseMove={handleEditorMouseMove}
               onClick={handleEditorClick}
+              onPasteCapture={(e) => {
+                const files = Array.from(e.clipboardData.files);
+                if (!files.length) return;
+                e.preventDefault();
+                e.stopPropagation();
+                void handleAttachmentUpload(files);
+              }}
+              onDragOverCapture={(e) => {
+                if (e.dataTransfer.types.includes('Files')) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = isEditorReadOnly ? 'none' : 'copy';
+                }
+              }}
+              onDropCapture={(e) => {
+                const files = Array.from(e.dataTransfer.files);
+                if (!files.length) return;
+                e.preventDefault();
+                e.stopPropagation();
+                void handleAttachmentUpload(files);
+              }}
             >
               {!isEditorReadOnly && isPlainEmptyParagraph && (
                 <span
                   aria-hidden="true"
                   className="pointer-events-none absolute left-0 top-[0.45rem] select-none text-[15.5px] leading-[1.82] text-ink-subtle/75"
                 >
-                  输入正文，或在行首键入 “/” 呼出排版指令…
+                  输入正文，或键入 / 插入内容
                 </span>
               )}
+              {selectedCellTable && !isEditorReadOnly && (
+                <div role="toolbar" aria-label="调整基础表格" className="sn-table-tools">
+                  <span>表格</span>
+                  <button type="button" onClick={() => editor.chain().focus().addRowAfter().run()}>加行</button>
+                  <button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()}>加列</button>
+                  <button type="button" disabled={!editor.can().deleteRow()} onClick={() => editor.chain().focus().deleteRow().run()}>删行</button>
+                  <button type="button" disabled={!editor.can().deleteColumn()} onClick={() => editor.chain().focus().deleteColumn().run()}>删列</button>
+                  <button type="button" onClick={() => editor.chain().focus().toggleHeaderRow().run()}>切换表头</button>
+                  <span className="hidden sm:inline">拖动列边缘可调整列宽</span>
+                </div>
+              )}
               <EditorContent editor={editor} />
+              {!isEditorReadOnly && (
+                <button
+                  type="button"
+                  className="mt-3 inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs text-ink-muted hover:bg-hover hover:text-ink"
+                  aria-haspopup="menu"
+                  onClick={(event) => {
+                    const last = editor.state.doc.lastChild;
+                    const end = editor.state.doc.content.size;
+                    if (last?.type.name === 'paragraph' && last.content.size === 0) {
+                      editor.commands.setTextSelection(Math.max(1, end - 1));
+                    }
+                    openInsertMenu(
+                      event.currentTarget,
+                      last?.type.name === 'paragraph' && last.content.size === 0 ? null : end,
+                    );
+                  }}
+                >
+                  <Plus size={14} /> 插入内容
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1320,6 +1429,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           onSelectDoc={onSelectDoc}
           onNavigateHome={onNavigateHome}
           onOpenVersionSheet={(verId, showDiff) => onOpenVersions?.(verId, showDiff)}
+          showPageOutline={!isFocusMode && !isFullWidth}
           onOpen={() => setIsOutlineOpen(true)}
           onClose={() => setIsOutlineOpen(false)}
           scrollContainerRef={canvasScrollRef}
@@ -1328,12 +1438,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
       {showSlashMenu && slashMenuPos && !isEditorReadOnly && (
         <SlashMenu
-          commands={filteredSlashCommands}
+          commands={tablePickerOnly ? (slashCommands.find((command) => command.id === 'table')?.children ?? []) : filteredSlashCommands}
           selectedIndex={selectedSlashIndex}
           activeSubIndex={subSlashIndex}
           position={slashMenuPos}
           query={slashQuery}
           onSelect={executeSlashCommand}
+          onDismiss={() => setShowSlashMenu(false)}
+          title={tablePickerOnly ? '基础表格尺寸' : undefined}
           onHoverIndex={setSelectedSlashIndex}
           onHoverSubIndex={setSubSlashIndex}
         />
@@ -1384,7 +1496,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       <input
         type="file"
         ref={fileInputRef}
-        accept="image/*"
+        multiple
         className="hidden"
         onChange={handleFileInputChange}
       />

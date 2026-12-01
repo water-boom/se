@@ -177,6 +177,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(() => initialModal === 'share');
   const { activeDrawer, versionFocus, setActiveDrawer, toggleDrawer, closeDrawer } = useDrawerStore();
+  const [attachmentListRevision, setAttachmentListRevision] = useState(0);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('');
   const [settingsOpen, setSettingsOpen] = useState(() => initialModal === 'settings');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(() => initialTab || 'general');
@@ -583,6 +584,10 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             onOpenComments={() => toggleDrawer('comments')}
             onOpenAudit={() => toggleDrawer('audit')}
             onOpenAttachments={() => toggleDrawer('attachments')}
+            onAttachmentsUploaded={(hasStandaloneFiles) => {
+              setAttachmentListRevision((revision) => revision + 1);
+              if (hasStandaloneFiles) setActiveDrawer('attachments');
+            }}
             onOpenSearch={() => setSearchOpen(true)}
             onExport={handleExport}
             commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
@@ -630,6 +635,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         canViewHistory={activeWorkspace?.role !== UserRole.VIEWER}
         canEdit={activeWorkspace?.role !== UserRole.VIEWER}
         isLocked={Boolean(selectedNode?.isLocked)}
+        attachmentListRevision={attachmentListRevision}
         onClose={closeDrawer}
         onVersionRestored={refreshTree}
       />
