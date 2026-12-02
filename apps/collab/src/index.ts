@@ -123,7 +123,15 @@ export function createCollabServer(
   let control: CollaborationControl | undefined;
   let controlRedis: Redis | undefined;
   let subscriber: Redis | undefined;
-  const savedVectors = new Map<string, number[]>();
+  const savedStates = new Map<string, string>();
+  const savedStateMessage = (doc: Y.Doc) => {
+    const snapshot = Y.snapshot(doc);
+    return JSON.stringify({
+      type: 'DOCUMENT_SAVED',
+      stateVector: Array.from(Y.encodeStateVector(snapshot.sv)),
+      snapshot: Array.from(Y.encodeSnapshot(snapshot)),
+    });
+  };
   const redisExtension = buildRedisExtension();
 
   const instance = Server.configure({
@@ -324,27 +332,23 @@ export function createCollabServer(
     async onLoadDocument(data) {
       const loaded = await store.loadDocument(data.documentName);
       store.bindDocument?.(data.document, loaded);
-      savedVectors.set(data.documentName, Array.from(Y.encodeStateVector(loaded)));
+      savedStates.set(data.documentName, savedStateMessage(loaded));
       return loaded;
     },
     async connected(data) {
-      const stateVector = savedVectors.get(data.documentName);
-      if (stateVector) {
-        data.connectionInstance.sendStateless(
-          JSON.stringify({ type: 'DOCUMENT_SAVED', stateVector }),
-        );
-      }
+      const saved = savedStates.get(data.documentName);
+      if (saved) data.connectionInstance.sendStateless(saved);
     },
     async beforeUnloadDocument(data) {
-      savedVectors.delete(data.documentName);
+      savedStates.delete(data.documentName);
     },
     async onStoreDocument(data) {
       if (data.instance && data.instance.documents.get(data.documentName) !== data.document) {
         return;
       }
-      const stateVector = Array.from(Y.encodeStateVector(data.document));
+      const saved = savedStateMessage(data.document);
       try {
-        await store.saveDocument(data.documentName, data.document);
+        if (await store.saveDocument(data.documentName, data.document) === false) return;
       } catch (error) {
         data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_FAILED' }));
         throw error;
@@ -352,9 +356,9 @@ export function createCollabServer(
       if (data.instance && data.instance.documents.get(data.documentName) !== data.document) {
         return;
       }
-      savedVectors.set(data.documentName, stateVector);
+      savedStates.set(data.documentName, saved);
       data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_RECOVERED' }));
-      data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVED', stateVector }));
+      data.document.broadcastStateless(saved);
     },
   });
 

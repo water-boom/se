@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { DocPermission, UserRole } from '@syncnote/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -63,10 +64,11 @@ export class DocumentPermissionGuard implements CanActivate {
     docOrId: string | any,
     user?: { userId?: string; id?: string },
     sharePayload?: { docId: string; permission: string },
+    db: Pick<Prisma.TransactionClient, 'document' | 'workspaceMember' | 'documentAcl'> = this.prisma,
   ): Promise<DocPermission> {
     let doc = docOrId;
     if (typeof docOrId === 'string') {
-      doc = await this.prisma.document.findUnique({ where: { id: docOrId } });
+      doc = await db.document.findUnique({ where: { id: docOrId } });
     }
 
     if (!doc || doc.isDeleted) {
@@ -83,7 +85,7 @@ export class DocumentPermissionGuard implements CanActivate {
       return DocPermission.NONE;
     }
 
-    const wsMember = await this.prisma.workspaceMember.findUnique({
+    const wsMember = await db.workspaceMember.findUnique({
       where: {
         workspaceId_userId: {
           workspaceId: doc.workspaceId,
@@ -107,7 +109,7 @@ export class DocumentPermissionGuard implements CanActivate {
     }
     const reversePathIds = [...pathIds].reverse();
 
-    const restrictedAncestors = await this.prisma.document.findMany({
+    const restrictedAncestors = await db.document.findMany({
       where: {
         id: { in: reversePathIds },
         isRestricted: true,
@@ -122,7 +124,7 @@ export class DocumentPermissionGuard implements CanActivate {
       const nearestRestrictedId = reversePathIds.find((id) => restrictedMap.has(id));
 
       if (nearestRestrictedId) {
-        const acl = await this.prisma.documentAcl.findUnique({
+        const acl = await db.documentAcl.findUnique({
           where: {
             docId_userId: {
               docId: nearestRestrictedId,
@@ -147,7 +149,7 @@ export class DocumentPermissionGuard implements CanActivate {
     }
 
     // 非受限文档优先检查是否存在显式单文档 ACL 覆盖
-    const docAcl = await this.prisma.documentAcl.findUnique({
+    const docAcl = await db.documentAcl.findUnique({
       where: {
         docId_userId: {
           docId: doc.id,

@@ -31,6 +31,7 @@ export interface DocumentMetaBarProps {
   onTitleEnter: () => void;
   titleTextareaRef: React.RefObject<HTMLTextAreaElement>;
   onAttachTag: (tagId: string) => void;
+  onCreateTag?: (name: string, color: string) => Promise<void>;
   onDetachTag: (tagId: string) => void;
   onUnlock: () => void;
 }
@@ -58,15 +59,37 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   onTitleEnter,
   titleTextareaRef,
   onAttachTag,
+  onCreateTag,
   onDetachTag,
   onUnlock,
 }) => {
   const [emblemOpen, setEmblemOpen] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
   const [tagOpen, setTagOpen] = useState(false);
+  const [tagName, setTagName] = useState('');
+  const [tagError, setTagError] = useState('');
+  const [savingTag, setSavingTag] = useState(false);
 
   const attachedTags = workspaceTags.filter((t) => attachedTagIds.includes(t.id));
   const availableTags = workspaceTags.filter((t) => !attachedTagIds.includes(t.id));
+  const colors = ['#31766f', '#8360a0', '#95621f', '#3d6e9f', '#ad5252'];
+  const matchingTags = availableTags.filter((tag) => tag.name.toLowerCase().includes(tagName.trim().toLowerCase()));
+  const addNewTag = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const name = tagName.trim();
+    if (!name || !onCreateTag || savingTag) return;
+    setSavingTag(true);
+    setTagError('');
+    try {
+      await onCreateTag(name, colors[workspaceTags.length % colors.length]);
+      setTagOpen(false);
+      setTagName('');
+    } catch (error) {
+      setTagError(error instanceof Error ? error.message : '保存标签失败，请重试。');
+    } finally {
+      setSavingTag(false);
+    }
+  };
   const estimatedMins = Math.max(1, Math.ceil(charCount / 350));
 
   return (
@@ -287,8 +310,14 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
               </Badge>
             ))}
 
-            {!isEditorReadOnly && availableTags.length > 0 && (
-              <Popover open={tagOpen} onOpenChange={setTagOpen}>
+            {!isEditorReadOnly && (onCreateTag || availableTags.length > 0) && (
+              <Popover open={tagOpen} onOpenChange={(open) => {
+                setTagOpen(open);
+                if (!open) {
+                  setTagName('');
+                  setTagError('');
+                }
+              }}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
@@ -298,8 +327,27 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                     <span>添加标签</span>
                   </button>
                 </PopoverTrigger>
-                <PopoverContent align="start" className="w-44 p-1">
-                  {availableTags.map((t) => (
+                <PopoverContent align="start" className="w-60 p-2">
+                  {onCreateTag && (
+                    <form onSubmit={addNewTag} className="space-y-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          aria-label="标签名称"
+                          placeholder="搜索或新建标签"
+                          maxLength={50}
+                          value={tagName}
+                          onChange={(event) => { setTagName(event.target.value); setTagError(''); }}
+                          className="nt-input h-8 min-w-0 flex-1 px-2 text-xs"
+                        />
+                        <Button size="sm" type="submit" disabled={!tagName.trim() || savingTag}>
+                          {savingTag ? '保存中' : '添加'}
+                        </Button>
+                      </div>
+                      {tagError && <p role="alert" className="px-1 text-xs text-accent">{tagError}</p>}
+                    </form>
+                  )}
+                  <div className="mt-1 max-h-48 overflow-y-auto">
+                  {matchingTags.map((t) => (
                     <button
                       key={t.id}
                       type="button"
@@ -316,11 +364,12 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                       <span className="truncate">{t.name}</span>
                     </button>
                   ))}
+                  </div>
                 </PopoverContent>
               </Popover>
             )}
 
-            {attachedTags.length === 0 && (isEditorReadOnly || availableTags.length === 0) && (
+            {attachedTags.length === 0 && isEditorReadOnly && (
               <span className="text-[11px] text-ink-subtle">未分类</span>
             )}
           </div>

@@ -227,7 +227,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                   autoFocus
                 />
                 <Button type="submit" variant="accent" disabled={busy}>
-                  保存
+                  {busy ? '正在保存…' : '保存'}
                 </Button>
                 <Button variant="ghost" onClick={() => setIsCreating(false)}>
                   取消

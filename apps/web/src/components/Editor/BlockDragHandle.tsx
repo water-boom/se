@@ -47,7 +47,8 @@ const BLOCK_LABELS: Record<string, string> = {
   bulletList: '无序列表',
   orderedList: '有序列表',
   taskList: '待办清单',
-  table: '表格块',
+  table: '基础表格',
+  bitable: '多维表格',
   blockquote: '引用块',
   codeBlock: '代码块',
   callout: '提示框',
@@ -117,7 +118,7 @@ export const BlockDragHandle: React.FC<BlockDragHandleProps> = ({
   );
 
   useEffect(() => {
-    if (readOnly || !editor || !editor.isEditable) {
+    if (readOnly || !editor) {
       setHovered(null);
       setDragState(null);
       setMenuOpenIndex(null);
@@ -128,10 +129,10 @@ export const BlockDragHandle: React.FC<BlockDragHandleProps> = ({
   // Track mouse movement inside editor scroll container to align handle to hovered block
   useEffect(() => {
     const container = scrollContainerRef.current;
-    if (!container || !editor || readOnly || !editor.isEditable) return;
+    if (!container || !editor || readOnly) return;
 
     const handleMouseMove = (e: MouseEvent) => {
-      if (activeDragRef.current || menuOpenIndex !== null) return;
+      if (!editor.isEditable || activeDragRef.current || menuOpenIndex !== null || isHoveringHandleRef.current) return;
       const pmDom = editor.view?.dom;
       if (!pmDom) return;
       const pmRect = pmDom.getBoundingClientRect();
@@ -140,7 +141,7 @@ export const BlockDragHandle: React.FC<BlockDragHandleProps> = ({
       if (
         e.clientY < pmRect.top - 8 ||
         e.clientY > pmRect.bottom + 8 ||
-        e.clientX < pmRect.left - 44 ||
+        e.clientX < pmRect.left - 60 ||
         e.clientX > pmRect.right + 16
       ) {
         if (!isHoveringHandleRef.current) {
@@ -266,6 +267,8 @@ export const BlockDragHandle: React.FC<BlockDragHandleProps> = ({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('keydown', handleEscape);
+      window.removeEventListener('pointercancel', cleanup);
+      window.removeEventListener('blur', cleanup);
       activeDragRef.current = null;
       setDragState(null);
     };
@@ -300,9 +303,11 @@ export const BlockDragHandle: React.FC<BlockDragHandleProps> = ({
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('keydown', handleEscape);
+    window.addEventListener('pointercancel', cleanup);
+    window.addEventListener('blur', cleanup);
   };
 
-  if (readOnly || !editor || !editor.isEditable) {
+  if (readOnly || !editor) {
     return null;
   }
 
@@ -347,6 +352,10 @@ export const BlockDragHandle: React.FC<BlockDragHandleProps> = ({
             aria-label="拖动调整块顺序或点击操作块"
             title="拖动调整顺序 · 点击打开块菜单"
             onPointerDown={handlePointerDown}
+            onClick={(event) => {
+              if (event.detail === 0) setMenuOpenIndex((index) => index === hovered.index ? null : hovered.index);
+            }}
+            style={{ touchAction: 'none' }}
             className="flex h-5 w-5 cursor-grab items-center justify-center rounded-[4px] text-ink-subtle transition-colors hover:bg-hover hover:text-ink active:cursor-grabbing"
           >
             <GripVertical size={13} />

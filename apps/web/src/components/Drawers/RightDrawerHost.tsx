@@ -13,6 +13,7 @@ export interface RightDrawerHostProps {
   canViewHistory: boolean;
   canEdit: boolean;
   isLocked: boolean;
+  attachmentListRevision: number;
   onClose: () => void;
   onVersionRestored?: () => void;
 }
@@ -25,6 +26,7 @@ export const RightDrawerHost: React.FC<RightDrawerHostProps> = ({
   canViewHistory,
   canEdit,
   isLocked,
+  attachmentListRevision,
   onClose,
   onVersionRestored,
 }) => {
@@ -66,6 +68,7 @@ export const RightDrawerHost: React.FC<RightDrawerHostProps> = ({
         docTitle={docTitle}
         canEdit={canEdit}
         isLocked={isLocked}
+        listRevision={attachmentListRevision}
         onClose={onClose}
       />
     </>

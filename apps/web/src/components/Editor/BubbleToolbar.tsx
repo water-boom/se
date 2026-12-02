@@ -2,6 +2,7 @@ import React from 'react';
 import { Editor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { NodeSelection } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import {
   Bold,
   Italic,
@@ -45,7 +46,7 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
       shouldShow={({ editor: ed, from, to }) => {
         if (readOnly || !ed.isEditable) return false;
         if (from === to) return false;
-        if (ed.state.selection instanceof NodeSelection) return false;
+        if (ed.state.selection instanceof NodeSelection || ed.state.selection instanceof CellSelection) return false;
         if (ed.isActive('codeBlock') || ed.isActive('bitable')) return false;
         return true;
       }}

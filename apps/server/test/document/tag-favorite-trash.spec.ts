@@ -23,6 +23,8 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
     $connect: jest.fn(),
     $disconnect: jest.fn(),
     $transaction: jest.fn(async (cb: any) => cb(mockPrismaService)),
+    $queryRaw: jest.fn(async () => [{ quotaBytes: 1073741824n }]),
+    attachment: { findMany: jest.fn(async () => []) },
     user: {
       findUnique: jest.fn(async ({ where }: { where: { email?: string; id?: string } }) => {
         if (where.email) {

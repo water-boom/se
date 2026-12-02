@@ -49,6 +49,10 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
   redisMap.set('attachment:status:att-2', 'CONFIRMED');
 
   const mockPrisma = {
+    $transaction: jest.fn(async (callback: (tx: any) => Promise<any>) => callback(mockPrisma)),
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => strings.join(' ').includes('FOR UPDATE')
+      ? [{ quotaBytes: 1073741824n }]
+      : [{ referenced: false }]),
     workspaceMember: {
       findUnique: jest.fn(async ({ where }: any) => {
         const { workspaceId, userId } = where.workspaceId_userId;
@@ -64,6 +68,9 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
     attachment: {
       findMany: jest.fn(async ({ where, take, skip, orderBy }: any) => {
         let list = mockAttachments.filter((a) => a.workspaceId === where.workspaceId);
+        if (where.fileKey) list = list.filter((a) => a.fileKey === where.fileKey);
+        if (where.removedAt === null) list = list.filter((a) => !a.removedAt);
+        if (where.removedAt?.not === null) list = list.filter((a) => a.removedAt);
         if (where.filename?.contains) {
           const term = where.filename.contains.toLowerCase();
           list = list.filter((a) => a.filename.toLowerCase().includes(term));
@@ -73,13 +80,13 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
       findUnique: jest.fn(async ({ where }: any) => {
         return mockAttachments.find((a) => a.id === where.id) || null;
       }),
-      delete: jest.fn(async ({ where }: any) => {
-        const idx = mockAttachments.findIndex((a) => a.id === where.id);
-        if (idx !== -1) {
-          mockAttachments.splice(idx, 1);
-        }
-        return { id: where.id };
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const attachment = mockAttachments.find((a) => a.id === where.id && !a.removedAt);
+        if (!attachment) return { count: 0 };
+        Object.assign(attachment, data);
+        return { count: 1 };
       }),
+      deleteMany: jest.fn(async () => ({ count: 0 })),
       count: jest.fn(async ({ where }: any) => {
         return mockAttachments.filter((a) => a.fileKey === where.fileKey).length;
       }),

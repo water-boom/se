@@ -28,6 +28,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
   // In-memory test databases
   const attachmentDb = new Map<string, any>();
   const documentDb = new Map<string, any>();
+  const versionDb: Array<{ docId: string; contentMd?: string; contentAst?: unknown }> = [];
   const workspaceMemberDb = new Map<string, any>();
   const auditLogDb: any[] = [];
   const redisStore = new Map<string, { value: string; expireAt?: number }>();
@@ -40,6 +41,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
   beforeEach(async () => {
     attachmentDb.clear();
     documentDb.clear();
+    versionDb.length = 0;
     workspaceMemberDb.clear();
     auditLogDb.length = 0;
     redisStore.clear();
@@ -121,7 +123,34 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
     };
 
     // Mock Prisma
+    let transactionTail = Promise.resolve();
     mockPrisma = {
+      $transaction: jest.fn(async (callback: (tx: any) => Promise<any>) => {
+        const result = transactionTail.then(() => callback(mockPrisma));
+        transactionTail = result.then(() => undefined, () => undefined);
+        return result;
+      }),
+      $queryRaw: jest.fn(async (strings: TemplateStringsArray, ...values: any[]) => {
+        const sql = strings.join(' ');
+        if (sql.includes('FOR UPDATE')) {
+          const workspace = await mockPrisma.workspace.findUnique({ where: { id: values[0] } });
+          return workspace ? [{ quotaBytes: workspace.storageQuotaBytes }] : [];
+        }
+        if (sql.includes('"document_version"')) {
+          const content = [
+            ...[...documentDb.values()].filter((doc) => doc.workspaceId === values[0]),
+            ...versionDb.filter((version) => documentDb.get(version.docId)?.workspaceId === values[0]),
+          ];
+          const tokens: string[] = values[2].values;
+          const referenced = content.some((item) => tokens.some((needle, index) =>
+            index % 2 === 0
+              ? item.contentMd?.includes(needle)
+              : JSON.stringify(item.contentAst ?? {}).includes(needle),
+          ));
+          return [{ referenced }];
+        }
+        throw new Error('Unexpected query in attachment test');
+      }),
       document: {
         findUnique: jest.fn(async ({ where }: any) => {
           return documentDb.get(where.id) || null;
@@ -171,7 +200,11 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           for (const att of attachmentDb.values()) {
             let match = true;
             if (where.workspaceId && att.workspaceId !== where.workspaceId) match = false;
+            if (where.fileKey && att.fileKey !== where.fileKey) match = false;
             if (where.fileSha256 && att.fileSha256 !== where.fileSha256) match = false;
+            if (where.fileSize && att.fileSize !== where.fileSize) match = false;
+            if (where.removedAt === null && att.removedAt) match = false;
+            if (where.removedAt?.not === null && !att.removedAt) match = false;
             if (where.docId !== undefined && att.docId !== where.docId) match = false;
             if (match) list.push(att);
           }
@@ -183,10 +216,11 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
             let match = true;
             if (where.workspaceId && att.workspaceId !== where.workspaceId) match = false;
             if (where.fileKey && att.fileKey !== where.fileKey) match = false;
+            if (where.removedAt === null && att.removedAt) match = false;
             if (where.OR && Array.isArray(where.OR)) {
               const orMatch = where.OR.some((clause: any) =>
                 (clause.fileKey && att.fileKey === clause.fileKey) ||
-                (clause.fileSha256 && att.fileSha256 === clause.fileSha256),
+                clause.fileSha256?.in?.includes(att.fileSha256),
               );
               if (!orMatch) match = false;
             }
@@ -195,13 +229,23 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           }
           return count;
         }),
-        delete: jest.fn(async ({ where }: any) => {
+        updateMany: jest.fn(async ({ where, data }: any) => {
           const att = attachmentDb.get(where.id);
-          if (att) {
-            attachmentDb.delete(where.id);
-            return att;
+          if (att && !att.removedAt) {
+            attachmentDb.set(att.id, { ...att, ...data });
+            return { count: 1 };
           }
-          throw new NotFoundException();
+          return { count: 0 };
+        }),
+        deleteMany: jest.fn(async ({ where }: any) => {
+          let count = 0;
+          for (const id of where.id.in) {
+            if (attachmentDb.get(id)?.removedAt) {
+              attachmentDb.delete(id);
+              count++;
+            }
+          }
+          return { count };
         }),
       },
       workspace: {
@@ -211,9 +255,6 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           }
           return { id: where.id, storageQuotaBytes: BigInt(1024 * 1024 * 1024) };
         }),
-      },
-      documentVersion: {
-        findFirst: jest.fn(async () => null),
       },
       auditLog: {
         create: jest.fn(async ({ data }: any) => {
@@ -237,6 +278,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       }),
       deleteObject: jest.fn(async (fileKey: string) => {
         s3Storage.delete(fileKey);
+        return true;
       }),
       statObject: jest.fn(async (fileKey: string) => {
         if (s3Storage.has(fileKey)) {
@@ -969,6 +1011,67 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           workspaceId: 'ws-quota-small',
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('only reserves space for one of two concurrent requests that cannot both fit', async () => {
+      workspaceMemberDb.set('ws-quota-small_user-editor', {
+        workspaceId: 'ws-quota-small', userId: 'user-editor', role: UserRole.EDITOR,
+      });
+      const meta = {
+        workspaceId: 'ws-quota-small', fileSize: 6 * 1024, mimeType: 'application/octet-stream',
+      };
+      const results = await Promise.allSettled(['first', 'second'].map((name) =>
+        attachmentService.presignUpload('user-editor', { ...meta, filename: name, fileSha256: name }),
+      ));
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      expect(results).toContainEqual({ status: 'rejected', reason: expect.any(BadRequestException) });
+      expect(attachmentDb.size).toBe(1);
+    });
+
+    it('keeps the object while a surviving document or version refers to an earlier removed attachment ID', async () => {
+      const meta = {
+        filename: 'shared.png', fileSize: 1024, mimeType: 'image/png', fileSha256: 'shared-ref',
+      };
+      const original = await attachmentService.presignUpload('user-editor', { ...meta, docId: 'doc-1' });
+      s3Storage.add(original.fileKey);
+      await attachmentService.confirmUpload('user-editor', { attachmentId: original.attachmentId });
+      const alias = await attachmentService.presignUpload('user-editor', { ...meta, docId: 'doc-1' });
+      const contentAst = { type: 'doc', content: [{ type: 'image', attrs: { attachmentId: original.attachmentId } }] };
+      documentDb.get('doc-deleted').contentAst = contentAst;
+      versionDb.push({ docId: 'doc-1', contentAst });
+
+      await attachmentService.deleteAttachment('user-editor', original.attachmentId);
+      await attachmentService.deleteAttachment('user-editor', alias.attachmentId);
+      expect(mockMinio.deleteObject).not.toHaveBeenCalled();
+      expect(await attachmentService.getAttachmentsByDoc('user-editor', 'doc-1')).toEqual([]);
+      await expect(attachmentService.getDownloadUrl('user-editor', original.attachmentId))
+        .rejects.toThrow(NotFoundException);
+
+      versionDb.length = 0;
+      await attachmentService.cleanupUnusedObjects('ws-1', [alias]);
+      expect(mockMinio.deleteObject).not.toHaveBeenCalled();
+
+      delete documentDb.get('doc-deleted').contentAst;
+      await attachmentService.cleanupUnusedObjects('ws-1', [alias]);
+      expect(mockMinio.deleteObject).toHaveBeenCalledWith(alias.fileKey);
+      expect(attachmentDb.size).toBe(0);
+    });
+
+    it('keeps removed records when object storage deletion fails and clears them on retry', async () => {
+      const attachment = await attachmentService.presignUpload('user-editor', {
+        filename: 'retry.png', fileSize: 1024, mimeType: 'image/png', fileSha256: 'retry-delete', docId: 'doc-1',
+      });
+      s3Storage.add(attachment.fileKey);
+      await attachmentService.confirmUpload('user-editor', { attachmentId: attachment.attachmentId });
+      mockMinio.deleteObject.mockResolvedValueOnce(false);
+
+      await attachmentService.deleteAttachment('user-editor', attachment.attachmentId);
+      expect(attachmentDb.get(attachment.attachmentId)?.removedAt).toBeInstanceOf(Date);
+      expect(s3Storage.has(attachment.fileKey)).toBe(true);
+
+      await attachmentService.cleanupUnusedObjects('ws-1', [attachment]);
+      expect(attachmentDb.has(attachment.attachmentId)).toBe(false);
+      expect(s3Storage.has(attachment.fileKey)).toBe(false);
     });
 
     it('garbage-collects physical MinIO object only when refcount across rows and active versions drops to 0', async () => {

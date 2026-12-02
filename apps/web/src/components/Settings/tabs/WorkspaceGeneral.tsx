@@ -8,7 +8,6 @@ import {
   Trash2,
   Sparkles,
   AlertCircle,
-  AlertTriangle,
   Hash,
 } from 'lucide-react';
 import { UserRole, WorkspaceSummary } from '@syncnote/shared';
@@ -17,7 +16,6 @@ import { apiClient } from '../../../services/apiClient';
 import { GEOMETRIC_EMBLEMS, DocEmblemIcon } from '../../Editor/emblems';
 import {
   Button,
-  Card,
   Input,
   Select,
   SelectTrigger,
@@ -60,6 +58,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
 
   // Danger zone state
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmSlugInput, setConfirmSlugInput] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [dangerError, setDangerError] = useState('');
@@ -72,6 +71,11 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
       setConfirmSlugInput('');
     }
   }, [currentWs?.id, currentWs?.name, currentWs?.icon, currentWs?.storageQuotaBytes]);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+    setDangerError('');
+  }, [currentWs?.id]);
 
   if (!currentWs) {
     return (
@@ -134,12 +138,12 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
 
   const handleDeleteWorkspace = async () => {
     if (!isOwner) {
-      setDangerError('仅工作空间所有者 (Owner) 具有解散空间的权限');
+      setDangerError('仅工作空间所有者可删除空间');
       return;
     }
 
     if (confirmSlugInput.trim() !== currentWs.slug) {
-      setDangerError('输入的空间 Slug 标识符不匹配，解散中止');
+      setDangerError('空间标识不匹配');
       return;
     }
 
@@ -149,7 +153,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
       await kbStore.deleteWorkspace(currentWs.id);
       onWorkspaceDeleted?.(currentWs.id);
     } catch (err: any) {
-      setDangerError(err.message || '解散空间失败，请稍后重试');
+      setDangerError(err.message || '删除空间失败，请稍后重试');
       setIsDeleting(false);
     }
   };
@@ -351,71 +355,39 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
         </div>
       </form>
 
-      {/* Danger Zone Card (Quiet Editorial Minimalism) */}
-      <Card className="border-line bg-surface p-4 space-y-3 shadow-none">
-        <div className="flex items-start gap-2.5">
-          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-ink-subtle" />
-          <div>
-            <h4 className="text-xs font-semibold text-ink">
-              解散工作空间
-            </h4>
-            <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted">
-              注销后，当前空间下的全部文稿、版本快照、评论与成员协作关系将被永久彻底抹除，无法撤销。
-            </p>
-          </div>
-        </div>
-
-        {!isOwner ? (
-          <div className="rounded-md border border-line bg-subtle px-3 py-2 text-xs text-ink-muted">
-            当前权限为 <strong className="text-ink">{currentWs.role}</strong>，仅空间所有者可执行解散操作。
-          </div>
-        ) : (
-          <div className="space-y-2.5 pt-1">
-            <div className="text-xs text-ink-muted">
-              请输入空间 Slug{' '}
-              <code className="select-all rounded border border-line bg-subtle px-1.5 py-0.5 font-mono-tabular text-ink">
-                {currentWs.slug}
-              </code>{' '}
-              以确认解散：
-            </div>
-
-            {dangerError && (
-              <div className="flex items-center gap-1.5 text-xs font-medium text-accent">
-                <AlertCircle size={13} />
-                <span>{dangerError}</span>
-              </div>
-            )}
-
-            <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-              <Input
-                type="text"
-                value={confirmSlugInput}
-                onChange={(e) => setConfirmSlugInput(e.target.value)}
-                placeholder={`输入 "${currentWs.slug}"`}
-                className="flex-1 font-mono-tabular"
-              />
-              <Button
-                variant="outline"
-                onClick={handleDeleteWorkspace}
-                disabled={confirmSlugInput.trim() !== currentWs.slug || isDeleting}
-                className="hover:border-accent-border hover:text-accent"
-              >
-                {isDeleting ? (
-                  <>
-                    <Loader2 size={13} className="animate-spin" />
-                    <span>解散中…</span>
-                  </>
-                ) : (
-                  <>
-                    <Trash2 size={13} />
-                    <span>永久解散空间</span>
-                  </>
-                )}
+      {isOwner && (
+        <section aria-label="删除工作空间" className="space-y-3 border-t border-line pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <h4 className="text-xs font-semibold text-ink">删除工作空间</h4>
+            {!confirmDelete && (
+              <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)} className="text-accent">
+                删除…
               </Button>
-            </div>
+            )}
           </div>
-        )}
-      </Card>
+          {confirmDelete && (
+            <div className="space-y-3 pb-1">
+              <p className="text-xs leading-relaxed text-ink-muted">空间和其中的文稿将永久删除。</p>
+              <label className="block space-y-1.5 text-xs text-ink-muted">
+                <span>输入空间标识 <code className="select-all text-ink">{currentWs.slug}</code></span>
+                <Input type="text" value={confirmSlugInput} onChange={(event) => setConfirmSlugInput(event.target.value)} className="font-mono-tabular" autoFocus />
+              </label>
+              {dangerError && <p role="alert" className="text-xs text-accent">{dangerError}</p>}
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" size="sm" disabled={isDeleting} onClick={() => {
+                  setConfirmDelete(false);
+                  setConfirmSlugInput('');
+                  setDangerError('');
+                }}>取消</Button>
+                <Button variant="outline" size="sm" onClick={handleDeleteWorkspace} disabled={confirmSlugInput.trim() !== currentWs.slug || isDeleting} className="text-accent">
+                  {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                  {isDeleting ? '正在删除…' : '永久删除'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };

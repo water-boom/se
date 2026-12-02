@@ -4,7 +4,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import * as path from 'path';
 import {
@@ -26,10 +29,24 @@ import { MinioService } from './minio.service';
 const MAX_ATTACHMENT_SIZE_BYTES = 100 * 1024 * 1024;
 const PRESIGNED_URL_EXPIRES_S = 600;
 const DEFAULT_WORKSPACE_QUOTA_BYTES = 1024 * 1024 * 1024;
+const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+
+function countObjectBytes(attachments: Array<{ fileKey: string; fileSize: bigint }>): bigint {
+  const sizes = new Map<string, bigint>();
+  for (const { fileKey, fileSize } of attachments) {
+    if (fileSize > (sizes.get(fileKey) ?? 0n)) sizes.set(fileKey, fileSize);
+  }
+  let used = 0n;
+  for (const size of sizes.values()) used += size;
+  return used;
+}
 
 @Injectable()
-export class AttachmentService {
+export class AttachmentService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AttachmentService.name);
+  private cleanupTimer?: ReturnType<typeof setInterval>;
+  private cleanupCursor?: string;
+  private cleanupRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -38,8 +55,30 @@ export class AttachmentService {
     private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
-  private async canReadAttachment(att: { docId?: string | null }, userId: string): Promise<boolean> {
-    return !att.docId || await this.permissionGuard.resolveEffectivePermission(att.docId, { userId }) !== DocPermission.NONE;
+  onModuleInit() {
+    this.cleanupTimer = setInterval(() => void this.retryObjectCleanup(), CLEANUP_INTERVAL_MS);
+    this.cleanupTimer.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.cleanupTimer);
+  }
+
+  private async canReadAttachment(
+    att: { docId?: string | null },
+    userId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    return !att.docId ||
+      await this.permissionGuard.resolveEffectivePermission(att.docId, { userId }, undefined, tx) !== DocPermission.NONE;
+  }
+
+  private async lockWorkspace(tx: Prisma.TransactionClient, workspaceId: string) {
+    const [workspace] = await tx.$queryRaw<Array<{ quotaBytes: bigint }>>`
+      SELECT "storage_quota_bytes" AS "quotaBytes"
+      FROM "workspace" WHERE "id" = ${workspaceId} FOR UPDATE
+    `;
+    return workspace;
   }
 
   /** 申请附件直传预签名 URL。已存在相同哈希文件时秒传复用。 */
@@ -74,7 +113,7 @@ export class AttachmentService {
       throw new BadRequestException('fileSha256 必须为有效字符串且不超过 64 字符');
     }
 
-        let workspaceId = dto.workspaceId;
+    let workspaceId = dto.workspaceId;
 
     if (dto.docId) {
       const doc = await this.prisma.document.findUnique({
@@ -132,122 +171,78 @@ export class AttachmentService {
       workspaceId = wsMember.workspaceId;
     }
 
-    // SHA-256 秒传去重检测 (Deduplication)
-    // 检索同工作空间内已存在且已确认 (CONFIRMED) 的附件
-    const existingList = await this.prisma.attachment.findMany({
-      where: {
-        workspaceId,
-        fileSha256: dto.fileSha256,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    let confirmedAttachment: any = null;
-    for (const existing of existingList) {
-      if (!await this.canReadAttachment(existing, userId)) continue;
-      const isConfirmed = await this.isAttachmentConfirmed(
-        existing.id,
-        existing.fileKey,
-      );
-      if (isConfirmed) {
-        confirmedAttachment = existing;
-        break;
+    const fileSize = BigInt(dto.fileSize);
+    const response = await this.prisma.$transaction(async (tx): Promise<PresignUploadResponse> => {
+      // 同一空间的上传预留、复用和对象清理都使用这把行锁。
+      const workspace = await this.lockWorkspace(tx, workspaceId);
+      if (!workspace) throw new NotFoundException('工作空间不存在');
+      if (dto.docId) {
+        const target = await tx.document.findUnique({ where: { id: dto.docId } });
+        if (!target || target.isDeleted) throw new NotFoundException('文档记录不存在或已被删除');
+        this.permissionGuard.assertUnlocked(target);
       }
-    }
 
-    if (confirmedAttachment) {
-      // 命中已有文件哈希，复用存储键
-      const newAttachment = await this.prisma.attachment.create({
-        data: {
-          workspaceId,
-          docId: dto.docId || null,
-          filename: dto.filename,
-          fileKey: confirmedAttachment.fileKey,
-          fileSize: BigInt(dto.fileSize),
-          mimeType: dto.mimeType,
-          fileSha256: dto.fileSha256,
-          createdBy: userId,
-        },
+      const matches = await tx.attachment.findMany({
+        where: { workspaceId, fileSha256: dto.fileSha256, fileSize, removedAt: null },
+        orderBy: { createdAt: 'desc' },
       });
-
-      await this.redis.set(`attachment:status:${newAttachment.id}`, 'CONFIRMED');
-
-      await this.recordAuditLog(
-        workspaceId,
-        dto.docId,
-        userId,
-        AuditAction.ATTACHMENT_UPLOAD,
-        {
-          attachmentId: newAttachment.id,
-          filename: dto.filename,
-          fileSize: dto.fileSize,
-          fileSha256: dto.fileSha256,
-          isHitDeduplication: true,
-        },
-      );
-
-      return {
-        isHitDeduplication: true,
-        attachmentId: newAttachment.id,
-        fileKey: confirmedAttachment.fileKey,
-      };
-    }
-
-    // 未命中秒传前，校验工作空间存储硬配额
-    const workspace = await this.prisma.workspace?.findUnique?.({
-      where: { id: workspaceId },
-      select: { storageQuotaBytes: true },
-    });
-    const quotaBytes = Number(workspace?.storageQuotaBytes ?? DEFAULT_WORKSPACE_QUOTA_BYTES);
-    const existingWsAtts = await this.prisma.attachment.findMany({
-      where: { workspaceId },
-      select: { id: true, fileKey: true, fileSize: true },
-    });
-    const distinctBytesMap = new Map<string, number>();
-    for (const item of existingWsAtts) {
-      if (!distinctBytesMap.has(item.fileKey)) {
-        distinctBytesMap.set(item.fileKey, Number(item.fileSize));
-      }
-    }
-    const usedBytes = [...distinctBytesMap.values()].reduce((acc, s) => acc + s, 0);
-    if (usedBytes + dto.fileSize > quotaBytes) {
-      throw new BadRequestException('工作空间存储配额已满，无法继续上传附件');
-    }
-
-    // 未命中秒传，生成预签名直传 URL
-    const ext = path.extname(dto.filename);
-    const base = path.basename(dto.filename, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
-    const fileKey = `workspaces/${workspaceId}/attachments/${Date.now()}-${randomUUID().slice(0, 8)}-${base}${ext}`;
-
-    const uploadUrl = await this.minioService.getPresignedPutUrl(fileKey, PRESIGNED_URL_EXPIRES_S);
-
-    const newAttachment = await this.prisma.attachment.create({
-      data: {
+      const metadata = {
         workspaceId,
         docId: dto.docId || null,
         filename: dto.filename,
-        fileKey,
-        fileSize: BigInt(dto.fileSize),
+        fileSize,
         mimeType: dto.mimeType,
         fileSha256: dto.fileSha256,
         createdBy: userId,
-      },
-    });
+      };
 
-    // 设置临时上传状态，超时自动过期
-    await this.redis.set(
-      `attachment:status:${newAttachment.id}`,
-      'PENDING',
-      'EX',
-      PRESIGNED_URL_EXPIRES_S,
-    );
+      for (const match of matches) {
+        if (!await this.canReadAttachment(match, userId, tx)) continue;
+        if (!await this.isAttachmentConfirmed(match.id, match.fileKey)) continue;
+        const attachment = await tx.attachment.create({
+          data: { ...metadata, fileKey: match.fileKey },
+        });
+        await this.redis.set(`attachment:status:${attachment.id}`, 'CONFIRMED');
+        return { isHitDeduplication: true, attachmentId: attachment.id, fileKey: match.fileKey };
+      }
 
-    return {
-      isHitDeduplication: false,
-      attachmentId: newAttachment.id,
-      uploadUrl,
-      fileKey,
-    };
+      const attachments = await tx.attachment.findMany({
+        where: { workspaceId },
+        select: { fileKey: true, fileSize: true },
+      });
+      if (countObjectBytes(attachments) + fileSize > workspace.quotaBytes) {
+        throw new BadRequestException('工作空间存储配额已满，无法继续上传附件');
+      }
+
+      const ext = path.extname(dto.filename);
+      const base = path.basename(dto.filename, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const fileKey = `workspaces/${workspaceId}/attachments/${Date.now()}-${randomUUID().slice(0, 8)}-${base}${ext}`;
+      const uploadUrl = await this.minioService.getPresignedPutUrl(fileKey, PRESIGNED_URL_EXPIRES_S);
+      const attachment = await tx.attachment.create({ data: { ...metadata, fileKey } });
+      await this.redis.set(
+        `attachment:status:${attachment.id}`,
+        'PENDING',
+        'EX',
+        PRESIGNED_URL_EXPIRES_S,
+      );
+      return {
+        isHitDeduplication: false,
+        attachmentId: attachment.id,
+        uploadUrl,
+        fileKey,
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+
+    if (response.isHitDeduplication) {
+      await this.recordAuditLog(workspaceId, dto.docId, userId, AuditAction.ATTACHMENT_UPLOAD, {
+        attachmentId: response.attachmentId,
+        filename: dto.filename,
+        fileSize: dto.fileSize,
+        fileSha256: dto.fileSha256,
+        isHitDeduplication: true,
+      });
+    }
+    return response;
   }
 
   /** 确认附件已直传完成并持久化状态。 */
@@ -263,7 +258,7 @@ export class AttachmentService {
       where: { id: dto.attachmentId },
     });
 
-    if (!att) {
+    if (!att || att.removedAt) {
       throw new NotFoundException('附件记录不存在');
     }
 
@@ -323,7 +318,7 @@ export class AttachmentService {
     }
 
     const attachments = await this.prisma.attachment.findMany({
-      where: { docId },
+      where: { docId, removedAt: null },
       orderBy: { createdAt: 'desc' },
       include: {
         document: { select: { title: true } },
@@ -364,7 +359,7 @@ export class AttachmentService {
     }
 
     const attachments = await this.prisma.attachment.findMany({
-      where: { workspaceId },
+      where: { workspaceId, removedAt: null },
       include: {
         document: { select: { title: true } },
         creator: { select: { username: true } },
@@ -384,8 +379,7 @@ export class AttachmentService {
       }
     }
 
-    const objects = new Map(confirmed.map((att) => [att.fileKey, Number(att.fileSize)]));
-    const totalBytes = [...objects.values()].reduce((acc, size) => acc + size, 0);
+    const totalBytes = Number(countObjectBytes(confirmed));
     const totalFiles = confirmed.length;
     const workspace = await this.prisma.workspace?.findUnique?.({
       where: { id: workspaceId },
@@ -431,7 +425,7 @@ export class AttachmentService {
       throw new ForbiddenException('无权访问该工作空间');
     }
 
-    const where: any = { workspaceId };
+    const where: Prisma.AttachmentWhereInput = { workspaceId, removedAt: null };
     if (query?.search && query.search.trim()) {
       where.filename = {
         contains: query.search.trim(),
@@ -475,7 +469,7 @@ export class AttachmentService {
       where: { id: attId },
     });
 
-    if (!att) {
+    if (!att || att.removedAt) {
       throw new NotFoundException('附件记录不存在');
     }
 
@@ -535,7 +529,7 @@ export class AttachmentService {
       where: { id: attId },
     });
 
-    if (!att) {
+    if (!att || att.removedAt) {
       throw new NotFoundException('附件记录不存在');
     }
 
@@ -582,10 +576,12 @@ export class AttachmentService {
       }
     }
 
-    await this.prisma.attachment.delete({
-      where: { id: attId },
+    const { count } = await this.prisma.attachment.updateMany({
+      where: { id: attId, removedAt: null },
+      data: { removedAt: new Date() },
     });
-    await this.redis.del(`attachment:status:${attId}`);
+    if (!count) throw new NotFoundException('附件记录不存在');
+    await this.redis.del(`attachment:status:${attId}`).catch(() => {});
 
     await this.recordAuditLog(
       att.workspaceId,
@@ -600,53 +596,128 @@ export class AttachmentService {
       },
     );
 
-    await this.cleanupUnusedObjects(att.workspaceId, [
-      { fileKey: att.fileKey, fileSha256: att.fileSha256 },
-    ]);
+    await this.cleanupUnusedObjects(att.workspaceId, [att]);
 
     return { success: true };
   }
 
-  /**
-   * 附件引用计数垃圾回收：
-   * 仅当同一空间下无任何剩余 Attachment 行、且无未删除文档的历史版本正文引用该对象时，才物理清理 MinIO 存储对象。
-   */
+  /** 与文档粉碎使用同一事务，保留供对象清理使用的附件 ID。 */
+  async markDocumentAttachmentsRemoved(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    docIds: string[],
+  ) {
+    if (docIds.length === 0) return [];
+    await this.lockWorkspace(tx, workspaceId);
+    const where = { workspaceId, docId: { in: docIds } };
+    const attachments = await tx.attachment.findMany({
+      where,
+      select: { id: true, fileKey: true },
+    });
+    if (attachments.length > 0) {
+      await tx.attachment.updateMany({
+        where: { ...where, removedAt: null },
+        data: { removedAt: new Date() },
+      });
+    }
+    return attachments;
+  }
+
+  /** 仅清理没有附件记录或正文引用的对象，失败时保留移除记录供重试。 */
   public async cleanupUnusedObjects(
     workspaceId: string,
-    candidates: Array<{ fileKey: string; fileSha256?: string }>,
+    candidates: Array<{ fileKey: string }>,
   ): Promise<void> {
-    if (!candidates || candidates.length === 0) return;
-    const seenKeys = new Set<string>();
-
-    for (const candidate of candidates) {
-      if (!candidate?.fileKey || seenKeys.has(candidate.fileKey)) continue;
-      seenKeys.add(candidate.fileKey);
-
-      const remainingRefCount = await this.prisma.attachment.count({
-        where: {
-          workspaceId,
-          OR: [
-            { fileKey: candidate.fileKey },
-            ...(candidate.fileSha256 ? [{ fileSha256: candidate.fileSha256 }] : []),
-          ],
-        },
-      });
-      if (remainingRefCount > 0) continue;
-
-      const referencedInVersion = await this.prisma.documentVersion?.findFirst?.({
-        where: {
-          document: { workspaceId, isDeleted: false },
-          contentMd: { contains: candidate.fileKey },
-        },
-        select: { id: true },
-      });
-      if (referencedInVersion) continue;
-
+    for (const fileKey of new Set(candidates.map((candidate) => candidate.fileKey))) {
       try {
-        await this.minioService.deleteObject(candidate.fileKey);
+        await this.prisma.$transaction(async (tx) => {
+          if (!await this.lockWorkspace(tx, workspaceId)) return;
+          const removed = await tx.attachment.findMany({
+            where: { workspaceId, fileKey, removedAt: { not: null } },
+            select: { id: true, fileSha256: true },
+          });
+          if (removed.length === 0) return;
+          const liveReferences = await tx.attachment.count({
+            where: {
+              workspaceId,
+              removedAt: null,
+              OR: [
+                { fileKey },
+                { fileSha256: { in: removed.map((attachment) => attachment.fileSha256) } },
+              ],
+            },
+          });
+          if (liveReferences > 0) return;
+          const ids = removed.map((attachment) => attachment.id);
+          if (await this.hasContentReference(tx, workspaceId, fileKey, ids)) return;
+          if (!await this.minioService.deleteObject(fileKey)) return;
+          await tx.attachment.deleteMany({ where: { id: { in: ids }, removedAt: { not: null } } });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
       } catch (err) {
-        this.logger.warn(`Failed to delete MinIO object ${candidate.fileKey}: ${(err as any)?.message}`);
+        this.logger.warn(`延后清理附件对象 ${fileKey}: ${err instanceof Error ? err.message : String(err)}`);
       }
+    }
+  }
+
+  private async hasContentReference(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    fileKey: string,
+    attachmentIds: string[],
+  ): Promise<boolean> {
+    const encodedKey = fileKey.split('/').map(encodeURIComponent).join('/');
+    const keyTokens = [...new Set([fileKey, encodedKey])].map((key) =>
+      Prisma.sql`(${key}::text, ${JSON.stringify(key).slice(1, -1)}::text)`,
+    );
+    const idTokens = attachmentIds.map((id) => Prisma.sql`(${id}::text, ${JSON.stringify(id)}::text)`);
+    // 回收站中的文档仍可恢复，因此也保留它们引用的对象。
+    const [result] = await tx.$queryRaw<Array<{ referenced: boolean }>>`
+      WITH content AS (
+        SELECT d."content_md", d."content_ast"
+        FROM "document" d WHERE d."workspace_id" = ${workspaceId}
+        UNION ALL
+        SELECT v."content_md", v."content_ast"
+        FROM "document_version" v
+        JOIN "document" d ON d."id" = v."doc_id"
+        WHERE d."workspace_id" = ${workspaceId}
+      )
+      SELECT EXISTS (
+        SELECT 1 FROM content
+        CROSS JOIN (VALUES ${Prisma.join([...keyTokens, ...idTokens])}) tokens(md, ast)
+        WHERE strpos(content."content_md", tokens.md) > 0
+           OR strpos(content."content_ast"::text, tokens.ast) > 0
+      ) AS "referenced"
+    `;
+    return result.referenced;
+  }
+
+  private async retryObjectCleanup(): Promise<void> {
+    if (this.cleanupRunning) return;
+    this.cleanupRunning = true;
+    try {
+      const batch = await this.prisma.attachment.findMany({
+        where: {
+          removedAt: { not: null },
+          ...(this.cleanupCursor ? { id: { gt: this.cleanupCursor } } : {}),
+        },
+        orderBy: { id: 'asc' },
+        take: 50,
+        select: { id: true, workspaceId: true, fileKey: true },
+      });
+      const byWorkspace = new Map<string, Array<{ fileKey: string }>>();
+      for (const item of batch) {
+        const items = byWorkspace.get(item.workspaceId) ?? [];
+        items.push(item);
+        byWorkspace.set(item.workspaceId, items);
+      }
+      for (const [workspaceId, items] of byWorkspace) {
+        await this.cleanupUnusedObjects(workspaceId, items);
+      }
+      this.cleanupCursor = batch.length === 50 ? batch[batch.length - 1].id : undefined;
+    } catch (err) {
+      this.logger.warn(`附件清理巡检失败: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.cleanupRunning = false;
     }
   }
 

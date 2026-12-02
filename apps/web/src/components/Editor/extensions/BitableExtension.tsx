@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Node, mergeAttributes } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, NodeViewProps } from '@tiptap/react';
 import {
@@ -10,7 +10,7 @@ import {
   Calendar,
   Type,
   Tag,
-  ArrowRight,
+  GripVertical,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 
@@ -22,6 +22,7 @@ export interface BitableColumn {
   name: string;
   type: BitableColumnType;
   options?: string[];
+  width?: number;
 }
 
 export interface BitableRow {
@@ -67,6 +68,25 @@ export const DEFAULT_BITABLE_ROWS: BitableRow[] = [
     },
   },
 ];
+
+const MIN_COLUMN_WIDTH = 112;
+const MAX_COLUMN_WIDTH = 440;
+const CARD_DRAG_TYPE = 'application/x-noter-bitable-row';
+const clampColumnWidth = (pixels: number) =>
+  Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(pixels)));
+
+function createBitableId(kind: 'row' | 'col') {
+  const values = crypto.getRandomValues(new Uint32Array(3));
+  return [kind, ...Array.from(values, (value) => value.toString(36))].join('-');
+}
+
+function getDefaultColumnWidth(column: BitableColumn, index: number) {
+  return clampColumnWidth(column.width ?? (index === 0 ? 230 : column.type === 'status' ? 126 : 142));
+}
+
+function getStatusOptions(column: BitableColumn, value: string): string[] {
+  return [...new Set(['', ...(column.options?.length ? column.options : DEFAULT_STATUS_OPTIONS), value])];
+}
 
 function getStatusPillStyle(val: string): string {
   if (val === '已定稿' || val === '已完成') {
@@ -121,9 +141,17 @@ declare module '@tiptap/core' {
 }
 
 const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, editor }) => {
-  const isEditable = Boolean(editor?.isEditable);
-  const title: string = node.attrs.title || '结构化多维表格';
-  const viewMode: BitableViewMode = node.attrs.viewMode === 'kanban' ? 'kanban' : 'table';
+  const [isEditable, setIsEditable] = useState(editor.isEditable);
+  useEffect(() => {
+    const syncEditable = () => setIsEditable(editor.isEditable);
+    syncEditable();
+    editor.on('update', syncEditable);
+    return () => { editor.off('update', syncEditable); };
+  }, [editor]);
+  const title: string = node.attrs.title ?? '多维表格';
+  const [readerView, setReaderView] = useState<BitableViewMode>();
+  const savedView: BitableViewMode = node.attrs.viewMode === 'kanban' ? 'kanban' : 'table';
+  const viewMode = isEditable ? savedView : (readerView ?? savedView);
   const columns: BitableColumn[] = Array.isArray(node.attrs.columns) && node.attrs.columns.length > 0
     ? node.attrs.columns
     : DEFAULT_BITABLE_COLUMNS;
@@ -133,11 +161,38 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
   const [newColName, setNewColName] = useState('');
   const [newColType, setNewColType] = useState<BitableColumnType>('text');
 
-  const statusColumn = columns.find((c) => c.type === 'status') || columns[1] || columns[0];
+  const [dragOverStatus, setDragOverStatus] = useState<string | null>(null);
+  const [draggedRow, setDraggedRow] = useState<string | null>(null);
+  const draggedRowRef = useRef<string | null>(null);
+  const columnResize = useRef<{ id: string; x: number; width: number } | null>(null);
+  const [columnPreview, setColumnPreview] = useState<{ id: string; width: number } | null>(null);
+  const statusColumn = columns.find((column) => column.type === 'status');
   const titleColumn = columns[0];
   const ownerColumn = columns.find((c) => c.type === 'person');
   const dateColumn = columns.find((c) => c.type === 'date');
-  const statusOptions = statusColumn?.options?.length ? statusColumn.options : DEFAULT_STATUS_OPTIONS;
+  const extraStatuses = statusColumn ? rows.map((row) => row.cells[statusColumn.id] ?? '') : [];
+  const boardStages = statusColumn
+    ? [...new Set([...(statusColumn.options?.length ? statusColumn.options : DEFAULT_STATUS_OPTIONS), ...extraStatuses])]
+    : [];
+  const columnWidths = columns.map((column, index) =>
+    columnPreview?.id === column.id ? columnPreview.width : getDefaultColumnWidth(column, index));
+  const setViewMode = (nextView: BitableViewMode) => {
+    if (isEditable) updateAttributes({ viewMode: nextView });
+    else setReaderView(nextView);
+  };
+
+  const setColumnWidth = (id: string, width: number) => {
+    if (!isEditable) return;
+    updateAttributes({ columns: columns.map((column) => (
+      column.id === id ? { ...column, width: clampColumnWidth(width) } : column
+    )) });
+  };
+
+  const clearCardDrag = () => {
+    draggedRowRef.current = null;
+    setDraggedRow(null);
+    setDragOverStatus(null);
+  };
 
   const updateCell = (rowId: string, colId: string, value: string) => {
     if (!isEditable) return;
@@ -147,28 +202,14 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
     updateAttributes({ rows: nextRows });
   };
 
-  const cycleStatus = (row: BitableRow, col: BitableColumn) => {
-    if (!isEditable) return;
-    const opts = col.options?.length ? col.options : DEFAULT_STATUS_OPTIONS;
-    const cur = row.cells[col.id] || opts[0];
-    const next = opts[(opts.indexOf(cur) + 1) % opts.length];
-    updateCell(row.id, col.id, next);
-  };
-
   const handleAddRow = (presetStatus?: string) => {
     if (!isEditable) return;
     const cells: Record<string, string> = {};
-    columns.forEach((col, idx) => {
-      if (col.id === statusColumn?.id) {
-        cells[col.id] = presetStatus || statusOptions[0];
-      } else if (idx === 0) {
-        cells[col.id] = `新增事项 ${rows.length + 1}`;
-      } else {
-        cells[col.id] = '';
-      }
+    columns.forEach((column) => {
+      cells[column.id] = column.id === statusColumn?.id ? (presetStatus ?? '') : '';
     });
     updateAttributes({
-      rows: [...rows, { id: `row-${Date.now().toString(36)}`, cells }],
+      rows: [...rows, { id: createBitableId('row'), cells }],
     });
   };
 
@@ -181,7 +222,7 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
     e.preventDefault();
     if (!isEditable || !newColName.trim()) return;
     const nextCol: BitableColumn = {
-      id: `col-${Date.now().toString(36)}`,
+      id: createBitableId('col'),
       name: newColName.trim(),
       type: newColType,
       ...(newColType === 'status' ? { options: DEFAULT_STATUS_OPTIONS } : {}),
@@ -223,7 +264,8 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
             <div className="inline-flex rounded-md border border-line bg-subtle p-0.5">
               <button
                 type="button"
-                onClick={() => updateAttributes({ viewMode: 'table' })}
+                onClick={() => setViewMode('table')}
+                aria-pressed={viewMode === 'table'}
                 className={cn(
                   'inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors',
                   viewMode === 'table'
@@ -236,7 +278,8 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
               </button>
               <button
                 type="button"
-                onClick={() => updateAttributes({ viewMode: 'kanban' })}
+                onClick={() => setViewMode('kanban')}
+                aria-pressed={viewMode === 'kanban'}
                 className={cn(
                   'inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors',
                   viewMode === 'kanban'
@@ -249,7 +292,7 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
               </button>
             </div>
 
-            {isEditable && viewMode === 'table' && (
+            {isEditable && (viewMode === 'table' || !statusColumn) && (
               <button
                 type="button"
                 onClick={() => setAddingCol((prev) => !prev)}
@@ -309,16 +352,17 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
         {/* TABLE VIEW */}
         {viewMode === 'table' ? (
           <div className="overflow-x-auto">
-            <table className="!my-0 w-full border-collapse !border-0 !rounded-none text-left text-xs">
+            <table className="sn-bitable-grid border-collapse text-left text-xs" style={{ width: columnWidths.reduce((total, width) => total + width, isEditable ? 32 : 0) }}>
+              <colgroup>
+                {columns.map((column, index) => <col key={column.id} style={{ width: columnWidths[index] }} />)}
+                {isEditable && <col style={{ width: 32 }} />}
+              </colgroup>
               <thead>
                 <tr className="border-b border-line bg-sidebar/40">
                   {columns.map((col, idx) => (
                     <th
                       key={col.id}
-                      className={cn(
-                        '!bg-transparent !border-b !border-r border-line px-3 py-2 text-[11px] font-medium text-ink-muted last:border-r-0',
-                        idx === 0 && 'min-w-[200px]',
-                      )}
+                      className="relative border-b border-r border-line px-3 py-2 text-[11px] font-medium text-ink-muted last:border-r-0"
                     >
                       <div className="group flex items-center justify-between gap-1.5">
                         <span className="flex items-center gap-1.5 truncate">
@@ -336,6 +380,48 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
                           </button>
                         )}
                       </div>
+                      {isEditable && (
+                        <div
+                          role="separator"
+                          tabIndex={0}
+                          aria-label={`调整列宽 ${col.name}`}
+                          aria-orientation="vertical"
+                          aria-valuemin={MIN_COLUMN_WIDTH}
+                          aria-valuemax={MAX_COLUMN_WIDTH}
+                          aria-valuenow={columnWidths[idx]}
+                          className="sn-bitable-col-resize"
+                          onPointerDown={(event) => {
+                            if (event.button !== 0) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const width = event.currentTarget.closest('th')?.getBoundingClientRect().width ?? columnWidths[idx];
+                            columnResize.current = { id: col.id, x: event.clientX, width };
+                            event.currentTarget.setPointerCapture(event.pointerId);
+                          }}
+                          onPointerMove={(event) => {
+                            const start = columnResize.current;
+                            if (start?.id === col.id) {
+                              setColumnPreview({ id: col.id, width: clampColumnWidth(start.width + event.clientX - start.x) });
+                            }
+                          }}
+                          onPointerUp={(event) => {
+                            const start = columnResize.current;
+                            if (start?.id === col.id) setColumnWidth(col.id, start.width + event.clientX - start.x);
+                            columnResize.current = null;
+                            setColumnPreview(null);
+                          }}
+                          onLostPointerCapture={() => {
+                            columnResize.current = null;
+                            setColumnPreview(null);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setColumnWidth(col.id, columnWidths[idx] + (event.key === 'ArrowLeft' ? -16 : 16));
+                          }}
+                        />
+                      )}
                     </th>
                   ))}
                   {isEditable && <th className="w-9 !bg-transparent !border-b border-line px-1" />}
@@ -355,26 +441,25 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
                           className="!border-b !border-r border-line px-3 py-2 align-middle text-xs text-ink last:border-r-0"
                         >
                           {col.type === 'status' ? (
-                            <button
-                              type="button"
+                            <select
+                              aria-label={`${col.name} · ${row.cells[titleColumn.id] || '未命名记录'}`}
+                              value={val}
                               disabled={!isEditable}
-                              onClick={() => cycleStatus(row, col)}
-                              title={isEditable ? '点击切换状态标签' : undefined}
-                              className={cn(
-                                'inline-flex items-center rounded-[5px] border px-2 py-0.5 text-[11px] font-medium transition-opacity',
-                                isEditable ? 'cursor-pointer hover:opacity-80' : 'cursor-default',
-                                getStatusPillStyle(val || DEFAULT_STATUS_OPTIONS[0]),
-                              )}
+                              onChange={(event) => updateCell(row.id, col.id, event.target.value)}
+                              className={cn('max-w-full rounded-md border px-1.5 py-1 text-[11px]', getStatusPillStyle(val))}
                             >
-                              {val || DEFAULT_STATUS_OPTIONS[0]}
-                            </button>
+                              {getStatusOptions(col, val).map((status) => (
+                                <option key={status} value={status}>{status || '未设置'}</option>
+                              ))}
+                            </select>
                           ) : (
                             <input
                               type="text"
                               value={val}
                               disabled={!isEditable}
                               onChange={(e) => updateCell(row.id, col.id, e.target.value)}
-                              placeholder="—"
+                              aria-label={col.name}
+                              placeholder={col.id === titleColumn.id ? '未命名记录' : '—'}
                               className="nt-bare-input w-full bg-transparent text-xs text-ink placeholder:text-ink-subtle/50 focus:outline-none"
                             />
                           )}
@@ -412,81 +497,109 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
             )}
           </div>
         ) : (
-          /* KANBAN VIEW */
-          <div className="flex gap-3 overflow-x-auto bg-canvas/40 p-3.5">
-            {statusOptions.map((stage) => {
-              const stageRows = rows.filter(
-                (r) => (r.cells?.[statusColumn?.id] || statusOptions[0]) === stage,
-              );
-              return (
-                <div
-                  key={stage}
-                  className="flex w-56 shrink-0 flex-col rounded-lg border border-line bg-sidebar/70 p-2.5"
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <span
-                      className={cn(
-                        'inline-flex items-center rounded-[5px] border px-2 py-0.5 text-[11px] font-medium',
-                        getStatusPillStyle(stage),
-                      )}
-                    >
-                      {stage}
-                    </span>
-                    <span className="font-mono-tabular text-[10.5px] text-ink-subtle">
-                      {stageRows.length}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {stageRows.map((row) => (
-                      <div
-                        key={row.id}
-                        className="rounded-md border border-line bg-surface p-2.5 shadow-ambient space-y-2"
-                      >
-                        <input
-                          type="text"
-                          value={row.cells?.[titleColumn.id] || ''}
-                          disabled={!isEditable}
-                          onChange={(e) => updateCell(row.id, titleColumn.id, e.target.value)}
-                          className="nt-bare-input w-full bg-transparent text-xs font-medium text-ink focus:outline-none"
-                        />
-                        <div className="flex items-center justify-between gap-2 text-[10.5px] text-ink-subtle">
-                          <span className="truncate">
-                            {ownerColumn ? row.cells?.[ownerColumn.id] || '未指派' : ''}
-                            {dateColumn && row.cells?.[dateColumn.id]
-                              ? ` · ${row.cells[dateColumn.id]}`
-                              : ''}
-                          </span>
-                          {isEditable && statusColumn && (
-                            <button
-                              type="button"
-                              onClick={() => cycleStatus(row, statusColumn)}
-                              className="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-accent hover:bg-hover"
-                              title="推进到下一阶段"
-                            >
-                              <span>推进</span>
-                              <ArrowRight size={10} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {isEditable && (
-                    <button
-                      type="button"
-                      onClick={() => handleAddRow(stage)}
-                      className="mt-2 inline-flex w-full items-center justify-center gap-1 rounded-md border border-dashed border-line py-1 text-[11px] text-ink-subtle transition-colors hover:border-line-strong hover:text-ink"
-                    >
-                      <Plus size={11} />
-                      <span>添加卡片</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          statusColumn ? (
+            <div className="sn-bitable-board">
+              {boardStages.map((stage) => {
+                const stageRows = rows.filter((row) => (row.cells[statusColumn.id] ?? '') === stage);
+                const label = stage || '未设置';
+                return (
+                  <section
+                    key={stage}
+                    aria-label={label}
+                    className={cn('sn-bitable-lane', dragOverStatus === stage && 'sn-bitable-lane-over')}
+                    onDragOver={(event) => {
+                      if (!isEditable || !draggedRowRef.current || !event.dataTransfer.types.includes(CARD_DRAG_TYPE)) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      event.dataTransfer.dropEffect = 'move';
+                      setDragOverStatus(stage);
+                    }}
+                    onDragLeave={(event) => {
+                      if (!(event.relatedTarget instanceof window.Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                        setDragOverStatus((current) => current === stage ? null : current);
+                      }
+                    }}
+                    onDrop={(event) => {
+                      const rowId = draggedRowRef.current;
+                      if (!isEditable || !rowId || event.dataTransfer.getData(CARD_DRAG_TYPE) !== rowId) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      updateCell(rowId, statusColumn.id, stage);
+                      clearCardDrag();
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={cn('rounded-md border px-2 py-1 text-[11px] font-medium', getStatusPillStyle(stage))}>{label}</span>
+                      <span className="font-mono-tabular text-[11px] text-ink-subtle">{stageRows.length}</span>
+                    </div>
+                    <div className="space-y-2">
+                      {stageRows.map((row) => {
+                        const name = row.cells[titleColumn.id] || '未命名记录';
+                        return (
+                          <article key={row.id} className={cn('sn-bitable-card', draggedRow === row.id && 'opacity-45')}>
+                            <div className="flex items-start gap-1.5">
+                              {isEditable && (
+                                <span
+                                  draggable
+                                  aria-label={`拖动卡片 ${name}`}
+                                  title="拖到另一列以更改状态"
+                                  className="cursor-grab rounded p-0.5 text-ink-subtle hover:bg-hover"
+                                  onDragStart={(event) => {
+                                    event.stopPropagation();
+                                    event.dataTransfer.setData(CARD_DRAG_TYPE, row.id);
+                                    event.dataTransfer.effectAllowed = 'move';
+                                    const card = event.currentTarget.closest('article');
+                                    if (card) event.dataTransfer.setDragImage(card, 12, 12);
+                                    draggedRowRef.current = row.id;
+                                    setDraggedRow(row.id);
+                                  }}
+                                  onDragEnd={(event) => { event.stopPropagation(); clearCardDrag(); }}
+                                ><GripVertical size={14} /></span>
+                              )}
+                              <input
+                                type="text"
+                                aria-label="卡片名称"
+                                placeholder="未命名记录"
+                                value={row.cells[titleColumn.id] || ''}
+                                disabled={!isEditable}
+                                onChange={(event) => updateCell(row.id, titleColumn.id, event.target.value)}
+                                className="nt-bare-input min-w-0 flex-1 bg-transparent text-xs font-medium text-ink"
+                              />
+                            </div>
+                            {(ownerColumn || dateColumn) && (
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
+                                {ownerColumn && <span className="flex items-center gap-1"><User size={11} />{row.cells[ownerColumn.id] || '未指派'}</span>}
+                                {dateColumn && row.cells[dateColumn.id] && <span className="flex items-center gap-1"><Calendar size={11} />{row.cells[dateColumn.id]}</span>}
+                              </div>
+                            )}
+                            {isEditable && (
+                              <select
+                                aria-label={`移动卡片 ${name}`}
+                                value={stage}
+                                onChange={(event) => updateCell(row.id, statusColumn.id, event.target.value)}
+                                className="w-full min-w-0 rounded border border-line bg-surface px-1.5 py-1 text-[11px] text-ink-muted"
+                              >
+                                {getStatusOptions(statusColumn, stage).map((status) => (
+                                  <option key={status} value={status}>{status || '未设置'}</option>
+                                ))}
+                              </select>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                    {isEditable && (
+                      <button type="button" onClick={() => handleAddRow(stage)} className="inline-flex items-center gap-1 self-start rounded px-1.5 py-1 text-[11px] text-ink-muted hover:bg-hover hover:text-ink">
+                        <Plus size={12} /> 新增卡片
+                      </button>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="px-4 py-5 text-xs text-ink-muted">添加一个状态列后，即可按状态查看卡片。</p>
+          )
         )}
       </div>
     </NodeViewWrapper>
@@ -563,10 +676,10 @@ export const BitableExtension = Node.create({
           commands.insertContent({
             type: this.name,
             attrs: {
-              title: attributes?.title || '核心事项多维排期表',
+              title: attributes?.title || '多维表格',
               viewMode: attributes?.viewMode || 'table',
               columns: attributes?.columns || DEFAULT_BITABLE_COLUMNS,
-              rows: attributes?.rows || DEFAULT_BITABLE_ROWS,
+              rows: attributes?.rows || [],
             },
           }),
     };

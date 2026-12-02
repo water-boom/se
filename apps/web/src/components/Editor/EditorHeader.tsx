@@ -398,6 +398,20 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
           <TooltipContent>{isFullWidth ? '标准阅读宽度 (720px)' : '宽幅阅读模式 (1040px)'}</TooltipContent>
         </Tooltip>
 
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToggleTheme}
+              aria-label={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
+            >
+              {resolvedTheme === 'dark' ? <Sun size={14} strokeWidth={1.5} /> : <Moon size={14} strokeWidth={1.5} />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{resolvedTheme === 'dark' ? '切换宣纸浅色' : '切换墨玉深色'}</TooltipContent>
+        </Tooltip>
+
         {onToggleFocusMode && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -427,7 +441,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
               onClick={onToggleOutline}
               aria-pressed={isOutlineOpen}
               className={cn(
-                isOutlineOpen && 'border border-accent-border bg-accent-soft text-accent',
+                isOutlineOpen && 'bg-active text-ink hover:bg-active',
               )}
               aria-label="上下文检查器"
             >
@@ -435,20 +449,6 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
             </Button>
           </TooltipTrigger>
           <TooltipContent>{isOutlineOpen ? '收起右侧检查器 (大纲/批注/信息)' : '展开右侧检查器'}</TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onToggleTheme}
-              aria-label={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
-            >
-              {resolvedTheme === 'dark' ? <Sun size={14} strokeWidth={1.5} /> : <Moon size={14} strokeWidth={1.5} />}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{resolvedTheme === 'dark' ? '切换宣纸浅色' : '切换墨玉深色'}</TooltipContent>
         </Tooltip>
 
         {/* Overflow Actions Menu via Radix DropdownMenu */}

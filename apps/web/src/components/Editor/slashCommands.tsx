@@ -13,13 +13,13 @@ import {
   Minus,
   Code,
   AlertCircle,
-  Image as ImageIcon,
+  Paperclip,
 } from 'lucide-react';
 import { SlashCommandItem } from './SlashMenu';
 
 export function buildSlashCommands(
   editor: Editor | null,
-  onTriggerImageUpload: () => void,
+  onTriggerAttachmentUpload: () => void,
 ): SlashCommandItem[] {
   return [
     {
@@ -101,7 +101,8 @@ export function buildSlashCommands(
     {
       id: 'bitable',
       category: '表格与数据',
-      label: '结构化多维表格 (Bitable)',
+      label: '多维表格',
+      hint: '带字段类型、状态与看板的记录表',
       keywords: ['bitable', 'database', 'kanban', 'table', 'duowei', '多维', '表格', '看板'],
       icon: <Columns3 size={14} className="text-accent" />,
       action: () => (editor?.chain().focus() as any)?.insertBitable()?.run(),
@@ -109,13 +110,18 @@ export function buildSlashCommands(
     {
       id: 'table',
       category: '表格与数据',
-      label: '基础表格 (3×3)',
+      label: '基础表格',
+      hint: '文档中的行列表格，选择初始尺寸',
       keywords: ['table', 'grid', 'biaoge', '表格', '基础表格'],
       icon: <TableIcon size={14} />,
-      action: () =>
-        (editor?.chain().focus() as any)
-          ?.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-          ?.run(),
+      children: [[2, 2], [3, 3], [4, 3], [5, 4], [6, 6]].map(([rows, cols]) => ({
+        id: `table-${rows}x${cols}`,
+        category: '基础表格',
+        label: `${rows} 行 × ${cols} 列`,
+        keywords: ['table', '表格'],
+        icon: <TableIcon size={13} />,
+        action: () => editor?.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run(),
+      })),
     },
     {
       id: 'code-block',
@@ -197,9 +203,9 @@ export function buildSlashCommands(
       id: 'image-upload',
       category: '代码与高级',
       label: '上传图片 / 附件',
-      keywords: ['image', 'img', 'upload', 'picture', '图片', '附件'],
-      icon: <ImageIcon size={14} />,
-      action: onTriggerImageUpload,
+      keywords: ['image', 'img', 'upload', 'file', 'pdf', 'zip', '图片', '附件', '文件'],
+      icon: <Paperclip size={14} />,
+      action: onTriggerAttachmentUpload,
     },
   ];
 }

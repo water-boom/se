@@ -9,7 +9,7 @@ export class PersistenceManager {
   private timers: Map<string, NodeJS.Timeout> = new Map();
   private redisClient: Redis | null = null;
   private debounceMs: number;
-  private saves = new Map<string, Promise<void>>();
+  private saves = new Map<string, Promise<void | false>>();
   private revisions = new WeakMap<Y.Doc, string | null>();
 
   public bindDocument(target: Y.Doc, loaded: Y.Doc): void {
@@ -118,7 +118,7 @@ export class PersistenceManager {
     return ydoc;
   }
 
-  public async saveDocument(docId: string, ydoc: Y.Doc): Promise<void> {
+  public async saveDocument(docId: string, ydoc: Y.Doc): Promise<void | false> {
     const { ast, md } = yDocToProseMirrorAstAndMd(ydoc);
     const yjsStateBytes = Buffer.from(Y.encodeStateAsUpdate(ydoc));
     const previous = this.saves.get(docId) || Promise.resolve();
@@ -172,7 +172,7 @@ export class PersistenceManager {
           }
         });
 
-        if (skipped) return;
+        if (skipped) return false as const;
 
         try {
           if (this.redisClient?.status === 'wait') await this.redisClient.connect();
@@ -185,11 +185,12 @@ export class PersistenceManager {
         } catch (err) {
           console.warn(`Failed to notify search index for document ${docId}:`, err);
         }
+        return undefined;
       });
 
     this.saves.set(docId, save);
     try {
-      await save;
+      return await save;
     } finally {
       if (this.saves.get(docId) === save) this.saves.delete(docId);
     }

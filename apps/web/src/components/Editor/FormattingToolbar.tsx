@@ -13,7 +13,7 @@ import {
   ListOrdered,
   Quote,
   Minus,
-  Image as ImageIcon,
+  Paperclip,
   Table as TableIcon,
   Columns3,
   CheckSquare,
@@ -21,14 +21,16 @@ import {
 
 export interface FormattingToolbarProps {
   editor: Editor;
-  isUploadingImage: boolean;
-  onTriggerImageUpload: () => void;
+  isUploadingAttachment: boolean;
+  onTriggerAttachmentUpload: () => void;
+  onOpenTablePicker?: (anchor: HTMLButtonElement) => void;
 }
 
 export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
   editor,
-  isUploadingImage,
-  onTriggerImageUpload,
+  isUploadingAttachment,
+  onTriggerAttachmentUpload,
+  onOpenTablePicker,
 }) => {
   const activeBtn = 'bg-[var(--nt-active)] font-semibold text-[var(--nt-ink)]';
   const idleBtn = 'hover:bg-[var(--nt-hover)] text-[var(--nt-muted)]';
@@ -178,13 +180,10 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
             </button>
             <button
               type="button"
-              onClick={() =>
-                (editor.chain().focus() as any)
-                  .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-                  .run()
-              }
+              onClick={(event) => onOpenTablePicker?.(event.currentTarget)}
+              aria-haspopup="menu"
               aria-pressed={editor.isActive('table')}
-              title="插入表格 (3×3)"
+              title="插入基础表格"
               className={`p-1 rounded transition-colors ${
                 editor.isActive('table') ? activeBtn : idleBtn
               }`}
@@ -223,15 +222,16 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
             </button>
             <button
               type="button"
-              disabled={isUploadingImage}
-              onClick={onTriggerImageUpload}
-              title="插入图片 (支持粘贴/拖拽/秒传)"
+              disabled={isUploadingAttachment}
+              onClick={onTriggerAttachmentUpload}
+              aria-label="上传图片或附件"
+              title="上传图片或附件"
               className={`p-1 rounded transition-colors ${idleBtn}`}
             >
-              {isUploadingImage ? (
+              {isUploadingAttachment ? (
                 <div className="w-3.5 h-3.5 border-2 border-[var(--nt-ink)] border-t-transparent rounded-full animate-spin" />
               ) : (
-                <ImageIcon size={15} />
+                <Paperclip size={15} />
               )}
             </button>
           </div>
