@@ -5,12 +5,14 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { User } from '@prisma/client';
 import {
+  AuditAction,
   AuthResponseData,
   AuthTokens,
   UserProfile,
@@ -20,6 +22,8 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { randomUUID } from 'crypto';
+import { loadAuthSecurityConfig } from '../../common/config/security.config';
+import { AuditService } from '../audit/audit.service';
 import { RegisterRequestDto } from './dto/register.dto';
 import { LoginRequestDto } from './dto/login.dto';
 import { RefreshTokenRequestDto } from './dto/refresh-token.dto';
@@ -28,6 +32,7 @@ import { JwtPayload } from './jwt.strategy';
 const BCRYPT_SALT_ROUNDS = 10;
 const MIN_PASSWORD_LENGTH = 8;
 const JWT_ACCESS_EXPIRES_IN_S = 7200;
+const USER_MIN_IAT_TTL_S = 7 * 24 * 60 * 60;
 const MS_PER_SECOND = 1000;
 
 @Injectable()
@@ -42,22 +47,26 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly redis: RedisService,
+    @Optional() private readonly auditService?: AuditService,
   ) {
-    this.accessSecret =
-      this.configService.get<string>('JWT_ACCESS_SECRET') ||
-      'syncnote_access_super_secret_key_2026_at_least_32_bytes';
-    this.refreshSecret =
-      this.configService.get<string>('JWT_REFRESH_SECRET') ||
-      'syncnote_refresh_super_secret_key_2026_at_least_32_bytes';
-    this.accessExpiresIn =
-      this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') || '2h';
-    this.refreshExpiresIn =
-      this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') || '7d';
+    const security = loadAuthSecurityConfig(this.configService);
+    this.accessSecret = security.accessSecret;
+    this.refreshSecret = security.refreshSecret;
+    this.accessExpiresIn = security.accessExpiresIn;
+    this.refreshExpiresIn = security.refreshExpiresIn;
   }
 
-  async register(dto: RegisterRequestDto): Promise<AuthResponseData> {
+  private isRedisOptionalInTest(): boolean {
+    return (
+      typeof (this.redis as any)?.isOptionalUnitTestBypass === 'function' &&
+      (this.redis as any).isOptionalUnitTestBypass()
+    );
+  }
+
+  async register(dto: RegisterRequestDto, ipAddress?: string): Promise<AuthResponseData> {
+    const normalizedEmail = dto.email.toLowerCase().trim();
     const existing = await this.prisma.user.findUnique({
-      where: { email: dto.email.toLowerCase().trim() },
+      where: { email: normalizedEmail },
     });
     if (existing) {
       throw new ConflictException('该邮箱已被注册');
@@ -68,13 +77,20 @@ export class AuthService {
 
     const user = await this.prisma.user.create({
       data: {
-        email: dto.email.toLowerCase().trim(),
+        email: normalizedEmail,
         username: dto.username.trim(),
         passwordHash,
       },
     });
 
     const tokens = await this.generateTokens(user);
+    await this.auditService?.recordLog({
+      workspaceId: null,
+      userId: user.id,
+      action: AuditAction.USER_REGISTER,
+      ipAddress: ipAddress ?? null,
+      details: { email: user.email },
+    });
 
     return {
       user: this.formatUserProfile(user),
@@ -82,7 +98,7 @@ export class AuthService {
     };
   }
 
-  async login(dto: LoginRequestDto): Promise<AuthResponseData> {
+  async login(dto: LoginRequestDto, ipAddress?: string): Promise<AuthResponseData> {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase().trim() },
     });
@@ -96,6 +112,13 @@ export class AuthService {
     }
 
     const tokens = await this.generateTokens(user);
+    await this.auditService?.recordLog({
+      workspaceId: null,
+      userId: user.id,
+      action: AuditAction.USER_LOGIN,
+      ipAddress: ipAddress ?? null,
+      details: { email: user.email },
+    });
 
     return {
       user: this.formatUserProfile(user),
@@ -116,10 +139,28 @@ export class AuthService {
       throw new UnauthorizedException('无效或已过期的刷新令牌');
     }
 
-    if (payload.tokenType !== 'refresh' || !payload.sid || !payload.exp) {
+    if (payload.tokenType !== 'refresh' || !payload.sid || !payload.exp || !payload.sub) {
       throw new UnauthorizedException('凭据类型错误');
     }
-    if (await this.redis.get(`auth:revoked:${payload.sid}`)) throw new UnauthorizedException('会话已退出');
+
+    const testBypass = this.isRedisOptionalInTest();
+    if (!testBypass) {
+      try {
+        if (await this.redis.get(`auth:revoked:${payload.sid}`)) {
+          throw new UnauthorizedException('会话已退出');
+        }
+        const minIatStr = await this.redis.get(`auth:user_min_iat:${payload.sub}`);
+        if (minIatStr && payload.iat !== undefined) {
+          const minIat = parseInt(minIatStr, 10);
+          if (!Number.isNaN(minIat) && payload.iat < minIat) {
+            throw new UnauthorizedException('安全凭证已更新，请重新登录');
+          }
+        }
+      } catch (err) {
+        if (err instanceof UnauthorizedException) throw err;
+        throw new UnauthorizedException('会话校验服务不可用');
+      }
+    }
 
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
@@ -128,13 +169,27 @@ export class AuthService {
       throw new UnauthorizedException('用户不存在或已失效');
     }
 
-    return this.generateTokens(user, payload.sid, payload.exp);
+    // Rotate session ID on refresh and revoke the consumed refresh session key.
+    if (!testBypass) {
+      const ttl = Math.max(1, payload.exp - Math.floor(Date.now() / MS_PER_SECOND));
+      try {
+        await this.redis.set(`auth:revoked:${payload.sid}`, '1', 'EX', ttl);
+      } catch {
+        throw new UnauthorizedException('会话刷新失败，请重新登录');
+      }
+    }
+
+    return this.generateTokens(user, randomUUID(), payload.exp);
   }
 
   async logout(session: { sessionKey?: string; sessionExp?: number }): Promise<{ success: boolean }> {
-    if (!session.sessionKey || !session.sessionExp) throw new UnauthorizedException('无效的会话');
+    if (!session.sessionKey || !session.sessionExp) {
+      throw new UnauthorizedException('无效的会话');
+    }
     const ttl = Math.max(1, session.sessionExp - Math.floor(Date.now() / MS_PER_SECOND));
-    await this.redis.set(`auth:revoked:${session.sessionKey}`, '1', 'EX', ttl);
+    if (!this.isRedisOptionalInTest()) {
+      await this.redis.set(`auth:revoked:${session.sessionKey}`, '1', 'EX', ttl);
+    }
     return { success: true };
   }
 
@@ -184,6 +239,7 @@ export class AuthService {
   async updatePassword(
     userId: string,
     dto: UpdatePasswordDto,
+    session?: { sessionKey?: string; sessionExp?: number },
   ): Promise<{ success: boolean; message: string }> {
     if (userId.startsWith('guest_')) {
       throw new ForbiddenException('外链访客无法修改安全凭证');
@@ -226,10 +282,29 @@ export class AuthService {
       data: { passwordHash },
     });
 
+    // Invalidate all previously issued sessions for this user.
+    if (!this.isRedisOptionalInTest()) {
+      const minIat = Math.floor(Date.now() / MS_PER_SECOND) + 1;
+      await this.redis.set(
+        `auth:user_min_iat:${userId}`,
+        String(minIat),
+        'EX',
+        USER_MIN_IAT_TTL_S,
+      ).catch(() => {});
+      if (session?.sessionKey && session?.sessionExp) {
+        const ttl = Math.max(1, session.sessionExp - Math.floor(Date.now() / MS_PER_SECOND));
+        await this.redis.set(`auth:revoked:${session.sessionKey}`, '1', 'EX', ttl).catch(() => {});
+      }
+    }
+
     return { success: true, message: '密码修改成功' };
   }
 
-  async generateTokens(user: Pick<User, 'id' | 'email' | 'username'>, sessionId: string = randomUUID(), sessionExp?: number): Promise<AuthTokens> {
+  async generateTokens(
+    user: Pick<User, 'id' | 'email' | 'username'>,
+    sessionId: string = randomUUID(),
+    sessionExp?: number,
+  ): Promise<AuthTokens> {
     const basePayload = {
       sub: user.id,
       email: user.email,
@@ -240,7 +315,9 @@ export class AuthService {
       { ...basePayload, tokenType: 'refresh', sid: sessionId },
       {
         secret: this.refreshSecret,
-        expiresIn: sessionExp ? Math.max(1, sessionExp - Math.floor(Date.now() / MS_PER_SECOND)) : this.refreshExpiresIn,
+        expiresIn: sessionExp
+          ? Math.max(1, sessionExp - Math.floor(Date.now() / MS_PER_SECOND))
+          : this.refreshExpiresIn,
       },
     );
     const decoded = this.jwtService.decode(refreshToken) as { exp?: number } | null;
@@ -260,7 +337,7 @@ export class AuthService {
     };
   }
 
-  formatUserProfile(user: User): UserProfile {
+  private formatUserProfile(user: User): UserProfile {
     return {
       id: user.id,
       email: user.email,

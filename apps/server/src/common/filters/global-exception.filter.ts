@@ -79,8 +79,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         }
       }
     } else if (exception instanceof Error) {
-      message = exception.message || 'Internal Server Error';
       this.logger.error(`Unhandled exception: ${exception.message}`, exception.stack);
+      message =
+        process.env.NODE_ENV === 'production'
+          ? 'Internal Server Error'
+          : exception.message || 'Internal Server Error';
     } else {
       this.logger.error('Unknown exception caught', exception);
     }

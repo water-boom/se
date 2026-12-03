@@ -901,6 +901,12 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
           .send({ workspaceId: wsId, parentId: rootDoc.id, title: 'Child To Purge' })
       ).body.data;
 
+      // Move document tree to trash first before physical purge
+      await request(app.getHttpServer())
+        .delete(`/api/v1/documents/${rootDoc.id}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(HttpStatus.OK);
+
       // Editor attempts purge -> 403 Forbidden
       const editorPurgeRes = await request(app.getHttpServer())
         .delete(`/api/v1/documents/${rootDoc.id}/purge`)

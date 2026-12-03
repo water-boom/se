@@ -1,5 +1,29 @@
 import * as Y from 'yjs';
 
+function isExpiringPresignedUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  return (
+    rawUrl.includes('X-Amz-Signature=') ||
+    rawUrl.includes('X-Amz-Credential=') ||
+    rawUrl.includes('X-Amz-Expires=') ||
+    rawUrl.includes('downloadSignature=') ||
+    rawUrl.includes('uploadSignature=')
+  );
+}
+
+/** 剥离带有效期的对象存储预签名参数，仅保留稳定 attachmentId/静态路径。 */
+export function sanitizeImageAttrsForPersistence(
+  attrs: Record<string, any> | undefined,
+): Record<string, any> | undefined {
+  if (!attrs) return attrs;
+  if (attrs.attachmentId && typeof attrs.src === 'string' && isExpiringPresignedUrl(attrs.src)) {
+    const cleaned = { ...attrs };
+    delete cleaned.src;
+    return cleaned;
+  }
+  return attrs;
+}
+
 /** Reconstruct legacy documents that predate persisted Yjs state. */
 export function proseMirrorAstToYDoc(ast: any): Y.Doc {
   if (!ast || ast.type !== 'doc' || !Array.isArray(ast.content)) {
@@ -28,11 +52,17 @@ export function proseMirrorAstToYDoc(ast: any): Y.Doc {
       }
       text = null;
       const element = new Y.XmlElement(child.type);
-      for (const [key, value] of Object.entries(child.attrs || {})) {
-        element.setAttribute(key, value as any);
+      const attrs =
+        child.type === 'image' ? sanitizeImageAttrsForPersistence(child.attrs) : child.attrs;
+      for (const [key, value] of Object.entries(attrs || {})) {
+        if (value !== undefined) {
+          element.setAttribute(key, value as any);
+        }
       }
       parent.insert(parent.length, [element]);
-      if (child.content !== undefined && !Array.isArray(child.content)) throw new Error('Invalid AST content');
+      if (child.content !== undefined && !Array.isArray(child.content)) {
+        throw new Error('Invalid AST content');
+      }
       appendChildren(element, child.content || []);
     }
   };
@@ -47,7 +77,9 @@ export function xmlFragmentToNodes(fragment: Y.XmlFragment | Y.XmlElement): any[
     const item = fragment.get(i);
     if (item instanceof Y.XmlElement) {
       const type = item.nodeName;
-      const attrs = item.getAttributes();
+      const rawAttrs = item.getAttributes();
+      const attrs =
+        type === 'image' ? sanitizeImageAttrsForPersistence(rawAttrs) || {} : rawAttrs;
       const childNodes = xmlFragmentToNodes(item);
       const node: any = { type };
       if (Object.keys(attrs).length > 0) {
@@ -68,7 +100,11 @@ export function xmlFragmentToNodes(fragment: Y.XmlFragment | Y.XmlElement): any[
           if (delta.attributes && Object.keys(delta.attributes).length > 0) {
             textNode.marks = Object.entries(delta.attributes).map(([markType, markAttrs]) => ({
               type: markType,
-              ...(typeof markAttrs === 'object' && markAttrs !== null && Object.keys(markAttrs).length > 0 ? { attrs: markAttrs } : {}),
+              ...(typeof markAttrs === 'object' &&
+              markAttrs !== null &&
+              Object.keys(markAttrs).length > 0
+                ? { attrs: markAttrs }
+                : {}),
             }));
           }
           nodes.push(textNode);
@@ -84,7 +120,11 @@ function serializeTable(node: any): string {
   if (rows.length === 0) return '';
   const matrix = rows.map((row) =>
     (row.content || []).map((cell: any) =>
-      ((cell.content || []).map(astToMarkdown).join(' ').replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')).trim(),
+      ((cell.content || [])
+        .map(astToMarkdown)
+        .join(' ')
+        .replace(/\s*\n\s*/g, ' ')
+        .replace(/\|/g, '\\|')).trim(),
     ),
   );
   const colCount = Math.max(...matrix.map((r) => r.length), 1);
@@ -108,7 +148,7 @@ export function astToMarkdown(node: any): string {
     return (node.content || []).map(astToMarkdown).join('');
   }
   if (node.type === 'heading') {
-    const level = node.attrs?.level || 1;
+    const level = Math.min(6, Math.max(1, Number(node.attrs?.level) || 1));
     const prefix = '#'.repeat(level) + ' ';
     const text = (node.content || []).map(astToMarkdown).join('');
     return prefix + text;
@@ -125,6 +165,12 @@ export function astToMarkdown(node: any): string {
         if (mark.type === 'strike') t = `~~${t}~~`;
         if (mark.type === 'highlight') t = `==${t}==`;
         if (mark.type === 'code') t = `\`${t}\``;
+        if (mark.type === 'link' && mark.attrs?.href) {
+          const safeHref = String(mark.attrs.href)
+            .replace(/\(/g, '%28')
+            .replace(/\)/g, '%29');
+          t = `[${t}](${safeHref})`;
+        }
       }
     }
     return t;
@@ -176,8 +222,12 @@ export function astToMarkdown(node: any): string {
     return `\`\`\`${lang}\n${text}\n\`\`\``;
   }
   if (node.type === 'blockquote') {
-    const text = (node.content || []).map(astToMarkdown).join('\n');
-    return `> ${text}`;
+    const body = (node.content || []).map(astToMarkdown).join('\n');
+    if (!body) return '> ';
+    return body
+      .split('\n')
+      .map((line: string) => `> ${line}`)
+      .join('\n');
   }
   if (node.type === 'callout') {
     const type = (node.attrs?.type || 'info').toUpperCase();
@@ -187,10 +237,14 @@ export function astToMarkdown(node: any): string {
     return `> [!${type}]${icon}\n` + lines.map((l: string) => `> ${l}`).join('\n');
   }
   if (node.type === 'image') {
-    const src = node.attrs?.src || '';
-    const alt = node.attrs?.alt || '';
-    const title = node.attrs?.title ? ` "${node.attrs.title}"` : '';
-    return `![${alt}](${src}${title})`;
+    const safeAttrs = sanitizeImageAttrsForPersistence(node.attrs) || {};
+    const target =
+      safeAttrs.src || (safeAttrs.attachmentId ? `attachment://${safeAttrs.attachmentId}` : '');
+    const alt = String(safeAttrs.alt || '').replace(/[\[\]\r\n]/g, ' ').trim();
+    const title = safeAttrs.title
+      ? ` "${String(safeAttrs.title).replace(/["\r\n]/g, ' ').trim()}"`
+      : '';
+    return `![${alt}](${target}${title})`;
   }
   if (node.content) {
     return node.content.map(astToMarkdown).join('');

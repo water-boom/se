@@ -14,10 +14,27 @@ import {
   TextRun,
   HeadingLevel,
 } from "docx";
+import * as fs from "fs/promises";
 import * as path from "path";
 import { PrismaService } from "../../prisma/prisma.service";
 import { DocumentPermissionGuard } from "../../guards/document-permission.guard";
 import { BusinessException } from "../../common/exceptions/business.exception";
+
+const CJK_FONT_PATH = path.resolve(
+  __dirname,
+  "../../../assets/fonts/NotoSansCJKsc-Regular.otf",
+);
+let cachedCjkFontPromise: Promise<Buffer> | null = null;
+
+function getCachedCjkFontBuffer(): Promise<Buffer> {
+  if (!cachedCjkFontPromise) {
+    cachedCjkFontPromise = fs.readFile(CJK_FONT_PATH).catch((err) => {
+      cachedCjkFontPromise = null;
+      throw err;
+    });
+  }
+  return cachedCjkFontPromise;
+}
 
 export interface ExportResult {
   buffer: Buffer;
@@ -197,7 +214,8 @@ export class ExportService {
     );
   }
 
-  private renderPdf(title: string, markdown: string): Promise<Buffer> {
+  private async renderPdf(title: string, markdown: string): Promise<Buffer> {
+    const fontBuffer = await getCachedCjkFontBuffer();
     return new Promise((resolve, reject) => {
       const pdf = new PDFDocument({
         size: "A4",
@@ -210,12 +228,7 @@ export class ExportService {
       pdf.on("end", () => resolve(Buffer.concat(chunks)));
       pdf.on("error", reject);
       try {
-        pdf.font(
-          path.resolve(
-            __dirname,
-            "../../../assets/fonts/NotoSansCJKsc-Regular.otf",
-          ),
-        );
+        pdf.font(fontBuffer);
         pdf.fontSize(18).text(title).moveDown();
         // PDFKit wraps and paginates the complete document and embeds the local CJK font.
         for (const line of markdown.split(/\r?\n/)) {

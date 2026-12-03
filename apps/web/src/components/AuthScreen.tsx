@@ -1,15 +1,18 @@
 import { FormEvent, useState } from 'react';
 import { UserProfile } from '@syncnote/shared';
 import { apiClient } from '../services/apiClient';
-import { ArrowRight, ArrowUpRight, Compass } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Compass, Eye, EyeOff } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { Button, Input } from './ui';
+import { formatApiErrorMessage } from '../lib/errorMessage';
+import { isDemoEnabled } from '../config/demo';
 
 export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserProfile) => void }) {
   const [registering, setRegistering] = useState(false);
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -25,7 +28,7 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
       setPassword('');
       onAuthenticated(user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '请求失败，请稍后重试');
+      setError(formatApiErrorMessage(err, '请求失败，请稍后重试'));
     } finally {
       setBusy(false);
     }
@@ -123,22 +126,33 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
 
             <label className="block space-y-1.5 text-xs font-medium text-ink">
               <span>密码</span>
-              <Input
-                type="password"
-                placeholder={registering ? '设置至少 8 位密码' : '请输入你的密码'}
-                required
-                minLength={registering ? 8 : undefined}
-                autoComplete={registering ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="h-10 px-3.5"
-              />
+              <div className="relative flex items-center">
+                <Input
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder={registering ? '设置至少 8 位密码' : '请输入你的密码'}
+                  required
+                  minLength={registering ? 8 : undefined}
+                  autoComplete={registering ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="h-10 pl-3.5 pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                  aria-pressed={showPassword}
+                  className="absolute right-2 rounded p-1 text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
             </label>
 
             {error && (
               <p
                 role="alert"
-                className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500"
+                className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400"
               >
                 {error}
               </p>
@@ -156,32 +170,37 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
             </Button>
           </form>
 
-          <div className="mt-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              className="h-10 w-full border-line-strong"
-              onClick={() => {
-                const demoUser: UserProfile = {
-                  id: 'user-demo',
-                  username: '体验用户',
-                  email: 'demo@noter.app',
-                  avatarUrl: '/avatars/slate.svg',
-                  createdAt: new Date().toISOString(),
-                };
-                onAuthenticated(demoUser);
-              }}
-            >
-              <Compass size={15} className="text-accent" />
-              <span>先逛逛体验空间</span>
-              <ArrowUpRight size={13} className="text-ink-subtle" />
-            </Button>
-          </div>
+          {isDemoEnabled && (
+            <div className="mt-3">
+              <Button
+                type="button"
+                disabled={busy}
+                variant="outline"
+                size="lg"
+                className="h-10 w-full border-line-strong"
+                onClick={() => {
+                  if (busy) return;
+                  const demoUser: UserProfile = {
+                    id: 'user-demo',
+                    username: '体验用户',
+                    email: 'demo@noter.app',
+                    avatarUrl: '/avatars/slate.svg',
+                    createdAt: new Date().toISOString(),
+                  };
+                  onAuthenticated(demoUser);
+                }}
+              >
+                <Compass size={15} className="text-accent" />
+                <span>先逛逛体验空间</span>
+                <ArrowUpRight size={13} className="text-ink-subtle" />
+              </Button>
+            </div>
+          )}
 
           <button
             type="button"
-            className="mt-6 block w-full text-center text-xs text-ink-muted transition-colors hover:text-ink"
+            disabled={busy}
+            className="mt-6 block w-full text-center text-xs text-ink-muted transition-colors hover:text-ink disabled:opacity-50"
             onClick={() => {
               setRegistering(!registering);
               setError('');

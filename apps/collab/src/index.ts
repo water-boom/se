@@ -1,7 +1,9 @@
 import { Server, Hocuspocus } from '@hocuspocus/server';
 import { Redis as HocuspocusRedis } from '@hocuspocus/extension-redis';
-import { DocPermission } from '@syncnote/shared';
+import { DocPermission, resolveRedisConnectionUrl } from '@syncnote/shared';
 import dotenv from 'dotenv';
+import { dirname, resolve } from 'path';
+import { fileURLToPath } from 'url';
 import { Redis } from 'ioredis';
 import { CollaborationControl } from './control.js';
 import * as Y from 'yjs';
@@ -18,17 +20,22 @@ import {
 import { persistenceManager, PersistenceManager } from './persistence.js';
 import { yDocToProseMirrorAstAndMd } from './serializer.js';
 
+// 根目录 .env 是唯一配置真源；保留包内 .env 作为本地兜底（不覆盖已加载值）。
+dotenv.config({
+  path: resolve(dirname(fileURLToPath(import.meta.url)), '../../../.env'),
+});
 dotenv.config();
 
 const port = Number(process.env.COLLAB_PORT) || 1234;
 const SESSION_CHECK_INTERVAL_MS = 5000;
+const SAVED_STATE_TTL_S = 3600;
 
 function buildRedisExtension(): HocuspocusRedis | null {
   if (process.env.NODE_ENV === 'test' || process.env.VITEST) {
     return null;
   }
   try {
-    const rawUrl = process.env.REDIS_URL || 'redis://localhost:6379';
+    const rawUrl = resolveRedisConnectionUrl(process.env);
     const parsed = new URL(rawUrl);
     return new HocuspocusRedis({
       host: parsed.hostname || 'localhost',
@@ -117,13 +124,43 @@ export function createCollabServer(
   customPort?: number,
   store: Pick<PersistenceManager, 'loadDocument' | 'saveDocument'> &
     Partial<Pick<PersistenceManager, 'bindDocument' | 'flushNow'>> = persistenceManager,
+  sharedRedis?: Redis,
 ) {
   let shareValidationTimer: ReturnType<typeof setInterval> | undefined;
   let checkingShares = false;
   let control: CollaborationControl | undefined;
-  let controlRedis: Redis | undefined;
+  let controlRedis: Redis | undefined = sharedRedis;
   let subscriber: Redis | undefined;
-  const savedStates = new Map<string, string>();
+  const localSavedStates = new Map<string, string>();
+
+  const savedStateRedisKey = (docId: string) => `collab:saved_state:${docId}`;
+
+  const setSavedState = async (docId: string, stateJson: string): Promise<void> => {
+    localSavedStates.set(docId, stateJson);
+    if (controlRedis && (controlRedis as any).status === 'ready') {
+      await (controlRedis as any)
+        .set(savedStateRedisKey(docId), stateJson, 'EX', SAVED_STATE_TTL_S)
+        .catch(() => {});
+    }
+  };
+
+  const getSavedState = async (docId: string): Promise<string | undefined> => {
+    if (controlRedis && (controlRedis as any).status === 'ready') {
+      const fromRedis = await (controlRedis as any)
+        .get(savedStateRedisKey(docId))
+        .catch(() => null);
+      if (fromRedis) return fromRedis;
+    }
+    return localSavedStates.get(docId);
+  };
+
+  const deleteSavedState = async (docId: string): Promise<void> => {
+    localSavedStates.delete(docId);
+    if (controlRedis && (controlRedis as any).status === 'ready') {
+      await (controlRedis as any).del(savedStateRedisKey(docId)).catch(() => {});
+    }
+  };
+
   const savedStateMessage = (doc: Y.Doc) => {
     const snapshot = Y.snapshot(doc);
     return JSON.stringify({
@@ -138,10 +175,14 @@ export function createCollabServer(
     port: customPort ?? port,
     timeout: 30000,
     debounce: 2000,
+    // 禁用 Hocuspocus 默认信号抢杀，由 gracefulShutdownCollabServer 统一先落盘再销毁实例
+    stopOnSignals: false,
     ...(redisExtension ? { extensions: [redisExtension] } : {}),
     async onListen(data) {
       if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
-        controlRedis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+        if (!controlRedis) {
+          controlRedis = new Redis(resolveRedisConnectionUrl(process.env));
+        }
         subscriber = controlRedis.duplicate();
         controlRedis.on('error', (err) =>
           console.error('Collaboration control unavailable:', err.message),
@@ -214,7 +255,9 @@ export function createCollabServer(
     async onDestroy() {
       if (shareValidationTimer) clearInterval(shareValidationTimer);
       subscriber?.disconnect();
-      controlRedis?.disconnect();
+      if (!sharedRedis) {
+        controlRedis?.disconnect();
+      }
     },
     async onConnect(data) {
       const token = data.requestParameters.get('token');
@@ -314,8 +357,11 @@ export function createCollabServer(
       };
     },
     async beforeHandleMessage(data) {
-      if (control && !(await control.refreshConnection(data.documentName, data.connection))) {
-        throw { code: 4403, reason: 'Document access revoked' };
+      if (control) {
+        if (!(await control.refreshConnection(data.documentName, data.connection))) {
+          throw { code: 4403, reason: 'Document access revoked' };
+        }
+        return;
       }
       const sharePayload = data.context.sharePayload;
       const sessionPayload = data.context.sessionPayload;
@@ -332,15 +378,15 @@ export function createCollabServer(
     async onLoadDocument(data) {
       const loaded = await store.loadDocument(data.documentName);
       store.bindDocument?.(data.document, loaded);
-      savedStates.set(data.documentName, savedStateMessage(loaded));
+      await setSavedState(data.documentName, savedStateMessage(loaded));
       return loaded;
     },
     async connected(data) {
-      const saved = savedStates.get(data.documentName);
+      const saved = await getSavedState(data.documentName);
       if (saved) data.connectionInstance.sendStateless(saved);
     },
     async beforeUnloadDocument(data) {
-      savedStates.delete(data.documentName);
+      await deleteSavedState(data.documentName);
     },
     async onStoreDocument(data) {
       if (data.instance && data.instance.documents.get(data.documentName) !== data.document) {
@@ -348,7 +394,7 @@ export function createCollabServer(
       }
       const saved = savedStateMessage(data.document);
       try {
-        if (await store.saveDocument(data.documentName, data.document) === false) return;
+        if ((await store.saveDocument(data.documentName, data.document)) === false) return;
       } catch (error) {
         data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_FAILED' }));
         throw error;
@@ -356,7 +402,7 @@ export function createCollabServer(
       if (data.instance && data.instance.documents.get(data.documentName) !== data.document) {
         return;
       }
-      savedStates.set(data.documentName, saved);
+      await setSavedState(data.documentName, saved);
       data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_RECOVERED' }));
       data.document.broadcastStateless(saved);
     },

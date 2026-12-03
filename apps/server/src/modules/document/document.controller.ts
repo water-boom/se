@@ -6,22 +6,20 @@ import {
   Patch,
   Post,
   Req,
-  UseGuards,
-} from '@nestjs/common';
+  } from '@nestjs/common';
 import {
   DocumentDetailResponse,
   DocumentTreeNode,
 } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { DocumentService } from './document.service';
 import { CreateDocumentRequestDto } from './dto/create-document.dto';
 import { UpdateDocumentTitleRequestDto } from './dto/update-document-title.dto';
 import { UpdateDocumentMetaRequestDto } from './dto/update-document-meta.dto';
 import { MoveDocumentRequestDto } from './dto/move-document.dto';
+import { SetAclsRequestDto } from './dto/set-acls.dto';
 
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard)
 export class DocumentController {
   constructor(private readonly documentService: DocumentService) {}
 
@@ -92,7 +90,7 @@ export class DocumentController {
   async setAcls(
     @Param('docId') docId: string,
     @CurrentUser('id') userId: string,
-    @Body() dto: any,
+    @Body() dto: SetAclsRequestDto,
   ): Promise<{ isRestricted: boolean; whitelist: any[] }> {
     return this.documentService.setAcls(docId, userId, dto);
   }

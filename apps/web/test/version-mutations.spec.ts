@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../src/services/apiClient';
 import { KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Version requests', () => {
   it('does not invent a snapshot or report success when the request fails', async () => {

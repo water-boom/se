@@ -30,7 +30,7 @@ function newStore(): KnowledgeBaseStore {
   return store;
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Create document with the server ID', () => {
   it('waits for the server before adding and returning a document', async () => {

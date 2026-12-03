@@ -4,10 +4,10 @@
 > **报告版本**：V1.0-FINAL  
 > **评审主体**：甲方中期验收专家小组（涵盖需求审计、架构规范、算法内核、测试质量、安全合规 5 大专业线）  
 > **评审基准**：
-> 1. [01_需求分析文档.md](file:///d:/draft/se/docs/01_需求分析文档.md)（FR-01 ~ FR-19, BR-01 ~ BR-09, UC-01 ~ UC-08）
-> 2. [02_系统设计文档.md](file:///d:/draft/se/docs/02_系统设计文档.md)（系统拓扑、13 张物理基表、54 个 REST API 契约、6 大核心算法）
-> 3. [AGENTS.md / CLAUDE.md](file:///d:/draft/se/AGENTS.md)（工程开发宪法与原子任务推进看板）
-> 4. [TASKS.md](file:///d:/draft/se/TASKS.md)（39 项原子任务卡验收标准）
+> 1. [01_需求分析文档.md](../01_需求分析文档.md)（FR-01 ~ FR-19, BR-01 ~ BR-09, UC-01 ~ UC-08）
+> 2. [02_系统设计文档.md](../02_系统设计文档.md)（系统拓扑、13 张物理基表、54 个 REST API 契约、6 大核心算法）
+> 3. [AGENTS.md / CLAUDE.md](../../../AGENTS.md)（工程开发宪法与原子任务推进看板）
+> 4. TASKS.md（旧原子任务看板，已废弃，不再作为评审依据）
 > 
 > **评审结论**：**【有条件通过（Conditional Pass / 综合评级 Grade A）】**  
 > 系统在功能完成度、工程架构规范度、核心算法严密性以及测试覆盖深度方面展现了极高的工业级专业水准；但在**云原生存储配额防护**与**受限文档物理粉碎后的附件隔离**两处存在高危越权与资源耗尽漏洞，需在整改闭环后正式准予生产发布。
@@ -41,7 +41,7 @@ pie title 529 项自动化测试通过分布
 
 ## 二、 维度一：业务需求与功能规格审计 (Requirements Alignment)
 
-经核对 [01_需求分析文档.md](file:///d:/draft/se/docs/01_需求分析文档.md) 中 FR-01 至 FR-19、业务规则 BR-01 至 BR-09 及用例 UC-01 至 UC-08：
+经核对 [01_需求分析文档.md](../01_需求分析文档.md) 中 FR-01 至 FR-19、业务规则 BR-01 至 BR-09 及用例 UC-01 至 UC-08：
 
 ### 2.1 19 项功能需求逐项履约对照
 
@@ -117,7 +117,7 @@ flowchart LR
 
 ### 3.2 13 张物理基表落地合规性
 
-对齐 [02_系统设计文档.md](file:///d:/draft/se/docs/02_系统设计文档.md) 第 4.3 节与 `apps/server/prisma/schema.prisma`：
+对齐 [02_系统设计文档.md](../02_系统设计文档.md) 第 4.3 节与 `apps/server/prisma/schema.prisma`：
 1. **基表数量完全锁定**：系统物理落地且仅落地 **13 张核心表**（`user`, `workspace`, `workspace_member`, `document`, `document_version`, `document_acl`, `document_share`, `comment`, `attachment`, `tag`, `rel_document_tag`, `user_favorite`, `audit_log`），未擅自增加或删减物理基表。
 2. **级联外键策略核验**：
    * 空间/文档层级级联删除：`Document` 与 `DocumentVersion`、`DocumentAcl`、`DocumentShare`、`Comment` 全部配置为 `onDelete: Cascade`；
@@ -128,7 +128,7 @@ flowchart LR
 
 ## 四、 维度三：核心算法与关键技术硬指标深度审计 (Core Algorithms)
 
-依据 [AGENTS.md](file:///d:/draft/se/AGENTS.md) 铁律三与系统设计文档第 6 章，对 6 大技术底线进行源码走查与测试验证：
+依据 [AGENTS.md](../../../AGENTS.md) 铁律三与系统设计文档第 6 章，对 6 大技术底线进行源码走查与测试验证：
 
 ```mermaid
 flowchart TD

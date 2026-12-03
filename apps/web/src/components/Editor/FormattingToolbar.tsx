@@ -39,7 +39,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
     <div
       role="toolbar"
       aria-label="文档编辑工具栏"
-      className="border-b border-[var(--nt-line)] bg-[var(--nt-canvas)]/95 backdrop-blur-xs sticky top-12 z-20 select-none"
+      className="border-b border-line bg-canvas/95 backdrop-blur-sm sticky top-12 z-20 select-none"
     >
       <div className="max-w-[860px] mx-auto px-6 sm:px-10 md:px-12 py-1 flex items-center justify-between overflow-x-auto text-xs text-[var(--nt-ink)]">
         <div className="flex items-center gap-1 flex-shrink-0">

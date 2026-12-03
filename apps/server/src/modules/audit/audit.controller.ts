@@ -9,7 +9,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuditLogDto, DocPermission, UserRole } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { WorkspaceRoleGuard } from '../workspace/workspace-role.guard';
 import { RequireWorkspaceRole } from '../workspace/workspace-role.decorator';
@@ -17,7 +16,6 @@ import { DocumentPermissionGuard } from '../../guards/document-permission.guard'
 import { AuditService } from './audit.service';
 
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard)
 export class AuditController {
   constructor(
     private readonly auditService: AuditService,

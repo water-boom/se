@@ -157,34 +157,49 @@ describe('Deep & Robustness Test Suite: Server Security, ACL & Monotonic LexoRan
       await expect(guard.canActivate(ctx)).rejects.toThrow(NotFoundException);
     });
 
-    it('permits valid public share link access for BOTH anonymous visitors AND logged-in users', async () => {
-      docStore.set('doc-shared', {
-        id: 'doc-shared',
+    it('permits valid public share link access for non-restricted doc while blocking restricted docs', async () => {
+      docStore.set('doc-public-shared', {
+        id: 'doc-public-shared',
+        workspaceId: 'ws-1',
+        isDeleted: false,
+        isRestricted: false,
+        treePath: '/doc-public-shared/',
+      });
+      docStore.set('doc-restricted-shared', {
+        id: 'doc-restricted-shared',
         workspaceId: 'ws-1',
         isDeleted: false,
         isRestricted: true,
-        treePath: '/doc-shared/',
+        treePath: '/doc-restricted-shared/',
       });
 
-      // 1. Anonymous visitor with share payload
+      // 1. Anonymous visitor with share payload on non-restricted doc
       const { ctx: anonCtx, req: anonReq } = createMockContext(
-        { id: 'doc-shared' },
+        { id: 'doc-public-shared' },
         null,
-        { docId: 'doc-shared', permission: 'READ' },
+        { docId: 'doc-public-shared', permission: 'READ' },
       );
       const anonAllowed = await guard.canActivate(anonCtx);
       expect(anonAllowed).toBe(true);
       expect(anonReq.effectivePermission).toBe(DocPermission.READ);
 
-      // 2. Logged-in user from outside workspace with COMMENT share payload (still mapped to READ doc permission)
+      // 2. Logged-in user from outside workspace with COMMENT share payload on non-restricted doc
       const { ctx: userCtx, req: userReq } = createMockContext(
-        { id: 'doc-shared' },
+        { id: 'doc-public-shared' },
         { id: 'user-outsider' },
-        { docId: 'doc-shared', permission: 'COMMENT' },
+        { docId: 'doc-public-shared', permission: 'COMMENT' },
       );
       const userAllowed = await guard.canActivate(userCtx);
       expect(userAllowed).toBe(true);
       expect(userReq.effectivePermission).toBe(DocPermission.READ);
+
+      // 3. Share link MUST be rejected with 404 when document is restricted
+      const { ctx: restrictedShareCtx } = createMockContext(
+        { id: 'doc-restricted-shared' },
+        null,
+        { docId: 'doc-restricted-shared', permission: 'READ' },
+      );
+      await expect(guard.canActivate(restrictedShareCtx)).rejects.toThrow(NotFoundException);
     });
 
     it('applies Safe 404 Obfuscation when anonymous or unauthorized user accesses restricted document without share token', async () => {

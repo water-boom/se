@@ -12,7 +12,6 @@ import {
   lowlight,
 } from '../src/components/Editor/extensions/CodeBlockExtension';
 import { markdownToHtml } from '../src/components/Editor/CollabEditor';
-import * as Y from 'yjs';
 import {
   astToMarkdown,
   proseMirrorAstToYDoc,

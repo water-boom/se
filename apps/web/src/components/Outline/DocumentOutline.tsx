@@ -42,8 +42,10 @@ import {
   Tooltip,
   TooltipTrigger,
   TooltipContent,
+  ConfirmDialog,
 } from '../ui';
 import { cn, formatAvatarInitials } from '../../lib/utils';
+import { formatApiErrorMessage } from '../../lib/errorMessage';
 
 export interface OutlineHeading {
   id: string;
@@ -247,6 +249,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const [creatingSnapshot, setCreatingSnapshot] = useState(false);
   const [snapshotNote, setSnapshotNote] = useState('');
   const [historyBusy, setHistoryBusy] = useState(false);
+  const [confirmRestoreVer, setConfirmRestoreVer] = useState<DocumentVersionDetail | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
 
   const [docNode, setDocNode] = useState<ExtendedDocNode | null>(() =>
@@ -317,12 +320,10 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       }
     };
     void refresh();
-    const interval = window.setInterval(refresh, 5000);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
     return () => {
       disposed = true;
-      window.clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
@@ -490,8 +491,8 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       setCommentDraft('');
       onClearPendingQuote?.();
       if (commentFilter !== 'open') setCommentFilter('open');
-    } catch {
-      // keep user text
+    } catch (err) {
+      toast.error(`发表批注失败：${formatApiErrorMessage(err, '请稍后重试')}`);
     } finally {
       setCommentBusy(false);
     }
@@ -503,6 +504,8 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     try {
       await kbStore.toggleResolveComment(docId, commentId);
       setComments([...kbStore.getComments(docId)]);
+    } catch (err) {
+      toast.error(`更新批注状态失败：${formatApiErrorMessage(err, '请稍后重试')}`);
     } finally {
       setCommentBusy(false);
     }
@@ -514,6 +517,9 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     try {
       await kbStore.deleteComment(docId, commentId);
       setComments([...kbStore.getComments(docId)]);
+      toast.success('已删除批注');
+    } catch (err) {
+      toast.error(`删除批注失败：${formatApiErrorMessage(err, '请稍后重试')}`);
     } finally {
       setCommentBusy(false);
     }
@@ -536,18 +542,20 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     }
   };
 
-  const handleQuickRestore = async (ver: DocumentVersionDetail) => {
+  const handleQuickRestore = (ver: DocumentVersionDetail) => {
     if (!docId || historyBusy) return;
-    if (!confirm(`恢复至 V${ver.versionNum} 将前向生成新版本并备份当前内容，是否继续？`)) {
-      return;
-    }
+    setConfirmRestoreVer(ver);
+  };
+
+  const executeQuickRestore = async (ver: DocumentVersionDetail) => {
+    if (!docId || historyBusy) return;
     setHistoryBusy(true);
     try {
       await kbStore.restoreVersion(docId, ver.id);
       setVersions([...kbStore.getVersions(docId)]);
       toast.success(`已前向恢复至 V${ver.versionNum}`);
     } catch (err) {
-      toast.error(`恢复版本失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+      toast.error(`恢复版本失败：${formatApiErrorMessage(err, '请稍后重试')}`);
     } finally {
       setHistoryBusy(false);
     }
@@ -766,6 +774,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
               <Search size={12} className="pointer-events-none absolute left-2.5 text-ink-subtle" />
               <input
                 type="text"
+                aria-label="检索大纲章节"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="检索大纲章节..."
@@ -789,6 +798,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                 onClick={toggleAllH2}
                 className="h-7 w-7 shrink-0"
                 title={collapsedH2Ids.size > 0 ? '展开全部子章节' : '折叠全部子章节'}
+                aria-label={collapsedH2Ids.size > 0 ? '展开全部子章节' : '折叠全部子章节'}
               >
                 <ChevronsUpDown size={12.5} />
               </Button>
@@ -835,18 +845,8 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                     return (
                       <div
                         key={heading.id}
-                        role="button"
-                        tabIndex={0}
-                        aria-current={isActive ? 'location' : undefined}
-                        onClick={() => handleHeadingClick(heading)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            handleHeadingClick(heading);
-                          }
-                        }}
                         className={cn(
-                          'group relative flex cursor-pointer items-center gap-1.5 rounded-md py-1.5 pr-2 text-xs transition-colors',
+                          'group relative flex items-center gap-1 rounded-md pr-1.5 text-xs transition-colors',
                           levelIndentClass,
                           isActive
                             ? 'bg-accent-soft font-medium text-accent'
@@ -856,27 +856,35 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                         {isActive && (
                           <span className="absolute -left-1.5 top-1.5 bottom-1.5 w-[2px] rounded-full bg-accent" />
                         )}
-                        <span
-                          className={cn(
-                            'font-mono-tabular inline-flex shrink-0 items-center justify-center rounded-[4px] px-1 text-[9px] font-semibold',
-                            heading.level === 1
-                              ? 'bg-ink text-canvas'
-                              : heading.level === 2
-                                ? 'bg-accent-soft text-accent'
-                                : 'bg-hover text-ink-muted',
-                          )}
+                        <button
+                          type="button"
+                          aria-current={isActive ? 'location' : undefined}
+                          onClick={() => handleHeadingClick(heading)}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                         >
-                          H{heading.level}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate tracking-tight" title={heading.text}>
-                          {heading.text}
-                        </span>
+                          <span
+                            className={cn(
+                              'font-mono-tabular inline-flex shrink-0 items-center justify-center rounded-[4px] px-1 text-[9px] font-semibold',
+                              heading.level === 1
+                                ? 'bg-ink text-canvas'
+                                : heading.level === 2
+                                  ? 'bg-accent-soft text-accent'
+                                  : 'bg-hover text-ink-muted',
+                            )}
+                          >
+                            H{heading.level}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate tracking-tight" title={heading.text}>
+                            {heading.text}
+                          </span>
+                        </button>
                         {isH2 && (
                           <button
                             type="button"
                             onClick={(e) => toggleH2Collapse(heading.id, e)}
-                            className="rounded p-0.5 text-ink-subtle hover:text-ink"
+                            className="shrink-0 rounded p-0.5 text-ink-subtle hover:text-ink"
                             title={isCollapsed ? '展开子章节' : '折叠子章节'}
+                            aria-label={`${isCollapsed ? '展开' : '折叠'} ${heading.text}`}
                           >
                             {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                           </button>
@@ -964,7 +972,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                           {formatAvatarInitials(c.authorName || c.guestName, '访')}
                         </span>
                         <span className="truncate text-xs font-medium text-ink">
-                          {c.authorName || '协作者'}
+                          {c.authorName || c.guestName || '协作者'}
                         </span>
                       </div>
                       <span className="font-mono-tabular shrink-0 text-[10px] text-ink-subtle">
@@ -990,8 +998,9 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                         type="button"
                         disabled={commentBusy}
                         onClick={() => void handleDeleteComment(c.id)}
-                        className="inline-flex items-center rounded p-1 text-ink-subtle transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+                        className="inline-flex items-center rounded p-1 text-ink-subtle transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
                         title="删除批注"
+                        aria-label="删除批注"
                       >
                         <Trash2 size={11} />
                       </button>
@@ -1014,6 +1023,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                       onClick={onClearPendingQuote}
                       className="text-ink-subtle hover:text-ink"
                       title="取消引用"
+                      aria-label="取消引用"
                     >
                       <X size={11} />
                     </button>
@@ -1025,7 +1035,12 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                 value={commentDraft}
                 onChange={(e) => setCommentDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  if (
+                    e.key === 'Enter' &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing &&
+                    e.keyCode !== 229
+                  ) {
                     e.preventDefault();
                     void handleSubmitComment();
                   }
@@ -1080,14 +1095,27 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
               {creatingSnapshot && (
                 <form onSubmit={handleCreateSnapshot} className="space-y-1.5 pt-1">
                   <Input
+                    aria-label="版本里程碑摘要"
                     value={snapshotNote}
                     onChange={(e) => setSnapshotNote(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                        e.preventDefault();
+                        return;
+                      }
+                      if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                        e.preventDefault();
+                        setCreatingSnapshot(false);
+                        setSnapshotNote('');
+                      }
+                    }}
                     placeholder="填写里程碑摘要（如 v1.2 定稿）…"
                     className="h-8 text-xs"
                     autoFocus
                   />
                   <div className="flex justify-end gap-1.5">
                     <Button
+                      type="button"
                       variant="ghost"
                       size="sm"
                       onClick={() => {
@@ -1122,7 +1150,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   {/* Current Working State (HEAD) */}
                   <div className="relative pb-4">
                     <span className="absolute -left-[21px] top-1 flex h-3 w-3 items-center justify-center rounded-full bg-accent ring-4 ring-accent-soft" />
-                    <div className="rounded-lg border border-accent-border bg-accent-soft/50 px-3 py-2">
+                    <div className="rounded-lg border border-accent-border bg-accent/10 px-3 py-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent">
                           <GitCommitHorizontal size={12} />
@@ -1378,6 +1406,24 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
         </TabsContent>
       </Tabs>
       </aside>
+
+      <ConfirmDialog
+        open={Boolean(confirmRestoreVer)}
+        onOpenChange={(open) => { if (!open) setConfirmRestoreVer(null); }}
+        title={confirmRestoreVer ? `恢复至 V${confirmRestoreVer.versionNum}？` : '确认恢复版本'}
+        description={
+          confirmRestoreVer
+            ? `恢复至 V${confirmRestoreVer.versionNum} 将前向生成新版本并自动备份当前工作内容，历史快照不会被覆盖或删除。`
+            : ''
+        }
+        confirmText="前向恢复"
+        destructive={false}
+        onConfirm={() => {
+          if (confirmRestoreVer) {
+            return executeQuickRestore(confirmRestoreVer);
+          }
+        }}
+      />
     </>
   );
 };

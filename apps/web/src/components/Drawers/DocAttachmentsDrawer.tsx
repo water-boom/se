@@ -3,6 +3,7 @@ import { X, Paperclip, Download, Trash2, FileText } from 'lucide-react';
 import { AttachmentDto } from '@syncnote/shared';
 import { apiClient } from '../../services/apiClient';
 import { Dialog, DialogClose, DialogDescription, DialogTitle, SheetContent } from '../ui/dialog';
+import { ConfirmDialog } from '../ui';
 
 export interface DocAttachmentsDrawerProps {
   isOpen: boolean;
@@ -34,6 +35,7 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [confirmDeleteAtt, setConfirmDeleteAtt] = useState<AttachmentDto | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -73,8 +75,11 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
     }
   };
 
-  const handleDelete = async (att: AttachmentDto) => {
-    if (!confirm(`确定删除附件 "${att.filename}" 吗？若无其他文档引用将同时清理对象存储。`)) return;
+  const handleDelete = (att: AttachmentDto) => {
+    setConfirmDeleteAtt(att);
+  };
+
+  const executeDelete = async (att: AttachmentDto) => {
     setBusyId(att.id);
     setError('');
     try {
@@ -122,7 +127,7 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
         </div>
 
         {error && (
-          <p role="alert" className="px-4 py-2.5 text-xs text-rose-500 bg-rose-500/10 border-b border-[var(--nt-line)]">
+          <p role="alert" className="px-4 py-2.5 text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10 border-b border-[var(--nt-line)]">
             {error}
           </p>
         )}
@@ -176,6 +181,19 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
           )}
         </div>
       </SheetContent>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteAtt)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteAtt(null);
+        }}
+        title="删除文档附件"
+        description={`确定删除附件 "${confirmDeleteAtt?.filename || ''}" 吗？若无其他文档引用，将同时从对象存储物理清理。`}
+        confirmText="确认删除"
+        onConfirm={async () => {
+          if (confirmDeleteAtt) await executeDelete(confirmDeleteAtt);
+        }}
+      />
     </Dialog>
   );
 };

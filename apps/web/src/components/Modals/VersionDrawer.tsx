@@ -4,7 +4,7 @@ import { DocumentVersionDetail, VersionDiffResult } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { FormulaText } from '../Editor/FormulaText';
-import { Dialog, SheetContent, DialogTitle, Button, Input, Badge, ScrollArea } from '../ui';
+import { Dialog, SheetContent, DialogTitle, Button, Input, Badge, ScrollArea, ConfirmDialog } from '../ui';
 import { cn } from '../../lib/utils';
 
 export interface VersionDrawerProps {
@@ -34,8 +34,10 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   const [detail, setDetail] = useState<DocumentVersionDetail | null>(null);
   const [showDiff, setShowDiff] = useState(false);
   const [diffResult, setDiffResult] = useState<VersionDiffResult | null>(null);
+  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmRestoreVer, setConfirmRestoreVer] = useState<DocumentVersionDetail | null>(null);
 
   useEffect(() => {
     if (isOpen && docId) {
@@ -51,6 +53,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
       setDetail(null);
       setError('');
       if (apiClient.getToken()) {
+        setLoading(true);
         kbStore
           .loadVersions(docId)
           .then((v) => {
@@ -65,6 +68,9 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
           })
           .catch((err) => {
             if (active) setError(`获取版本失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+          })
+          .finally(() => {
+            if (active) setLoading(false);
           });
       }
       return () => {
@@ -161,15 +167,12 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
     }
   };
 
-  const handleRestore = async (ver: DocumentVersionDetail) => {
-    if (
-      busy ||
-      !confirm(
-        `恢复 V${ver.versionNum} 将前向生成新版本。恢复前系统会自动备份当前内容，是否继续？`,
-      )
-    ) {
-      return;
-    }
+  const handleRestore = (ver: DocumentVersionDetail) => {
+    if (busy) return;
+    setConfirmRestoreVer(ver);
+  };
+
+  const executeRestore = async (ver: DocumentVersionDetail) => {
     setBusy(true);
     setError('');
     try {
@@ -201,13 +204,17 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
         {error && (
           <p
             role="alert"
-            className="mx-6 mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-500"
+            className="mx-6 mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600 dark:text-rose-400"
           >
             {error}
           </p>
         )}
 
-        {versions.length === 0 ? (
+        {loading && versions.length === 0 ? (
+          <div role="status" className="flex flex-1 items-center justify-center p-8 text-xs text-ink-muted">
+            正在加载历史版本快照…
+          </div>
+        ) : versions.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-full border border-line bg-surface text-ink-subtle">
               <History size={20} />
@@ -241,9 +248,9 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
             )}
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col sm:flex-row overflow-hidden">
             {/* Left Versions Timeline */}
-            <div className="flex w-60 shrink-0 flex-col border-r border-line bg-sidebar">
+            <div className="flex w-full sm:w-60 max-h-56 sm:max-h-none shrink-0 flex-col border-b sm:border-b-0 sm:border-r border-line bg-sidebar">
               <div className="border-b border-line p-3">
                 {isCreating ? (
                   <form onSubmit={handleCreateSnapshot} className="space-y-2">
@@ -396,6 +403,24 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
           </div>
         )}
       </SheetContent>
+
+      <ConfirmDialog
+        open={Boolean(confirmRestoreVer)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRestoreVer(null);
+        }}
+        title="恢复历史版本"
+        description={
+          confirmRestoreVer
+            ? `恢复 V${confirmRestoreVer.versionNum} 将前向生成新版本并触发协同热重置。恢复前系统会自动备份当前内容，是否继续？`
+            : ''
+        }
+        confirmText="确认恢复"
+        destructive={false}
+        onConfirm={async () => {
+          if (confirmRestoreVer) await executeRestore(confirmRestoreVer);
+        }}
+      />
     </Dialog>
   );
 };

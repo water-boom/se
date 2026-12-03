@@ -42,7 +42,7 @@ timeline
     section 第一阶段：高保真原型验证与视觉规范锁定 (当前已交付)
         Zenith 双模调色板确立 : 曜石深空 (Obsidian) 与温润暖纸 (Papercraft)
         流体拖拽物理引擎验证 : 抓起升起·气动倾角·磁吸流光·FLIP平滑避让
-        单页高保真 Demo 交付 : syncnote-soulful-demo.html 双击即玩
+        单页高保真 Demo 交付 : syncnote-soulful-demo.html（历史文件，已不存在）
     section 第二阶段：核心组件流体化重构 (建议 2~3 周)
         侧边栏 Resizable Splitter : 支持 220~480px 拖拽·双击 280px 复位
         目录树垂直 L 型导引线 : 消除深层嵌套悬空感
@@ -130,11 +130,11 @@ flowchart LR
 
 ## 五、 高保真可交互 Demo 示例使用与体验指引
 
-攻坚小组已将上述所有设计规范、调色板、流体拖拽引擎与微交互组件封装为**单文件高保真交互 Demo 原型**。
+攻坚小组当时将上述所有设计规范、调色板、流体拖拽引擎与微交互组件封装为**单文件高保真交互 Demo 原型**（该文件已不存在，仅留历史记录）。
 
 ### 5.1 Demo 文件位置与打开方式
-* **主工作区运行路径**：`d:\draft\se\syncnote-soulful-demo.html`
-* **使用方式**：无需安装 Node.js、无需构建、无需依赖三方服务器，**直接双击即可在任何浏览器（Chrome, Edge, Safari, Firefox）中以 120fps 极速丝滑运行！**
+* **主工作区运行路径**：`d:\draft\se\syncnote-soulful-demo.html`（历史路径，文件已不存在）
+* **使用方式**：该历史文件已不存在，无法再直接打开；以下描述仅保留当时的交付说明。
 
 ### 5.2 核心可玩与体验亮点一览
 1. **右上角主题开关**：点击可在【曜石深空 (Zenith Obsidian)】与【温润暖纸 (Papercraft)】双模之间丝滑切换，感受冷翠发光微光晕与高档宣纸书卷气的强烈美学对比；
@@ -150,7 +150,7 @@ flowchart LR
 
 本方案与高保真原型证明：**SyncNote 完全有能力打破以往“平庸灰白、生硬无趣”的刻板印象，蜕变成为具有顶级艺术质感与灵动人机交互心流的标杆级数字知识中枢！**
 
-请项目各方打开 **[syncnote-soulful-demo.html](file:///d:/draft/se/syncnote-soulful-demo.html)**，亲自触摸并感受这份“有灵魂的设计”。
+请项目各方打开 **syncnote-soulful-demo.html（历史 Demo，文件已不存在）**，该概念稿仅作历史参考。
 
 ---
 *方案签发：前端设计美学与人机工程专项攻坚小组*  

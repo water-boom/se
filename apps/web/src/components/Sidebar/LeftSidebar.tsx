@@ -82,6 +82,7 @@ export interface LeftSidebarProps {
   onOpenTrash: () => void;
   onLogout: () => void;
   onSplitterMouseDown: (e: React.MouseEvent) => void;
+  onChangeSidebarWidth?: (width: number) => void;
   onResetSidebarWidth: () => void;
 }
 
@@ -118,6 +119,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onOpenTrash,
   onLogout,
   onSplitterMouseDown,
+  onChangeSidebarWidth,
   onResetSidebarWidth,
 }) => {
   // Deduplicate favorites defensively to prevent duplicate key warnings
@@ -164,7 +166,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   <button
                     type="button"
                     aria-label="Noter 空间切换"
-                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hover focus-visible:outline-none"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                   >
                     <BrandMark />
                     <div className="min-w-0 flex-1">
@@ -384,6 +386,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         type="button"
                         onClick={() => onSelectTagFilter('')}
                         title="清除筛选"
+                        aria-label="清除标签筛选"
                         className="rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink"
                       >
                         <X size={11} />
@@ -478,18 +481,38 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {/* Hairline Resizable Splitter Handle */}
         {isOpen && (
           <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label="调整侧边栏宽度（可用左右方向键或拖拽调节，Home 键复位）"
+            aria-valuemin={210}
+            aria-valuemax={420}
+            aria-valuenow={sidebarWidth}
             onMouseDown={onSplitterMouseDown}
             onDoubleClick={onResetSidebarWidth}
-            title="拖动调整侧栏宽度，双击复位至 260px"
+            onKeyDown={(e) => {
+              if (!onChangeSidebarWidth) return;
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                onChangeSidebarWidth(sidebarWidth - 12);
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                onChangeSidebarWidth(sidebarWidth + 12);
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                onResetSidebarWidth();
+              }
+            }}
+            title="拖动调整侧栏宽度，双击或按 Home 复位至 260px"
             className={cn(
-              'group absolute right-0 top-0 bottom-0 z-40 flex w-2 cursor-col-resize items-center justify-center transition-colors',
+              'group absolute right-0 top-0 bottom-0 z-40 flex w-2 cursor-col-resize items-center justify-center transition-colors focus-visible:outline-none focus-visible:bg-accent-soft',
               isResizing ? 'bg-accent-soft' : 'hover:bg-accent-soft',
             )}
           >
             <div
               className={cn(
                 'h-full w-[1.5px] transition-colors',
-                isResizing ? 'bg-accent' : 'group-hover:bg-accent/70',
+                isResizing ? 'bg-accent' : 'group-hover:bg-accent/70 group-focus-visible:bg-accent',
               )}
             />
             {isResizing && (

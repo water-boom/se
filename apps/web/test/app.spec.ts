@@ -11,7 +11,9 @@ import { apiClient } from '../src/services/apiClient';
 
 // Legacy store scenarios intentionally exercise the explicit offline experience.
 // Never send unit-test mutations to whichever server happens to be running.
-beforeEach(() => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))));
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+});
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () => {
@@ -662,7 +664,7 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
     await kbStore.toggleFavorite(newRoot.id);
 
     const favs = kbStore.getFavorites();
-    expect(favs.some((f) => f.id === newRoot.id || f.docId === newRoot.id)).toBe(true);
+    expect(favs.some((f) => f.id === newRoot.id)).toBe(true);
 
     const updatedAllDocs = kbStore.getAllDocs();
     expect(updatedAllDocs.some((d) => d.id === newRoot.id)).toBe(true);

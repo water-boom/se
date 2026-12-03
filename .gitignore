@@ -38,6 +38,7 @@ temp/
 # 5. Logs & Runtime Dumps
 logs/
 *.log
+scripts/e2e-audit-results.json
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

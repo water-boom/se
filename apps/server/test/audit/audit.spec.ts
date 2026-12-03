@@ -38,6 +38,9 @@ describe('AuditModule (API-62: GET /api/v1/workspaces/:wsId/audit-logs)', () => 
   ];
 
   const mockPrisma = {
+    document: {
+      findUnique: jest.fn(async () => ({ title: 'Snapshot Title' })),
+    },
     auditLog: {
       create: jest.fn(async ({ data }: any) => ({
         id: `log-${Date.now()}`,
@@ -77,6 +80,27 @@ describe('AuditModule (API-62: GET /api/v1/workspaces/:wsId/audit-logs)', () => 
 
     auditService = module.get<AuditService>(AuditService);
     auditController = module.get<AuditController>(AuditController);
+  });
+
+  it('stores the document title in details so logs survive document deletion', async () => {
+    (mockPrisma.auditLog.create as jest.Mock).mockClear();
+    await auditService.recordLog({
+      workspaceId: 'ws-101',
+      docId: 'doc-101',
+      userId: 'user-alice',
+      action: 'DOC_TITLE_UPDATE',
+      details: { oldTitle: 'Old' },
+    });
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          details: expect.objectContaining({
+            oldTitle: 'Old',
+            documentTitle: 'Snapshot Title',
+          }),
+        }),
+      }),
+    );
   });
 
   it('records audit log without throwing even if prisma fails', async () => {

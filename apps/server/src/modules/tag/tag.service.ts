@@ -8,6 +8,10 @@ import {
 import { DocPermission, TagDto, UserRole } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPermissionGuard } from '../document/document-permission.guard';
+import {
+  lockDocumentsForUpdate,
+  runInTransaction,
+} from '../../common';
 import { CreateTagRequestDto } from './dto/create-tag.dto';
 import { UpdateTagRequestDto } from './dto/update-tag.dto';
 import { AttachTagRequestDto } from './dto/attach-tag.dto';
@@ -210,73 +214,91 @@ export class TagService {
 
   /** 为文档关联标签。 */
   async attachTag(docId: string, userId: string, dto: AttachTagRequestDto): Promise<{ success: boolean; docId: string; tagId: string }> {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档不存在或已被删除');
-    }
+    await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
 
-    const perm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-    if (perm === DocPermission.NONE) {
-      throw new NotFoundException('文档不存在或已被删除');
-    }
-    if (perm !== DocPermission.EDIT && perm !== DocPermission.ADMIN && perm !== DocPermission.OWNER) {
-      throw new ForbiddenException('只读成员无权为文档添加标签');
-    }
-    this.permissionGuard.assertUnlocked(doc);
+      const doc = await tx.document.findUnique({
+        where: { id: docId },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('文档不存在或已被删除');
+      }
 
-    const tag = await this.prisma.tag.findUnique({
-      where: { id: dto.tagId },
-    });
-    if (!tag || tag.workspaceId !== doc.workspaceId) {
-      throw new BadRequestException('标签不存在或不属于该工作空间');
-    }
+      const perm = await this.permissionGuard.resolveEffectivePermission(
+        doc,
+        { userId },
+        undefined,
+        tx,
+      );
+      if (perm === DocPermission.NONE) {
+        throw new NotFoundException('文档不存在或已被删除');
+      }
+      if (perm !== DocPermission.EDIT && perm !== DocPermission.ADMIN && perm !== DocPermission.OWNER) {
+        throw new ForbiddenException('只读成员无权为文档添加标签');
+      }
+      this.permissionGuard.assertUnlocked(doc);
 
-    const existing = await this.prisma.relDocumentTag.findUnique({
-      where: {
-        docId_tagId: {
-          docId,
-          tagId: dto.tagId,
-        },
-      },
-    });
+      const tag = await tx.tag.findUnique({
+        where: { id: dto.tagId },
+      });
+      if (!tag || tag.workspaceId !== doc.workspaceId) {
+        throw new BadRequestException('标签不存在或不属于该工作空间');
+      }
 
-    if (!existing) {
-      await this.prisma.relDocumentTag.create({
-        data: {
-          docId,
-          tagId: dto.tagId,
+      const existing = await tx.relDocumentTag.findUnique({
+        where: {
+          docId_tagId: {
+            docId,
+            tagId: dto.tagId,
+          },
         },
       });
-    }
+
+      if (!existing) {
+        await tx.relDocumentTag.create({
+          data: {
+            docId,
+            tagId: dto.tagId,
+          },
+        });
+      }
+    });
 
     return { success: true, docId, tagId: dto.tagId };
   }
 
   /** 解除文档标签关联。 */
   async detachTag(docId: string, tagId: string, userId: string): Promise<{ success: boolean; docId: string; tagId: string }> {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档不存在或已被删除');
-    }
+    await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
 
-    const perm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-    if (perm === DocPermission.NONE) {
-      throw new NotFoundException('文档不存在或已被删除');
-    }
-    if (perm !== DocPermission.EDIT && perm !== DocPermission.ADMIN && perm !== DocPermission.OWNER) {
-      throw new ForbiddenException('只读成员无权解绑文档标签');
-    }
-    this.permissionGuard.assertUnlocked(doc);
+      const doc = await tx.document.findUnique({
+        where: { id: docId },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('文档不存在或已被删除');
+      }
 
-    await this.prisma.relDocumentTag.deleteMany({
-      where: {
-        docId,
-        tagId,
-      },
+      const perm = await this.permissionGuard.resolveEffectivePermission(
+        doc,
+        { userId },
+        undefined,
+        tx,
+      );
+      if (perm === DocPermission.NONE) {
+        throw new NotFoundException('文档不存在或已被删除');
+      }
+      if (perm !== DocPermission.EDIT && perm !== DocPermission.ADMIN && perm !== DocPermission.OWNER) {
+        throw new ForbiddenException('只读成员无权解绑文档标签');
+      }
+      this.permissionGuard.assertUnlocked(doc);
+
+      await tx.relDocumentTag.deleteMany({
+        where: {
+          docId,
+          tagId,
+        },
+      });
     });
 
     return { success: true, docId, tagId };

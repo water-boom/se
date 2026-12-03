@@ -3,11 +3,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { CommentDto, DocPermission, SharePermission } from '@syncnote/shared';
+import {
+  CommentDto,
+  DocPermission,
+  SharePermission,
+  canResolveComment,
+  isAtLeastEdit,
+} from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { CreateCommentRequestDto } from './dto/create-comment.dto';
 import { ResolveCommentRequestDto } from './dto/resolve-comment.dto';
+import { runInTransaction } from '../../common';
 
 @Injectable()
 export class CommentService {
@@ -210,11 +217,10 @@ export class CommentService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    if (user?.isShareGuest || sharePayload) {
-      const sharePerm = sharePayload?.permission;
-      if (sharePerm !== SharePermission.COMMENT) {
-        throw new ForbiddenException('受控外链无评论权限');
-      }
+    const isShareAccess = Boolean(user?.isShareGuest || sharePayload);
+    const isAuthor = Boolean(userId && comment.authorId && comment.authorId === userId);
+    if (!canResolveComment(perm, isAuthor, isShareAccess, sharePayload?.permission as SharePermission | undefined)) {
+      throw new ForbiddenException('仅评论作者本人或文档编辑以上协作者可切换批注解决状态');
     }
 
     const nextResolved =
@@ -261,40 +267,36 @@ export class CommentService {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    const isAuthor = Boolean(userId && comment.authorId && comment.authorId === userId);
+    const isShareAccess = Boolean(user?.isShareGuest || user?.sharePayload);
+    const isAuthor = Boolean(!isShareAccess && userId && comment.authorId && comment.authorId === userId);
 
-    if (!isAuthor) {
-      const canDelete =
-        perm === DocPermission.EDIT ||
-        perm === DocPermission.ADMIN ||
-        perm === DocPermission.OWNER;
+    if (!isAuthor && (isShareAccess || !isAtLeastEdit(perm))) {
+      throw new ForbiddenException(
+        '仅限评论作者本人、文档编辑者或空间管理员可删除该评论',
+      );
+    }
 
-      if (!canDelete) {
-        throw new ForbiddenException(
-          '仅限评论作者本人、文档编辑者或空间管理员可删除该评论',
-        );
+    await runInTransaction(this.prisma, async (tx) => {
+      const getDescendants = async (parentIds: string[]): Promise<string[]> => {
+        const children = await tx.comment.findMany({
+          where: { parentId: { in: parentIds } },
+          select: { id: true },
+        });
+        if (!children || children.length === 0) return [];
+        const childIds = children.map((c: any) => c.id);
+        const grandChildIds = await getDescendants(childIds);
+        return [...childIds, ...grandChildIds];
+      };
+
+      const descendantIds = await getDescendants([cId]);
+      if (descendantIds.length > 0) {
+        await tx.comment.deleteMany({
+          where: { id: { in: descendantIds } },
+        });
       }
-    }
-
-    const getDescendants = async (parentIds: string[]): Promise<string[]> => {
-      const children = await this.prisma.comment.findMany({
-        where: { parentId: { in: parentIds } },
-        select: { id: true },
+      await tx.comment.delete({
+        where: { id: cId },
       });
-      if (!children || children.length === 0) return [];
-      const childIds = children.map((c: any) => c.id);
-      const grandChildIds = await getDescendants(childIds);
-      return [...childIds, ...grandChildIds];
-    };
-
-    const descendantIds = await getDescendants([cId]);
-    if (descendantIds.length > 0) {
-      await this.prisma.comment.deleteMany({
-        where: { id: { in: descendantIds } },
-      });
-    }
-    await this.prisma.comment.delete({
-      where: { id: cId },
     });
 
     return { success: true };

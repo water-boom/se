@@ -6,17 +6,15 @@ import {
   Param,
   Patch,
   Post,
-  UseGuards,
-} from '@nestjs/common';
+  } from '@nestjs/common';
 import { CommentDto } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RateLimit } from '../../common/guards/rate-limit.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { CommentService } from './comment.service';
 import { CreateCommentRequestDto } from './dto/create-comment.dto';
 import { ResolveCommentRequestDto } from './dto/resolve-comment.dto';
 
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard)
 export class CommentController {
   constructor(private readonly commentService: CommentService) {}
 
@@ -25,6 +23,12 @@ export class CommentController {
    * 发起全文评论或划词批注
    */
   @Post('documents/:docId/comments')
+  @RateLimit({
+    keyPrefix: 'comment_create',
+    limit: 30,
+    windowSeconds: 60,
+    message: '评论提交过于频繁，请稍后再试',
+  })
   async createComment(
     @Param('docId') docId: string,
     @CurrentUser() user: any,

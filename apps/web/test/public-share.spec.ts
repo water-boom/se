@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getShareMetadata, openShare } from '../src/services/publicShare';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('Public share access', () => {
   it('verifies the share and uses its limited token to load only the scoped document', async () => {

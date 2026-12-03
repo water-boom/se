@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../src/services/apiClient';
 import { KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); });
 
 function setup() {
   const store = new KnowledgeBaseStore();

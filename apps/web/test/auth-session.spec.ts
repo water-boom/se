@@ -40,7 +40,7 @@ describe('Account sessions', () => {
     localStorage.setItem('syncnote_access_token', 'expired-token');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({ message: 'expired' }) }));
     const client = new ApiClient();
-    await expect(client.ensureAuth()).rejects.toThrow('expired');
+    await expect(client.ensureAuth()).rejects.toThrow('登录状态已失效');
     expect(localStorage.getItem('syncnote_access_token')).toBeNull();
   });
 

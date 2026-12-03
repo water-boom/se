@@ -3,7 +3,7 @@ import { apiClient } from '../src/services/apiClient';
 import { KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 import { CommentMark } from '../src/components/Editor/extensions/CommentExtension';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Inline Comments & Anchor Marks (Sprint V1.5)', () => {
   it('creates an inline comment with anchorMarkId via apiClient and updates store', async () => {

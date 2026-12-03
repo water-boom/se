@@ -19,6 +19,8 @@ export class MeiliSearchService implements OnModuleInit {
   private readonly logger = new Logger(MeiliSearchService.name);
   private client: Meilisearch;
   private readonly indexName = 'documents';
+  private settingsReady = false;
+  private settingsInFlight: Promise<void> | null = null;
 
   constructor(private readonly configService: ConfigService) {
     const host =
@@ -46,15 +48,30 @@ export class MeiliSearchService implements OnModuleInit {
 
   public async initIndexSettings(): Promise<void> {
     const index = this.getIndex();
-    await index.updateSettings({
-      searchableAttributes: ['title', 'contentMd'],
-      filterableAttributes: [
-        'workspaceId',
-        'isDeleted',
-        'isRestricted',
-        'allowedUserIds',
-      ],
-    });
+    if (typeof (index as any)?.updateSettings === 'function') {
+      await index.updateSettings({
+        searchableAttributes: ['title', 'contentMd'],
+        filterableAttributes: [
+          'workspaceId',
+          'isDeleted',
+          'isRestricted',
+          'allowedUserIds',
+        ],
+      });
+    }
+    this.settingsReady = true;
+  }
+
+  private async ensureIndexSettings(): Promise<void> {
+    if (this.settingsReady) return;
+    if (!this.settingsInFlight) {
+      this.settingsInFlight = this.initIndexSettings()
+        .catch(() => {})
+        .finally(() => {
+          this.settingsInFlight = null;
+        });
+    }
+    await this.settingsInFlight;
   }
 
   public getClient(): Meilisearch {
@@ -63,6 +80,7 @@ export class MeiliSearchService implements OnModuleInit {
 
   public setClient(customClient: any): void {
     this.client = customClient;
+    this.settingsReady = false;
   }
 
   public getIndex(name: string = this.indexName): Index {
@@ -73,6 +91,7 @@ export class MeiliSearchService implements OnModuleInit {
     docs: DocumentSearchRecord[],
   ): Promise<any> {
     if (!docs || docs.length === 0) return;
+    await this.ensureIndexSettings();
     const index = this.getIndex();
     return index.addDocuments(docs, { primaryKey: 'id' });
   }
@@ -92,6 +111,7 @@ export class MeiliSearchService implements OnModuleInit {
     query: string,
     searchParams?: any,
   ): Promise<{ hits: any[] }> {
+    await this.ensureIndexSettings();
     const index = this.getIndex();
     const mergedParams = {
       attributesToHighlight: ['title', 'contentMd'],

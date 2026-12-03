@@ -12,9 +12,16 @@ import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { kbStore, ExtendedDocNode } from './services/knowledgeBaseStore';
 import { useDrawerStore } from './stores/drawerStore';
 import { apiClient, ApiRequestError } from './services/apiClient';
+import { formatApiErrorMessage } from './lib/errorMessage';
+import { isDemoEnabled } from './config/demo';
 import { downloadDocument, ExportFormat } from './services/downloadDocument';
 import { AuthScreen } from './components/AuthScreen';
-import { UserProfile, UserRole } from '@syncnote/shared';
+import {
+  UserProfile,
+  UserRole,
+  canViewHistoryOrAudit,
+  isAtLeastEdit,
+} from '@syncnote/shared';
 import { PublicSharePage } from './components/PublicSharePage';
 import {
   TooltipProvider,
@@ -28,7 +35,6 @@ import {
 
 export default function App() {
   const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
-  if (shareMatch) return <PublicSharePage token={decodeURIComponent(shareMatch[1])} />;
   return (
     <TooltipProvider delayDuration={250}>
       <Toaster
@@ -42,13 +48,18 @@ export default function App() {
           },
         }}
       />
-      <AuthenticatedApp />
+      {shareMatch ? (
+        <PublicSharePage token={decodeURIComponent(shareMatch[1])} />
+      ) : (
+        <AuthenticatedApp />
+      )}
     </TooltipProvider>
   );
 }
 
 function AuthenticatedApp() {
   const [authState, setAuthState] = useState<'checking' | 'login' | 'ready' | 'unavailable'>('checking');
+  const [unavailableReason, setUnavailableReason] = useState('');
   const [retry, setRetry] = useState(0);
 
   const authenticate = (user: UserProfile) => {
@@ -65,9 +76,19 @@ function AuthenticatedApp() {
       })
       .catch((error) => {
         if (active) {
-          setAuthState(
-            error instanceof ApiRequestError && error.status === 401 ? 'login' : 'unavailable',
-          );
+          if (error instanceof ApiRequestError && error.status === 401) {
+            setAuthState('login');
+          } else {
+            setUnavailableReason(
+              formatApiErrorMessage(
+                error,
+                isDemoEnabled
+                  ? '无法连接后端服务，您可以重连或进入本地离线体验模式。'
+                  : '无法连接后端服务，请检查服务地址后重试。',
+              ),
+            );
+            setAuthState('unavailable');
+          }
         }
       });
     return () => {
@@ -85,8 +106,13 @@ function AuthenticatedApp() {
   if (authState === 'unavailable') {
     return (
       <main className="flex h-screen items-center justify-center bg-canvas p-8 text-sm text-ink">
-        <div className="space-y-4 rounded-xl border border-line bg-surface p-6 shadow-ambient">
-          <p className="text-xs text-ink-muted">无法连接后端服务，您可以重连或进入本地离线体验模式。</p>
+        <div className="max-w-md space-y-4 rounded-xl border border-line bg-surface p-6 shadow-ambient">
+          <p className="text-xs leading-relaxed text-ink-muted">
+            {unavailableReason ||
+              (isDemoEnabled
+                ? '无法连接后端服务，您可以重连或进入本地离线体验模式。'
+                : '无法连接后端服务，请检查服务地址后重试。')}
+          </p>
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
@@ -97,20 +123,22 @@ function AuthenticatedApp() {
             >
               重试连接
             </Button>
-            <Button
-              variant="accent"
-              onClick={() =>
-                authenticate({
-                  id: 'user-demo',
-                  username: '体验用户',
-                  email: 'demo@noter.app',
-                  avatarUrl: '/avatars/slate.svg',
-                  createdAt: new Date().toISOString(),
-                })
-              }
-            >
-              进入本地离线体验模式
-            </Button>
+            {isDemoEnabled && (
+              <Button
+                variant="accent"
+                onClick={() =>
+                  authenticate({
+                    id: 'user-demo',
+                    username: '体验用户',
+                    email: 'demo@noter.app',
+                    avatarUrl: '/avatars/slate.svg',
+                    createdAt: new Date().toISOString(),
+                  })
+                }
+              >
+                进入本地离线体验模式
+              </Button>
+            )}
           </div>
         </div>
       </main>
@@ -186,13 +214,19 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [newWsName, setNewWsName] = useState('');
   const [newWsSlug, setNewWsSlug] = useState('');
 
+  const [storeError, setStoreError] = useState<string | null>(() => kbStore.getLastError());
+
   const refreshTree = () => {
     setTreeData([...kbStore.getTree()]);
     setFavorites(kbStore.getFavorites());
     setTrashCount(kbStore.getTrash().length);
+    setStoreError(kbStore.getLastError());
   };
 
   const selectedNode = kbStore.findDoc(selectedDocId);
+  const selectedDocPerm = kbStore.getDocEffectivePermission(selectedDocId);
+  const canViewDocHistory = canViewHistoryOrAudit(selectedDocPerm, false);
+  const canEditDoc = isAtLeastEdit(selectedDocPerm);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -451,11 +485,17 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     window.addEventListener('mouseup', handleMouseUp);
   };
 
-  const handleResetSidebarWidth = () => {
-    setSidebarWidth(260);
+  const handleChangeSidebarWidth = (width: number) => {
+    const clamped = Math.min(420, Math.max(210, width));
+    setSidebarWidth(clamped);
+    sidebarWidthRef.current = clamped;
     if (typeof window !== 'undefined') {
-      localStorage.setItem('noter:sidebar-width', '260');
+      localStorage.setItem('noter:sidebar-width', String(clamped));
     }
+  };
+
+  const handleResetSidebarWidth = () => {
+    handleChangeSidebarWidth(260);
     toast.info('侧栏宽度已复位至 260px');
   };
 
@@ -540,6 +580,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onOpenTrash={() => setTrashOpen(true)}
         onLogout={onLogout}
         onSplitterMouseDown={handleSplitterMouseDown}
+        onChangeSidebarWidth={handleChangeSidebarWidth}
         onResetSidebarWidth={handleResetSidebarWidth}
       />
 
@@ -561,6 +602,21 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         tabIndex={-1}
         className="relative flex h-full flex-1 flex-col overflow-hidden bg-canvas outline-none"
       >
+        {storeError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between border-b border-rose-500/20 bg-rose-500/10 px-4 py-1.5 text-xs text-rose-600 dark:text-rose-300"
+          >
+            <span>同步异常：{storeError}</span>
+            <button
+              type="button"
+              onClick={() => kbStore.clearError()}
+              className="rounded px-2 py-0.5 text-[11px] hover:bg-rose-500/15"
+            >
+              关闭
+            </button>
+          </div>
+        )}
         {selectedDocId && selectedNode ? (
           <CollabEditor
             key={selectedDocId}
@@ -582,6 +638,10 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
               setActiveDrawer('versions', { versionId, showDiff })
             }
             onOpenComments={() => toggleDrawer('comments')}
+            requestedInspectorTab={activeDrawer === 'comments' ? 'comments' : undefined}
+            onDismissRequestedInspectorTab={() => {
+              if (activeDrawer === 'comments') closeDrawer();
+            }}
             onOpenAudit={() => toggleDrawer('audit')}
             onOpenAttachments={() => toggleDrawer('attachments')}
             onAttachmentsUploaded={(hasStandaloneFiles) => {
@@ -632,8 +692,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         versionFocus={versionFocus}
         docId={selectedDocId}
         docTitle={selectedNode?.title || '当前文档'}
-        canViewHistory={activeWorkspace?.role !== UserRole.VIEWER}
-        canEdit={activeWorkspace?.role !== UserRole.VIEWER}
+        canViewHistory={canViewDocHistory}
+        canEdit={canEditDoc}
         isLocked={Boolean(selectedNode?.isLocked)}
         attachmentListRevision={attachmentListRevision}
         onClose={closeDrawer}

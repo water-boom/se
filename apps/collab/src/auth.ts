@@ -3,10 +3,18 @@ import { PrismaClient } from '@prisma/client';
 import { Redis } from 'ioredis';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
-import { DocPermission, UserRole } from '@syncnote/shared';
+import {
+  DocPermission,
+  PolicyAclEntry,
+  PolicyDocumentNode,
+  parseTreePathIds,
+  resolveDocumentAccess,
+  resolveRedisConnectionUrl,
+} from '@syncnote/shared';
 
 const MS_PER_SECOND = 1000;
 const DEFAULT_ACCESS_TOKEN_TTL_S = 7200;
+const DEV_JWT_FALLBACK = 'syncnote_access_super_secret_key_2026_at_least_32_bytes';
 
 export interface DecodedJwtPayload {
   sub?: string;
@@ -27,13 +35,29 @@ export interface DecodedJwtPayload {
 dotenv.config();
 dotenv.config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)) });
 export let prisma = new PrismaClient();
-const sessionRedis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
-  lazyConnect: true, maxRetriesPerRequest: 1, enableOfflineQueue: false,
+
+function resolveJwtSecret(override?: string): string {
+  const candidate = override || process.env.JWT_ACCESS_SECRET;
+  if (candidate && candidate.length >= 32) {
+    return candidate;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_ACCESS_SECRET must be at least 32 characters in production');
+  }
+  return candidate || DEV_JWT_FALLBACK;
+}
+
+const sessionRedis = new Redis(resolveRedisConnectionUrl(process.env), {
+  lazyConnect: true,
+  maxRetriesPerRequest: 1,
+  enableOfflineQueue: false,
 });
 sessionRedis.on('error', () => {});
 let customSessionChecker: ((payload: DecodedJwtPayload) => Promise<boolean>) | null = null;
 
-export function setCustomSessionChecker(checker: ((payload: DecodedJwtPayload) => Promise<boolean>) | null) {
+export function setCustomSessionChecker(
+  checker: ((payload: DecodedJwtPayload) => Promise<boolean>) | null,
+) {
   customSessionChecker = checker;
 }
 
@@ -42,12 +66,28 @@ export async function isSessionActive(payload: DecodedJwtPayload): Promise<boole
   if (customSessionChecker) return customSessionChecker(payload);
   if (payload.tokenType !== 'access') return false;
   const now = Math.floor(Date.now() / MS_PER_SECOND);
-  if (!payload.sub || !payload.exp || payload.exp <= now || (!payload.sid && !payload.iat) ||
-      (payload.sessionExp && payload.sessionExp <= now)) return false;
+  if (
+    !payload.sub ||
+    !payload.exp ||
+    payload.exp <= now ||
+    (!payload.sid && !payload.iat) ||
+    (payload.sessionExp && payload.sessionExp <= now)
+  ) {
+    return false;
+  }
   const key = payload.sid || `legacy:${payload.sub}:${payload.iat}:${payload.exp}`;
   if (sessionRedis.status === 'wait') await sessionRedis.connect();
   if (sessionRedis.status !== 'ready') throw new Error('会话校验服务不可用');
-  return !(await sessionRedis.get(`auth:revoked:${key}`));
+
+  const [revoked, minIatRaw] = await Promise.all([
+    sessionRedis.get(`auth:revoked:${key}`),
+    sessionRedis.get(`auth:user_min_iat:${payload.sub}`),
+  ]);
+  if (revoked) return false;
+  if (minIatRaw && (!payload.iat || payload.iat < Number(minIatRaw))) {
+    return false;
+  }
+  return true;
 }
 
 export function setPrismaClient(client: any) {
@@ -55,13 +95,17 @@ export function setPrismaClient(client: any) {
 }
 
 export function createJwtToken(
-  payload: { sub?: string; email?: string; username?: string; tokenType?: string; exp?: number; [key: string]: any },
+  payload: {
+    sub?: string;
+    email?: string;
+    username?: string;
+    tokenType?: string;
+    exp?: number;
+    [key: string]: any;
+  },
   secret?: string,
 ): string {
-  const jwtSecret =
-    secret ||
-    process.env.JWT_ACCESS_SECRET ||
-    'syncnote_access_super_secret_key_2026_at_least_32_bytes';
+  const jwtSecret = resolveJwtSecret(secret);
   const header = { alg: 'HS256', typ: 'JWT' };
   const fullPayload = {
     tokenType: payload.tokenType || 'access',
@@ -85,19 +129,22 @@ export function verifyJwtToken(token: string, secret?: string): DecodedJwtPayloa
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const [headerB64, payloadB64, signature] = parts;
-    const jwtSecret =
-      secret ||
-      process.env.JWT_ACCESS_SECRET ||
-      'syncnote_access_super_secret_key_2026_at_least_32_bytes';
+    const jwtSecret = resolveJwtSecret(secret);
     if (!headerB64 || !payloadB64 || !signature) return null;
     const computedSignature = crypto
       .createHmac('sha256', jwtSecret)
       .update(`${headerB64}.${payloadB64}`)
       .digest('base64url');
-    if (signature !== computedSignature) return null;
+
+    const sigBuf = Buffer.from(signature, 'utf8');
+    const expectedBuf = Buffer.from(computedSignature, 'utf8');
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      return null;
+    }
 
     const payloadStr = Buffer.from(payloadB64, 'base64url').toString('utf8');
     const payload = JSON.parse(payloadStr) as DecodedJwtPayload;
+
     if (payload.exp && Math.floor(Date.now() / MS_PER_SECOND) >= payload.exp) {
       return null;
     }
@@ -119,6 +166,35 @@ export function setCustomPermissionChecker(fn: PermissionCheckerFn | null) {
   customPermissionChecker = fn;
 }
 
+async function fetchRestrictedAncestors(
+  treePath: string | null | undefined,
+  docId: string,
+): Promise<PolicyDocumentNode[]> {
+  const pathIds = parseTreePathIds(treePath, docId);
+  if (pathIds.length === 0 || typeof (prisma as any).document?.findMany !== 'function') {
+    return [];
+  }
+  const rows = await (prisma as any).document.findMany({
+    where: {
+      id: { in: pathIds },
+      isRestricted: true,
+    },
+    select: {
+      id: true,
+      workspaceId: true,
+      isRestricted: true,
+      createdBy: true,
+    },
+  });
+  return (rows || []).map((a: any) => ({
+    id: a.id,
+    workspaceId: a.workspaceId ?? '',
+    isRestricted: a.isRestricted ?? true,
+    createdBy: a.createdBy,
+  }));
+}
+
+/** 实时校验文档访问权（委托 @syncnote/shared 权威三层策略模型）。 */
 export async function checkDocAccess(
   docId: string,
   userId?: string,
@@ -128,21 +204,61 @@ export async function checkDocAccess(
     return await customPermissionChecker(docId, userId, sharePayload);
   }
 
-  // 外链凭据在登录与未登录时均生效，以支持匿名访客协同
   if (sharePayload) {
-    if (sharePayload.docId !== docId || !sharePayload.shareToken ||
-        (sharePayload.exp && Date.now() >= sharePayload.exp * 1000)) return DocPermission.NONE;
-    const share = await prisma.documentShare.findUnique({
-      where: { shareToken: sharePayload.shareToken },
-      include: { document: { select: { isDeleted: true } } },
-    });
-    if (!share || share.docId !== docId || !share.document || share.document.isDeleted ||
-        (share.expiresAt && share.expiresAt.getTime() <= Date.now()) ||
-        share.permission !== sharePayload.permission || share.allowExport !== sharePayload.allowExport) {
+    if (
+      sharePayload.docId !== docId ||
+      !sharePayload.shareToken ||
+      (sharePayload.exp && Date.now() >= sharePayload.exp * MS_PER_SECOND)
+    ) {
       return DocPermission.NONE;
     }
-    const permUpper = (share.permission || 'READ').toUpperCase();
-    return permUpper === 'READ' || permUpper === 'COMMENT' ? DocPermission.READ : DocPermission.NONE;
+    const share = await prisma.documentShare.findUnique({
+      where: { shareToken: sharePayload.shareToken },
+      include: {
+        document: {
+          select: {
+            id: true,
+            workspaceId: true,
+            parentId: true,
+            treePath: true,
+            isDeleted: true,
+            isRestricted: true,
+            createdBy: true,
+          },
+        },
+      },
+    });
+    if (
+      !share ||
+      share.docId !== docId ||
+      !share.document ||
+      share.permission !== sharePayload.permission ||
+      share.allowExport !== sharePayload.allowExport
+    ) {
+      return DocPermission.NONE;
+    }
+    const shareDoc: PolicyDocumentNode = {
+      id: share.document.id ?? docId,
+      workspaceId: share.document.workspaceId ?? '',
+      parentId: share.document.parentId,
+      treePath: share.document.treePath,
+      isDeleted: share.document.isDeleted,
+      isRestricted: share.document.isRestricted ?? false,
+      createdBy: share.document.createdBy,
+    };
+    const ancestors = await fetchRestrictedAncestors(shareDoc.treePath, docId);
+    return resolveDocumentAccess({
+      doc: shareDoc,
+      ancestors,
+      share: {
+        docId: share.docId,
+        permission: share.permission,
+        shareToken: share.shareToken,
+        allowExport: share.allowExport,
+        expiresAt: share.expiresAt,
+        exp: sharePayload.exp,
+      },
+    }).permission;
   }
 
   if (!userId) {
@@ -169,72 +285,55 @@ export async function checkDocAccess(
     return DocPermission.NONE;
   }
 
-  if (wsMember.role === UserRole.OWNER) {
-    return DocPermission.OWNER;
-  }
-
-  const pathIds = doc.treePath ? doc.treePath.split('/').filter(Boolean) : [];
-  if (!pathIds.includes(doc.id)) {
-    pathIds.push(doc.id);
-  }
+  const pathIds = parseTreePathIds(doc.treePath, doc.id);
   const reversePathIds = [...pathIds].reverse();
+  const ancestors = await fetchRestrictedAncestors(doc.treePath, doc.id);
+  const restrictedIdSet = new Set(ancestors.filter((a) => a.isRestricted).map((a) => a.id));
+  if (doc.isRestricted) restrictedIdSet.add(doc.id);
+  const nearestRestrictedId = reversePathIds.find((id) => restrictedIdSet.has(id));
 
-  const restrictedAncestors = await prisma.document.findMany({
-    where: {
-      id: { in: reversePathIds },
-      isRestricted: true,
-    },
-    select: { id: true, createdBy: true },
-  });
+  const targetAclDocIds = Array.from(
+    new Set([...(nearestRestrictedId ? [nearestRestrictedId] : []), doc.id]),
+  );
 
-  if (restrictedAncestors.length > 0) {
-    const restrictedMap = new Map<string, { id: string; createdBy?: string }>(
-      restrictedAncestors.map((a: any) => [a.id, a]),
-    );
-    const nearestRestrictedId = reversePathIds.find((id) => restrictedMap.has(id));
-
-    if (nearestRestrictedId) {
+  let aclEntries: PolicyAclEntry[] = [];
+  if (typeof (prisma as any).documentAcl?.findMany === 'function') {
+    const found = await (prisma as any).documentAcl.findMany({
+      where: {
+        docId: { in: targetAclDocIds },
+        userId,
+      },
+    });
+    aclEntries = (found || []).map((entry: any) => ({
+      docId: entry.docId,
+      userId: entry.userId ?? userId,
+      permission: entry.permission,
+    }));
+  } else if (typeof (prisma as any).documentAcl?.findUnique === 'function') {
+    for (const targetDocId of targetAclDocIds) {
       const acl = await prisma.documentAcl.findUnique({
         where: {
           docId_userId: {
-            docId: nearestRestrictedId,
+            docId: targetDocId,
             userId,
           },
         },
       });
-
-      if (!acl) {
-        const nearestDoc = restrictedMap.get(nearestRestrictedId);
-        if (nearestDoc?.createdBy && nearestDoc.createdBy === userId) {
-          return DocPermission.EDIT;
-        }
-        return DocPermission.NONE;
+      if (acl) {
+        aclEntries.push({
+          docId: acl.docId ?? targetDocId,
+          userId: acl.userId ?? userId,
+          permission: acl.permission,
+        });
       }
-
-      const permUpper = (acl.permission || 'READ').toUpperCase();
-      if (permUpper === 'ADMIN') return DocPermission.ADMIN;
-      if (permUpper === 'EDIT') return DocPermission.EDIT;
-      return DocPermission.READ;
     }
   }
 
-  const docAcl = await prisma.documentAcl?.findUnique?.({
-    where: {
-      docId_userId: {
-        docId: doc.id,
-        userId,
-      },
-    },
-  });
-  if (docAcl) {
-    const permUpper = (docAcl.permission || 'READ').toUpperCase();
-    if (permUpper === 'ADMIN') return DocPermission.ADMIN;
-    return permUpper === 'EDIT' ? DocPermission.EDIT : DocPermission.READ;
-  }
-
-  if (wsMember.role === UserRole.ADMIN) return DocPermission.ADMIN;
-  if (wsMember.role === UserRole.EDITOR) return DocPermission.EDIT;
-  if (wsMember.role === UserRole.VIEWER) return DocPermission.READ;
-
-  return DocPermission.NONE;
+  return resolveDocumentAccess({
+    doc,
+    ancestors,
+    workspaceMember: wsMember,
+    aclEntries,
+    userId,
+  }).permission;
 }

@@ -206,6 +206,7 @@ model Attachment {
   fileSize    BigInt    @map("file_size")
   mimeType    String    @map("mime_type") @db.VarChar(100)
   fileSha256  String    @map("file_sha256") @db.VarChar(64)
+  status      String    @default("CONFIRMED") @db.VarChar(20)
   createdBy   String    @map("created_by") @db.VarChar(36)
   createdAt   DateTime  @default(now()) @map("created_at")
   removedAt   DateTime? @map("removed_at")
@@ -217,6 +218,7 @@ model Attachment {
   @@index([docId], map: "idx_attachment_doc_id")
   @@index([workspaceId, fileSha256], map: "idx_attachment_sha")
   @@index([removedAt, id], map: "idx_attachment_removed")
+  @@index([status, createdAt], map: "idx_attachment_status_created")
   @@map("attachment")
 }
 
@@ -265,18 +267,18 @@ model UserFavorite {
 }
 
 model AuditLog {
-  id          String    @id @default(uuid()) @db.VarChar(36)
-  workspaceId String    @map("workspace_id") @db.VarChar(36)
-  docId       String?   @map("doc_id") @db.VarChar(36)
-  userId      String?   @map("user_id") @db.VarChar(36)
-  action      String    @db.VarChar(50)
-  details     Json?     @db.JsonB
-  ipAddress   String?   @map("ip_address") @db.VarChar(50)
-  createdAt   DateTime  @default(now()) @map("created_at")
+  id          String     @id @default(uuid()) @db.VarChar(36)
+  workspaceId String?    @map("workspace_id") @db.VarChar(36)
+  docId       String?    @map("doc_id") @db.VarChar(36)
+  userId      String?    @map("user_id") @db.VarChar(36)
+  action      String     @db.VarChar(50)
+  details     Json?      @db.JsonB
+  ipAddress   String?    @map("ip_address") @db.VarChar(50)
+  createdAt   DateTime   @default(now()) @map("created_at")
 
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  document    Document? @relation(fields: [docId], references: [id], onDelete: Cascade)
-  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  document    Document?  @relation(fields: [docId], references: [id], onDelete: SetNull)
+  user        User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, docId, createdAt(sort: Desc)], map: "idx_audit_ws_doc")
   @@map("audit_log")

@@ -262,8 +262,12 @@ describe('SyncNote Full-Pipeline End-to-End Smoke & Acceptance (Task-24)', () =>
         auditLogs.push(log);
         return log;
       }),
-      findMany: jest.fn(async ({ where }: any) => {
-        return auditLogs.filter((l) => l.workspaceId === where.workspaceId);
+      findMany: jest.fn(async ({ where, orderBy }: any) => {
+        const filtered = auditLogs.filter((l) => l.workspaceId === where.workspaceId);
+        if (orderBy?.createdAt === 'desc') {
+          return [...filtered].reverse();
+        }
+        return filtered;
       }),
     },
     $transaction: jest.fn(async (callback: any) => {

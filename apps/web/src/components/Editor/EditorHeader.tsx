@@ -287,12 +287,14 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
               : isSynced && isConnected
                 ? isSaving
                   ? '保存中'
-                  : '已同步'
-                : isConnected
-                  ? '连接中'
-                  : !hasProviderOrToken
-                    ? '本地文稿'
-                    : '只读'}
+                  : isEditorReadOnly
+                    ? '只读'
+                    : '已同步'
+                : !hasProviderOrToken
+                  ? '本地文稿'
+                  : isConnected
+                    ? '连接中'
+                    : '重连中'}
           </span>
         </div>
 
@@ -300,16 +302,18 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
         {isLocked ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => canUnlock && onUnlock()}
-                disabled={!canUnlock}
-                className="mr-1 h-7 border-accent-border bg-accent-soft text-accent hover:bg-accent hover:text-white"
-              >
-                <Lock size={11.5} />
-                <span>已定稿</span>
-              </Button>
+              <span className="inline-flex" tabIndex={canUnlock ? undefined : 0}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => canUnlock && onUnlock()}
+                  disabled={!canUnlock}
+                  className="mr-1 h-7 border-accent-border bg-accent-soft text-accent hover:bg-accent hover:text-white"
+                >
+                  <Lock size={11.5} />
+                  <span>已定稿</span>
+                </Button>
+              </span>
             </TooltipTrigger>
             <TooltipContent>
               {canUnlock

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Trash2, RotateCcw, AlertTriangle, FileText } from 'lucide-react';
 import { kbStore, TrashItem } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
-import { Dialog, DialogContent, DialogTitle, Button, ScrollArea } from '../ui';
+import { Dialog, DialogContent, DialogTitle, Button, ScrollArea, ConfirmDialog } from '../ui';
 
 export interface TrashModalProps {
   isOpen: boolean;
@@ -16,23 +16,36 @@ export const TrashModal: React.FC<TrashModalProps> = ({
   onRestored,
 }) => {
   const [trashItems, setTrashItems] = useState<TrashItem[]>(() => kbStore.getTrash());
+  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmTarget, setConfirmTarget] = useState<{ mode: 'single' | 'all'; item?: TrashItem } | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      const activeWs = kbStore.getActiveWorkspace();
-      if (activeWs?.id && apiClient.getToken()) {
-        kbStore
-          .loadTrash(activeWs.id)
-          .then((list) => setTrashItems([...list]))
-          .catch((err) => {
-            setError(`获取回收站失败：${err instanceof Error ? err.message : '请稍后重试'}`);
-          });
-      } else {
-        setTrashItems(kbStore.getTrash());
-      }
+    if (!isOpen) return;
+    let active = true;
+    setError('');
+    const activeWs = kbStore.getActiveWorkspace();
+    if (activeWs?.id && apiClient.getToken()) {
+      setLoading(true);
+      kbStore
+        .loadTrash(activeWs.id)
+        .then((list) => {
+          if (active) setTrashItems([...list]);
+        })
+        .catch((err) => {
+          if (active) setError(`获取回收站失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    } else {
+      setTrashItems(kbStore.getTrash());
+      setLoading(false);
     }
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   const refresh = () => setTrashItems(kbStore.getTrash());
@@ -56,16 +69,12 @@ export const TrashModal: React.FC<TrashModalProps> = ({
     void runMutation(() => kbStore.restoreTrash(id));
   };
 
-  const handlePurgeSingle = (id: string) => {
-    if (confirm('确定要永久删除此文档吗？删除后将无法找回。')) {
-      void runMutation(() => kbStore.purgeTrash(id));
-    }
+  const handlePurgeSingle = (item: TrashItem) => {
+    setConfirmTarget({ mode: 'single', item });
   };
 
   const handlePurgeAll = () => {
-    if (confirm('确定要清空回收站吗？回收站内的所有文档将被永久删除且无法恢复。')) {
-      void runMutation(() => kbStore.purgeTrash());
-    }
+    setConfirmTarget({ mode: 'all' });
   };
 
   return (
@@ -73,7 +82,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
       <DialogContent className="max-w-lg overflow-hidden p-0">
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div className="flex items-center gap-2">
-            <Trash2 size={15} className="text-rose-500" aria-hidden="true" />
+            <Trash2 size={15} className="text-rose-600 dark:text-rose-400" aria-hidden="true" />
             <DialogTitle className="text-sm font-semibold text-ink">回收站</DialogTitle>
           </div>
           <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭回收站">
@@ -94,7 +103,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
             {error && (
               <p
                 role="alert"
-                className="rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-500"
+                className="rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600 dark:text-rose-400"
               >
                 {error}
               </p>
@@ -108,8 +117,8 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                 <button
                   type="button"
                   onClick={handlePurgeAll}
-                  disabled={busy}
-                  className="flex items-center gap-1 text-xs font-medium text-rose-500 hover:underline disabled:opacity-40"
+                  disabled={busy || loading}
+                  className="flex items-center gap-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-40"
                 >
                   <Trash2 size={12} />
                   <span>清空回收站</span>
@@ -117,7 +126,11 @@ export const TrashModal: React.FC<TrashModalProps> = ({
               )}
             </div>
 
-            {trashItems.length === 0 ? (
+            {loading ? (
+              <div role="status" className="rounded-lg border border-dashed border-line bg-surface py-12 text-center text-xs text-ink-subtle">
+                正在加载回收站文稿…
+              </div>
+            ) : trashItems.length === 0 ? (
               <div className="rounded-lg border border-dashed border-line bg-surface py-12 text-center text-xs text-ink-subtle">
                 回收站为空，暂无已删除文稿
               </div>
@@ -156,9 +169,10 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        onClick={() => handlePurgeSingle(item.id)}
+                        onClick={() => handlePurgeSingle(item)}
                         disabled={busy}
-                        className="text-ink-subtle hover:bg-rose-500/10 hover:text-rose-500"
+                        className="text-ink-subtle hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                        aria-label={`永久删除 ${item.title || '无标题文稿'}`}
                         title="永久删除"
                       >
                         <Trash2 size={13} />
@@ -177,6 +191,29 @@ export const TrashModal: React.FC<TrashModalProps> = ({
           </Button>
         </div>
       </DialogContent>
+
+      <ConfirmDialog
+        open={Boolean(confirmTarget)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmTarget(null);
+        }}
+        title={confirmTarget?.mode === 'all' ? '清空回收站' : '永久删除文档'}
+        description={
+          confirmTarget?.mode === 'all'
+            ? `确定要彻底清空回收站内全部 ${trashItems.length} 篇文档吗？粉碎后所有相关数据与独占附件将无法找回。`
+            : `确定要永久删除《${confirmTarget?.item?.title || '无标题文稿'}》吗？删除后将无法找回。`
+        }
+        confirmText={confirmTarget?.mode === 'all' ? '确认清空' : '永久删除'}
+        onConfirm={async () => {
+          if (!confirmTarget) return;
+          if (confirmTarget.mode === 'all') {
+            await runMutation(() => kbStore.purgeTrash());
+          } else if (confirmTarget.item) {
+            const targetId = confirmTarget.item.id;
+            await runMutation(() => kbStore.purgeTrash(targetId));
+          }
+        }}
+      />
     </Dialog>
   );
 };

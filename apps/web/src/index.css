@@ -33,10 +33,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sn-shell *,
-  .sn-auth * {
-    transition: none !important;
-    animation: none !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -46,7 +49,7 @@ html.noter-theme-switching *::after {
   transition: none !important;
 }
 
-:where(button, [role="button"], select, textarea, [tabindex="0"]):focus-visible,
+:where(a[href], button, [role="button"], select, textarea, [tabindex="0"]):focus-visible,
 input:not(.nt-bare-input):focus-visible {
   outline: 2px solid var(--nt-accent);
   outline-offset: 2px;
@@ -59,21 +62,32 @@ input:not(.nt-bare-input):focus-visible {
   color-scheme: light;
 
   --nt-canvas: #FAF9F6;
+  --nt-canvas-rgb: 250 249 246;
   --nt-sidebar: #F3F1EC;
+  --nt-sidebar-rgb: 243 241 236;
   --nt-surface: #FFFFFF;
+  --nt-surface-rgb: 255 255 255;
   --nt-subtle-bg: #EFECE6;
+  --nt-subtle-bg-rgb: 239 236 230;
 
   --nt-ink: #191918;
+  --nt-ink-rgb: 25 25 24;
   --nt-muted: #5C5B57;
+  --nt-muted-rgb: 92 91 87;
   --nt-subtle: #888680;
+  --nt-subtle-rgb: 136 134 128;
 
   --nt-line: rgba(25, 25, 24, 0.085);
   --nt-line-strong: rgba(25, 25, 24, 0.15);
 
   --nt-accent: #B8422C;
+  --nt-accent-rgb: 184 66 44;
   --nt-accent-deep: #9E3622;
+  --nt-accent-deep-rgb: 158 54 34;
   --nt-accent-btn: #B8422C;
+  --nt-accent-btn-rgb: 184 66 44;
   --nt-accent-btn-hover: #9E3622;
+  --nt-accent-btn-hover-rgb: 158 54 34;
   --nt-accent-soft: rgba(184, 66, 44, 0.08);
   --nt-accent-border: rgba(184, 66, 44, 0.28);
 
@@ -90,7 +104,9 @@ input:not(.nt-bare-input):focus-visible {
   --nt-mark-bg: rgba(184, 66, 44, 0.13);
   --nt-callout-bg: #F5F2EB;
   --nt-status-ready: #2F6F4E;
+  --nt-status-ready-rgb: 47 111 78;
   --nt-status-wip: #A16207;
+  --nt-status-wip-rgb: 161 98 7;
 
   --nt-shadow-ambient: 0 1px 2px rgba(25, 25, 24, 0.04), 0 4px 12px -4px rgba(25, 25, 24, 0.05);
   --nt-shadow-float: 0 2px 6px rgba(25, 25, 24, 0.05), 0 14px 36px -10px rgba(25, 25, 24, 0.14), 0 0 0 1px rgba(25, 25, 24, 0.06);
@@ -137,21 +153,32 @@ input:not(.nt-bare-input):focus-visible {
   color-scheme: dark;
 
   --nt-canvas: #131312;
+  --nt-canvas-rgb: 19 19 18;
   --nt-sidebar: #1A1A18;
+  --nt-sidebar-rgb: 26 26 24;
   --nt-surface: #22221F;
+  --nt-surface-rgb: 34 34 31;
   --nt-subtle-bg: #2A2926;
+  --nt-subtle-bg-rgb: 42 41 38;
 
   --nt-ink: #F2EFE9;
+  --nt-ink-rgb: 242 239 233;
   --nt-muted: #B2AFA6;
+  --nt-muted-rgb: 178 175 166;
   --nt-subtle: #8C8980;
+  --nt-subtle-rgb: 140 137 128;
 
   --nt-line: rgba(242, 239, 233, 0.095);
   --nt-line-strong: rgba(242, 239, 233, 0.17);
 
   --nt-accent: #DE6B4F;
+  --nt-accent-rgb: 222 107 79;
   --nt-accent-deep: #EB7D62;
+  --nt-accent-deep-rgb: 235 125 98;
   --nt-accent-btn: #C8553B;
+  --nt-accent-btn-rgb: 200 85 59;
   --nt-accent-btn-hover: #DE6B4F;
+  --nt-accent-btn-hover-rgb: 222 107 79;
   --nt-accent-soft: rgba(222, 107, 79, 0.14);
   --nt-accent-border: rgba(222, 107, 79, 0.36);
 
@@ -168,7 +195,9 @@ input:not(.nt-bare-input):focus-visible {
   --nt-mark-bg: rgba(222, 107, 79, 0.24);
   --nt-callout-bg: #1B1B18;
   --nt-status-ready: #68A886;
+  --nt-status-ready-rgb: 104 168 134;
   --nt-status-wip: #D9A441;
+  --nt-status-wip-rgb: 217 164 65;
 
   --nt-shadow-ambient: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --nt-shadow-float: 0 4px 12px rgba(0, 0, 0, 0.44), 0 18px 40px -10px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(242, 239, 233, 0.1);
@@ -249,8 +278,14 @@ input:not(.nt-bare-input):focus-visible {
 }
 
 .nt-bare-input {
-  outline: none !important;
-  box-shadow: none !important;
+  outline: none;
+  box-shadow: none;
+}
+
+.nt-bare-input:not([cmdk-input]):focus-visible {
+  outline: 2px solid var(--nt-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .nt-icon-btn {
@@ -471,7 +506,7 @@ input:not(.nt-bare-input):focus-visible {
 .ProseMirror pre {
   background-color: var(--nt-code-bg);
   color: var(--nt-ink);
-  padding: 1rem 1.15rem;
+  padding: 1rem 3rem 1rem 1.15rem;
   border-radius: 8px;
   overflow-x: auto;
   margin: 1.15rem 0;
@@ -856,7 +891,7 @@ input:not(.nt-bare-input):focus-visible {
 
 .sn-minimap-progress {
   color: var(--nt-accent);
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
 

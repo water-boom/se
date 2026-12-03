@@ -10,59 +10,80 @@ import {
   ChevronRight,
   AlertCircle,
   Code,
+  Copy,
+  Check,
   X,
 } from 'lucide-react';
 import { AuditLogDto } from '@syncnote/shared';
+import { toast } from 'sonner';
 import { kbStore } from '../../../services/knowledgeBaseStore';
+import { apiClient } from '../../../services/apiClient';
+import { copyTextToClipboard } from '../../../lib/clipboard';
+import { formatApiErrorMessage } from '../../../lib/errorMessage';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog';
 
 interface AuditLogConsoleProps {
   workspaceId?: string;
 }
 
 const ACTION_LABELS: Record<string, { label: string; color: string; bg: string; border: string }> = {
-  USER_REGISTER: { label: '用户注册', color: 'text-indigo-700', bg: 'bg-indigo-50', border: 'border-indigo-200' },
-  USER_LOGIN: { label: '用户登录', color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-200' },
-  WORKSPACE_CREATE: { label: '创建空间', color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200' },
-  DOC_CREATE: { label: '新建文档', color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200' },
-  DOC_TITLE_UPDATE: { label: '重命名', color: 'text-sky-700', bg: 'bg-sky-50', border: 'border-sky-200' },
-  DOC_MOVE: { label: '移动位置', color: 'text-amber-700', bg: 'bg-amber-50', border: 'border-amber-200' },
-  DOC_LOCK: { label: '独占加锁', color: 'text-orange-700', bg: 'bg-orange-50', border: 'border-orange-200' },
-  DOC_UNLOCK: { label: '释放锁', color: 'text-gray-700', bg: 'bg-gray-100', border: 'border-gray-200' },
-  DOC_FORCE_UNLOCK: { label: '强制解锁', color: 'text-rose-700', bg: 'bg-rose-50', border: 'border-rose-200' },
-  DOC_TRASH: { label: '移入回收站', color: 'text-rose-700', bg: 'bg-rose-50', border: 'border-rose-200' },
-  DOC_RESTORE: { label: '恢复文档', color: 'text-teal-700', bg: 'bg-teal-50', border: 'border-teal-200' },
-  DOC_PURGE: { label: '彻底粉碎', color: 'text-red-700', bg: 'bg-red-50', border: 'border-red-200' },
-  VERSION_CREATE: { label: '生成快照', color: 'text-purple-700', bg: 'bg-purple-50', border: 'border-purple-200' },
-  VERSION_RESTORE: { label: '回滚版本', color: 'text-amber-700', bg: 'bg-amber-50', border: 'border-amber-200' },
-  ACL_CHANGE: { label: '变更权限', color: 'text-violet-700', bg: 'bg-violet-50', border: 'border-violet-200' },
-  SHARE_CREATE: { label: '开启分享', color: 'text-cyan-700', bg: 'bg-cyan-50', border: 'border-cyan-200' },
-  SHARE_REVOKE: { label: '吊销分享', color: 'text-slate-700', bg: 'bg-slate-100', border: 'border-slate-200' },
-  ATTACHMENT_UPLOAD: { label: '上传附件', color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-200' },
-  ATTACHMENT_DELETE: { label: '删除附件', color: 'text-red-700', bg: 'bg-red-50', border: 'border-red-200' },
+  USER_REGISTER: { label: '用户注册', color: 'text-indigo-700 dark:text-indigo-300', bg: 'bg-indigo-50 dark:bg-indigo-500/15', border: 'border-indigo-200 dark:border-indigo-500/30' },
+  USER_LOGIN: { label: '用户登录', color: 'text-blue-700 dark:text-blue-300', bg: 'bg-blue-50 dark:bg-blue-500/15', border: 'border-blue-200 dark:border-blue-500/30' },
+  WORKSPACE_CREATE: { label: '创建空间', color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-50 dark:bg-emerald-500/15', border: 'border-emerald-200 dark:border-emerald-500/30' },
+  WORKSPACE_DELETE: { label: '解散空间', color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-500/15', border: 'border-rose-200 dark:border-rose-500/30' },
+  WORKSPACE_OWNER_TRANSFER: { label: '移交所有权', color: 'text-amber-700 dark:text-amber-300', bg: 'bg-amber-50 dark:bg-amber-500/15', border: 'border-amber-200 dark:border-amber-500/30' },
+  MEMBER_ADD: { label: '新增成员', color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-50 dark:bg-emerald-500/15', border: 'border-emerald-200 dark:border-emerald-500/30' },
+  MEMBER_ROLE_UPDATE: { label: '变更成员角色', color: 'text-violet-700 dark:text-violet-300', bg: 'bg-violet-50 dark:bg-violet-500/15', border: 'border-violet-200 dark:border-violet-500/30' },
+  MEMBER_REMOVE: { label: '移除成员', color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-500/15', border: 'border-rose-200 dark:border-rose-500/30' },
+  DOC_CREATE: { label: '新建文档', color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-50 dark:bg-emerald-500/15', border: 'border-emerald-200 dark:border-emerald-500/30' },
+  DOC_TITLE_UPDATE: { label: '重命名', color: 'text-sky-700 dark:text-sky-300', bg: 'bg-sky-50 dark:bg-sky-500/15', border: 'border-sky-200 dark:border-sky-500/30' },
+  DOC_META_UPDATE: { label: '更新图标/封面', color: 'text-sky-700 dark:text-sky-300', bg: 'bg-sky-50 dark:bg-sky-500/15', border: 'border-sky-200 dark:border-sky-500/30' },
+  DOC_MOVE: { label: '移动位置', color: 'text-amber-700 dark:text-amber-300', bg: 'bg-amber-50 dark:bg-amber-500/15', border: 'border-amber-200 dark:border-amber-500/30' },
+  DOC_LOCK: { label: '独占加锁', color: 'text-orange-700 dark:text-orange-300', bg: 'bg-orange-50 dark:bg-orange-500/15', border: 'border-orange-200 dark:border-orange-500/30' },
+  DOC_UNLOCK: { label: '释放锁', color: 'text-gray-700 dark:text-zinc-300', bg: 'bg-gray-100 dark:bg-zinc-500/15', border: 'border-gray-200 dark:border-zinc-500/30' },
+  DOC_FORCE_UNLOCK: { label: '强制解锁', color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-500/15', border: 'border-rose-200 dark:border-rose-500/30' },
+  DOC_TRASH: { label: '移入回收站', color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-500/15', border: 'border-rose-200 dark:border-rose-500/30' },
+  DOC_RESTORE: { label: '恢复文档', color: 'text-teal-700 dark:text-teal-300', bg: 'bg-teal-50 dark:bg-teal-500/15', border: 'border-teal-200 dark:border-teal-500/30' },
+  DOC_PURGE: { label: '彻底粉碎', color: 'text-red-700 dark:text-red-300', bg: 'bg-red-50 dark:bg-red-500/15', border: 'border-red-200 dark:border-red-500/30' },
+  TRASH_EMPTY: { label: '清空回收站', color: 'text-red-700 dark:text-red-300', bg: 'bg-red-50 dark:bg-red-500/15', border: 'border-red-200 dark:border-red-500/30' },
+  VERSION_CREATE: { label: '生成快照', color: 'text-purple-700 dark:text-purple-300', bg: 'bg-purple-50 dark:bg-purple-500/15', border: 'border-purple-200 dark:border-purple-500/30' },
+  VERSION_RESTORE: { label: '回滚版本', color: 'text-amber-700 dark:text-amber-300', bg: 'bg-amber-50 dark:bg-amber-500/15', border: 'border-amber-200 dark:border-amber-500/30' },
+  ACL_CHANGE: { label: '变更权限', color: 'text-violet-700 dark:text-violet-300', bg: 'bg-violet-50 dark:bg-violet-500/15', border: 'border-violet-200 dark:border-violet-500/30' },
+  SHARE_CREATE: { label: '开启分享', color: 'text-cyan-700 dark:text-cyan-300', bg: 'bg-cyan-50 dark:bg-cyan-500/15', border: 'border-cyan-200 dark:border-cyan-500/30' },
+  SHARE_REVOKE: { label: '吊销分享', color: 'text-slate-700 dark:text-slate-300', bg: 'bg-slate-100 dark:bg-slate-500/15', border: 'border-slate-200 dark:border-slate-500/30' },
+  ATTACHMENT_UPLOAD: { label: '上传附件', color: 'text-blue-700 dark:text-blue-300', bg: 'bg-blue-50 dark:bg-blue-500/15', border: 'border-blue-200 dark:border-blue-500/30' },
+  ATTACHMENT_DELETE: { label: '删除附件', color: 'text-red-700 dark:text-red-300', bg: 'bg-red-50 dark:bg-red-500/15', border: 'border-red-200 dark:border-red-500/30' },
 };
 
 export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId }) => {
   const currentWsId = workspaceId || kbStore.getActiveWorkspace()?.id;
   const [logs, setLogs] = useState<AuditLogDto[]>([]);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [selectedAction, setSelectedAction] = useState<string>('ALL');
   const [page, setPage] = useState(1);
   const pageSize = 20;
   const [hasMore, setHasMore] = useState(false);
   const [detailModalLog, setDetailModalLog] = useState<AuditLogDto | null>(null);
+  const [copiedDetails, setCopiedDetails] = useState(false);
 
   const fetchLogs = useCallback(
     async (currentPage: number, actionFilter: string) => {
       if (!currentWsId) return;
       setLoading(true);
+      setErrorMsg('');
       try {
         const offset = (currentPage - 1) * pageSize;
         const actionParam = actionFilter === 'ALL' ? undefined : actionFilter;
-        const result = await kbStore.getAuditLogs(currentWsId, {
+        const query = {
           action: actionParam,
           limit: pageSize + 1,
           offset,
-        });
+        };
+        const result =
+          !kbStore.getIsDemoMode() && apiClient.getToken()
+            ? await apiClient.getAuditLogs(currentWsId, query)
+            : await kbStore.getAuditLogs(currentWsId, query);
 
         if (result.length > pageSize) {
           setHasMore(true);
@@ -72,7 +93,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
           setLogs(result);
         }
       } catch (err) {
-        console.error('Failed to load audit logs:', err);
+        setErrorMsg(formatApiErrorMessage(err, '加载审计日志失败，请确认权限或稍后重试'));
       } finally {
         setLoading(false);
       }
@@ -165,6 +186,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
           <div className="relative flex items-center">
             <Filter size={13} className="absolute left-2.5 text-[var(--nt-subtle)] pointer-events-none" />
             <select
+              aria-label="按事件类型筛选审计日志"
               value={selectedAction}
               onChange={(e) => setSelectedAction(e.target.value)}
               className="nt-input pl-8 pr-7 py-1 text-xs hover:bg-[var(--nt-hover)] cursor-pointer appearance-none"
@@ -172,18 +194,26 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
               <option value="ALL">全部操作类型</option>
               <option value="DOC_CREATE">新建文档 (DOC_CREATE)</option>
               <option value="DOC_TITLE_UPDATE">重命名 (DOC_TITLE_UPDATE)</option>
+              <option value="DOC_META_UPDATE">更新图标/封面 (DOC_META_UPDATE)</option>
               <option value="DOC_MOVE">移动位置 (DOC_MOVE)</option>
               <option value="DOC_LOCK">独占加锁 (DOC_LOCK)</option>
               <option value="DOC_UNLOCK">释放加锁 (DOC_UNLOCK)</option>
+              <option value="DOC_FORCE_UNLOCK">强制解锁 (DOC_FORCE_UNLOCK)</option>
               <option value="DOC_TRASH">移入回收站 (DOC_TRASH)</option>
               <option value="DOC_RESTORE">恢复文档 (DOC_RESTORE)</option>
               <option value="DOC_PURGE">彻底粉碎 (DOC_PURGE)</option>
+              <option value="TRASH_EMPTY">清空回收站 (TRASH_EMPTY)</option>
               <option value="VERSION_CREATE">生成快照 (VERSION_CREATE)</option>
               <option value="VERSION_RESTORE">回滚版本 (VERSION_RESTORE)</option>
               <option value="ACL_CHANGE">变更权限 (ACL_CHANGE)</option>
               <option value="SHARE_CREATE">开启外链 (SHARE_CREATE)</option>
+              <option value="SHARE_REVOKE">吊销分享 (SHARE_REVOKE)</option>
               <option value="ATTACHMENT_UPLOAD">上传附件 (ATTACHMENT_UPLOAD)</option>
               <option value="ATTACHMENT_DELETE">删除附件 (ATTACHMENT_DELETE)</option>
+              <option value="MEMBER_ADD">新增成员 (MEMBER_ADD)</option>
+              <option value="MEMBER_ROLE_UPDATE">变更成员角色 (MEMBER_ROLE_UPDATE)</option>
+              <option value="MEMBER_REMOVE">移除成员 (MEMBER_REMOVE)</option>
+              <option value="WORKSPACE_OWNER_TRANSFER">移交所有权 (WORKSPACE_OWNER_TRANSFER)</option>
             </select>
           </div>
 
@@ -205,24 +235,41 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
             disabled={loading}
             className="nt-icon-btn p-1.5 border border-[var(--nt-line)]"
             title="刷新日志"
+            aria-label="刷新审计日志"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin text-[var(--nt-accent)]' : ''} />
           </button>
         </div>
       </div>
 
+      {errorMsg && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-600 dark:text-rose-400"
+        >
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="shrink-0 rounded border border-rose-500/30 px-2.5 py-0.5 text-[11px] font-medium hover:bg-rose-500/15"
+          >
+            重试
+          </button>
+        </div>
+      )}
+
       {/* Main Table */}
       <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full min-w-[640px] text-left text-xs">
             <thead className="bg-[var(--nt-surface)] border-b border-[var(--nt-line)] text-[var(--nt-muted)] font-medium select-none">
-              <tr>
-                <th className="py-2.5 px-3.5">时间</th>
-                <th className="py-2.5 px-3.5">操作者</th>
-                <th className="py-2.5 px-3.5">事件类型</th>
-                <th className="py-2.5 px-3.5">目标资源 / 页面</th>
-                <th className="py-2.5 px-3.5">IP 地址</th>
-                <th className="py-2.5 px-3.5 text-right">详情</th>
+              <tr className="whitespace-nowrap">
+                <th className="py-2.5 px-3.5 whitespace-nowrap">时间</th>
+                <th className="py-2.5 px-3.5 whitespace-nowrap">操作者</th>
+                <th className="py-2.5 px-3.5 whitespace-nowrap">事件类型</th>
+                <th className="py-2.5 px-3.5 whitespace-nowrap">目标资源 / 页面</th>
+                <th className="py-2.5 px-3.5 whitespace-nowrap">IP 地址</th>
+                <th className="py-2.5 px-3.5 text-right whitespace-nowrap">详情</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--nt-line)] text-[var(--nt-ink)]">
@@ -348,6 +395,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
               disabled={page <= 1 || loading}
               className="p-1 rounded border border-[var(--nt-line)] bg-[var(--nt-canvas)] hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               title="上一页"
+              aria-label="上一页"
             >
               <ChevronLeft size={14} />
             </button>
@@ -357,6 +405,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
               disabled={!hasMore || loading}
               className="p-1 rounded border border-[var(--nt-line)] bg-[var(--nt-canvas)] hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               title="下一页"
+              aria-label="下一页"
             >
               <ChevronRight size={14} />
             </button>
@@ -364,37 +413,64 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         </div>
       </div>
 
-      {/* JSON Details Modal */}
-      {detailModalLog && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 animate-in fade-in duration-100"
-          onClick={() => setDetailModalLog(null)}
-        >
-          <div
-            className="nt-popover w-full max-w-lg rounded-xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--nt-line)] bg-[var(--nt-surface)]">
+      {/* JSON Details Dialog */}
+      <Dialog
+        open={Boolean(detailModalLog)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDetailModalLog(null);
+            setCopiedDetails(false);
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg overflow-hidden p-0">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-line bg-surface">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <Code size={15} className="text-[var(--nt-accent)]" />
-                <span className="font-semibold text-xs text-[var(--nt-ink)]">
-                  操作详情：{detailModalLog.action}
-                </span>
+                <Code size={15} className="text-accent shrink-0" />
+                <DialogTitle className="text-xs font-semibold text-ink truncate">
+                  操作详情：{detailModalLog ? ACTION_LABELS[detailModalLog.action]?.label || detailModalLog.action : ''}
+                </DialogTitle>
               </div>
-              <button
-                type="button"
-                onClick={() => setDetailModalLog(null)}
-                className="nt-icon-btn p-1"
-              >
-                <X size={15} />
-              </button>
+              <DialogDescription className="sr-only">
+                审计日志结构化详情 JSON 载荷
+              </DialogDescription>
             </div>
-            <div className="p-4 bg-[#141418] text-zinc-100 text-xs font-mono max-h-[360px] overflow-auto">
-              <pre>{JSON.stringify(detailModalLog.details, null, 2)}</pre>
+            <div className="flex items-center gap-1">
+              {detailModalLog && (
+                <button
+                  type="button"
+                  aria-label="复制详情 JSON"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(
+                      JSON.stringify(detailModalLog.details, null, 2),
+                    );
+                    if (ok) {
+                      setCopiedDetails(true);
+                      toast.success('详情 JSON 已复制');
+                      setTimeout(() => setCopiedDetails(false), 1800);
+                    } else {
+                      toast.error('复制失败，请手动选中复制');
+                    }
+                  }}
+                  className="nt-icon-btn inline-flex items-center gap-1 px-2 py-1 text-[11px]"
+                >
+                  {copiedDetails ? <Check size={12} className="text-emerald-600 dark:text-emerald-400" /> : <Copy size={12} />}
+                  <span>{copiedDetails ? '已复制' : '复制'}</span>
+                </button>
+              )}
+              <DialogClose type="button" aria-label="关闭操作详情" className="nt-icon-btn p-1">
+                <X size={15} />
+              </DialogClose>
             </div>
           </div>
-        </div>
-      )}
+          <div className="p-4 bg-subtle text-ink text-xs font-mono max-h-[360px] overflow-auto">
+            <pre className="whitespace-pre-wrap break-all">
+              {detailModalLog ? JSON.stringify(detailModalLog.details, null, 2) : ''}
+            </pre>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

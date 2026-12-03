@@ -176,9 +176,13 @@ describe('Task-27: Workspace Storage Quota & Attachments Management', () => {
     expect(listFiltered[0].uploaderName).toBe('Bob');
   });
 
-  it('rejects access from non-workspace members', async () => {
+  it('rejects access from non-workspace members and non-admin editors for stats', async () => {
     await expect(
       controller.getStorageStats({ id: 'stranger' }, 'ws-100'),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      controller.getStorageStats({ id: 'user-bob' }, 'ws-100'),
     ).rejects.toThrow(ForbiddenException);
 
     await expect(

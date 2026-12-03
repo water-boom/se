@@ -2,19 +2,25 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
+import { AuditService } from '../audit/audit.service';
+import { SearchService } from '../search/search.service';
 import {
+  AuditAction,
   CreateVersionSnapshotDto,
   DocPermission,
   DocumentVersionDetail,
   DocumentVersionSummary,
   VersionDiffResult,
+  isAtLeastEdit,
 } from '@syncnote/shared';
 import { myersDiff } from './myers-diff';
 import { publicDocumentAst } from '../../common/public-document-ast';
+import { lockDocumentsForUpdate, runInTransaction } from '../../common';
 import { randomUUID } from 'crypto';
 
 @Injectable()
@@ -23,6 +29,8 @@ export class VersionService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly permissionGuard: DocumentPermissionGuard,
+    @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly searchService?: SearchService,
   ) {}
 
   private async authorize(docId: string, userId: string, edit = true): Promise<void> {
@@ -33,10 +41,7 @@ export class VersionService {
     if (permission === DocPermission.NONE) {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
-    if (
-      edit &&
-      ![DocPermission.EDIT, DocPermission.ADMIN, DocPermission.OWNER].includes(permission)
-    ) {
+    if (edit && !isAtLeastEdit(permission)) {
       throw new ForbiddenException('需要文档编辑权限才能访问或管理版本历史');
     }
   }
@@ -59,8 +64,8 @@ export class VersionService {
       where: { id: userId },
       select: { username: true },
     });
-    const snapshot = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM document WHERE id = ${docId} FOR UPDATE`;
+    const snapshot = await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
       const current = await tx.document.findUnique({ where: { id: docId } });
       if (!current || current.isDeleted) throw new NotFoundException('文档不存在');
       const nextVersionNum = current.currentVersion + 1;
@@ -82,6 +87,16 @@ export class VersionService {
       });
       return created;
     });
+
+    await this.auditService
+      ?.recordLog({
+        workspaceId: doc.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.VERSION_CREATE,
+        details: { versionNum: snapshot.versionNum, changeNote: snapshot.changeNote },
+      })
+      ?.catch?.(() => {});
 
     return {
       id: snapshot.id,
@@ -242,8 +257,8 @@ export class VersionService {
     const targetAstPayload =
       Object.keys(cleanTargetAst).length > 0 ? cleanTargetAst : { type: 'doc', content: [] };
 
-    const nextVersionNum = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM document WHERE id = ${docId} FOR UPDATE`;
+    const nextVersionNum = await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
       const current = await tx.document.findUnique({ where: { id: docId } });
       if (!current || current.isDeleted) throw new NotFoundException('文档不存在');
       this.permissionGuard.assertUnlocked(current);
@@ -258,6 +273,7 @@ export class VersionService {
       const currentCleanAst = publicDocumentAst(current.contentAst);
       const hasUnsnapshottedEdits =
         !latestSnapshot ||
+        (current.title || '') !== (latestSnapshot.title || '') ||
         (current.contentMd || '') !== (latestSnapshot.contentMd || '') ||
         JSON.stringify(currentCleanAst) !==
           JSON.stringify(publicDocumentAst(latestSnapshot.contentAst));
@@ -280,10 +296,12 @@ export class VersionService {
         });
       }
 
+      const restoredTitle = snapshot.title || current.title;
       const restoredVersionNum = workingVersion + 1;
       await tx.document.update({
         where: { id: docId },
         data: {
+          title: restoredTitle,
           contentAst: targetAstPayload,
           contentMd: snapshot.contentMd,
           currentVersion: restoredVersionNum,
@@ -307,7 +325,7 @@ export class VersionService {
         data: {
           docId,
           versionNum: restoredVersionNum,
-          title: current.title,
+          title: restoredTitle,
           contentAst: targetAstPayload,
           contentMd: snapshot.contentMd,
           changeNote: `回滚自历史版本 V${snapshot.versionNum}`,
@@ -326,6 +344,17 @@ export class VersionService {
         collabRevision: nextCollabRevision,
       }),
     );
+
+    this.searchService?.syncDocument(docId)?.catch?.(() => {});
+    await this.auditService
+      ?.recordLog({
+        workspaceId: doc.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.VERSION_RESTORE,
+        details: { restoredFromVersion: snapshot.versionNum, newVersion: nextVersionNum },
+      })
+      ?.catch?.(() => {});
 
     return { newVersion: nextVersionNum, collabRevision: nextCollabRevision };
   }

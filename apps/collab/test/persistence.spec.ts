@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as Y from 'yjs';
 import {
   yDocToProseMirrorAstAndMd,
-  xmlFragmentToNodes,
   astToMarkdown,
 } from '../src/serializer.js';
 import { PersistenceManager } from '../src/persistence.js';
@@ -61,7 +60,7 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
 
       // Heading level 2
       const h2 = new Y.XmlElement('heading');
-      h2.setAttribute('level', 2);
+      h2.setAttribute('level', 2 as any);
       const h2Text = new Y.XmlText();
       h2Text.insert(0, 'Section Title');
       h2.insert(0, [h2Text]);

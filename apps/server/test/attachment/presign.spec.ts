@@ -1,10 +1,16 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
+  HttpStatus,
   NotFoundException,
+  PayloadTooLargeException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'crypto';
+import { PassThrough, Readable } from 'stream';
 import {
   AttachmentDto,
   AuditAction,
@@ -30,9 +36,11 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
   const documentDb = new Map<string, any>();
   const versionDb: Array<{ docId: string; contentMd?: string; contentAst?: unknown }> = [];
   const workspaceMemberDb = new Map<string, any>();
+  const shareDb = new Map<string, any>();
   const auditLogDb: any[] = [];
   const redisStore = new Map<string, { value: string; expireAt?: number }>();
   const s3Storage = new Set<string>();
+  const s3Buffers = new Map<string, Buffer>();
 
   let mockPrisma: any;
   let mockRedis: any;
@@ -43,9 +51,11 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
     documentDb.clear();
     versionDb.length = 0;
     workspaceMemberDb.clear();
+    shareDb.clear();
     auditLogDb.length = 0;
     redisStore.clear();
     s3Storage.clear();
+    s3Buffers.clear();
 
     // Seed mock documents
     documentDb.set('doc-1', {
@@ -166,6 +176,11 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           return list;
         }),
       },
+      documentShare: {
+        findUnique: jest.fn(async ({ where }: any) => {
+          return shareDb.get(where.shareToken) || null;
+        }),
+      },
       workspaceMember: {
         findUnique: jest.fn(async ({ where }: any) => {
           if (where.workspaceId_userId) {
@@ -276,8 +291,24 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       getPresignedGetUrl: jest.fn(async (fileKey: string, expirySeconds: number = 600) => {
         return `http://localhost:9000/syncnote-assets/${fileKey}?X-Amz-Expires=${expirySeconds}&downloadSignature=mock`;
       }),
+      putObjectStream: jest.fn(async (fileKey: string, stream: Readable) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        s3Buffers.set(fileKey, Buffer.concat(chunks));
+        s3Storage.add(fileKey);
+      }),
+      getObjectStream: jest.fn(async (fileKey: string, offset?: number, length?: number) => {
+        const buf = s3Buffers.get(fileKey);
+        if (!buf) throw new Error('NoSuchKey');
+        const start = offset ?? 0;
+        const end = length !== undefined ? start + length : buf.length;
+        return Readable.from(buf.subarray(start, end));
+      }),
       deleteObject: jest.fn(async (fileKey: string) => {
         s3Storage.delete(fileKey);
+        s3Buffers.delete(fileKey);
         return true;
       }),
       statObject: jest.fn(async (fileKey: string) => {
@@ -298,6 +329,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           provide: ConfigService,
           useValue: {
             get: (key: string) => {
+              if (key === 'STORAGE_DELIVERY_MODE') return 'presigned';
               if (key === 'MINIO_ENDPOINT') return 'localhost';
               if (key === 'MINIO_PORT') return '9000';
               if (key === 'MINIO_BUCKET') return 'syncnote-assets';
@@ -476,9 +508,8 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       expect(result.uploadUrl).toContain('X-Amz-Expires=600');
       expect(result.attachmentId).toBeDefined();
 
-      // Marked as PENDING in Redis
-      const status = await mockRedis.get(`attachment:status:${result.attachmentId}`);
-      expect(status).toBe('PENDING');
+      // Marked as PENDING in persisted Attachment row
+      expect(attachmentDb.get(result.attachmentId)?.status).toBe('PENDING');
 
       // Verified minioService.getPresignedPutUrl was called with 600s
       expect(mockMinio.getPresignedPutUrl).toHaveBeenCalledWith(result.fileKey, 600);
@@ -540,9 +571,8 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       expect(deduplicated.fileKey).toBe(initialKey); // Reused identical storage key!
       expect(deduplicated.attachmentId).not.toBe(initialUpload.attachmentId);
 
-      // Deduplicated record is immediately CONFIRMED
-      const status = await mockRedis.get(`attachment:status:${deduplicated.attachmentId}`);
-      expect(status).toBe('CONFIRMED');
+      // Deduplicated record is immediately CONFIRMED in DB
+      expect(attachmentDb.get(deduplicated.attachmentId)?.status).toBe('CONFIRMED');
 
       // Audit log recorded ATTACHMENT_UPLOAD
       const audit = auditLogDb.find(
@@ -632,8 +662,7 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       expect(confirmed.mimeType).toBe('application/pdf');
       expect(confirmed.fileKey).toBe(upload.fileKey);
 
-      const status = await mockRedis.get(`attachment:status:${confirmed.id}`);
-      expect(status).toBe('CONFIRMED');
+      expect(attachmentDb.get(confirmed.id)?.status).toBe('CONFIRMED');
     });
   });
 
@@ -716,6 +745,45 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       });
       expect(res.downloadUrl).toBeDefined();
       expect(res.filename).toBe('shared-guide.pdf');
+    });
+
+    it('blocks non-image attachment download when the share disallows export', async () => {
+      const upload = await attachmentService.presignUpload('user-editor', {
+        filename: 'no-export.pdf',
+        fileSize: 2048,
+        mimeType: 'application/pdf',
+        fileSha256: 'noexportsha',
+        docId: 'doc-1',
+      });
+      s3Storage.add(upload.fileKey);
+      await attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId });
+
+      await expect(
+        attachmentService.getDownloadUrl('guest_user', upload.attachmentId, {
+          docId: 'doc-1',
+          permission: 'READ',
+          allowExport: false,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('still allows inline image preview when the share disallows export', async () => {
+      const upload = await attachmentService.presignUpload('user-editor', {
+        filename: 'preview-only.png',
+        fileSize: 512,
+        mimeType: 'image/png',
+        fileSha256: 'previewonlysha',
+        docId: 'doc-1',
+      });
+      s3Storage.add(upload.fileKey);
+      await attachmentService.confirmUpload('user-editor', { attachmentId: upload.attachmentId });
+
+      const res = await attachmentService.getDownloadUrl('guest_user', upload.attachmentId, {
+        docId: 'doc-1',
+        permission: 'READ',
+        allowExport: false,
+      });
+      expect(res.downloadUrl).toBeDefined();
     });
   });
 
@@ -893,8 +961,8 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
         docId: 'doc-1',
       });
 
-      // 2. Simulate 10 minutes passing: the Redis PENDING key expires (status becomes null)
-      redisStore.delete(`attachment:status:${abandoned.attachmentId}`);
+      // 2. Abandoned upload remains PENDING (unconfirmed) in persistent DB status
+      expect(attachmentDb.get(abandoned.attachmentId)?.status).toBe('PENDING');
 
       // 3. Document attachment list must NOT return the abandoned upload
       const list = await attachmentService.getAttachmentsByDoc('user-editor', 'doc-1');
@@ -1106,6 +1174,367 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
       await attachmentService.deleteAttachment('user-editor', dedup.attachmentId);
       expect(minioService.deleteObject).toHaveBeenCalledWith(upload.fileKey);
       expect(s3Storage.has(upload.fileKey)).toBe(false);
+    });
+  });
+
+  describe('11. Same-Origin Proxy Streaming & Dual-Endpoint MinIO Architecture', () => {
+    it('defaults to same-origin proxy mode and streams uploads/downloads with XSS-safe headers', async () => {
+      const proxyService = new AttachmentService(
+        (attachmentService as any).prisma,
+        mockMinio,
+        permissionGuard,
+        { get: () => null } as any,
+      );
+
+      const pngBytes = Buffer.from('fake-png-binary-content-123');
+      const pngSha = createHash('sha256').update(pngBytes).digest('hex');
+
+      const presign = await proxyService.presignUpload('user-editor', {
+        filename: 'diagram.png',
+        fileSize: pngBytes.length,
+        mimeType: 'image/png',
+        fileSha256: pngSha,
+        docId: 'doc-1',
+      });
+
+      expect(presign.isHitDeduplication).toBe(false);
+      expect(presign.uploadUrl).toMatch(/^\/api\/v1\/attachments\/.+\/content\?ticket=/);
+      expect(presign.uploadUrl).not.toContain('localhost:9000');
+
+      const ticket = new URL(`http://localhost${presign.uploadUrl}`).searchParams.get('ticket')!;
+      const confirmed = await proxyService.uploadContentByTicket(
+        presign.attachmentId,
+        ticket,
+        Readable.from(pngBytes),
+        String(pngBytes.length),
+      );
+      expect(confirmed.id).toBe(presign.attachmentId);
+      expect(attachmentDb.get(presign.attachmentId)?.status).toBe('CONFIRMED');
+      expect(s3Buffers.get(presign.fileKey)?.equals(pngBytes)).toBe(true);
+
+      // Duplicate overwrite on already confirmed attachment is rejected
+      await expect(
+        proxyService.uploadContentByTicket(
+          presign.attachmentId,
+          ticket,
+          Readable.from(pngBytes),
+          String(pngBytes.length),
+        ),
+      ).rejects.toThrow(ConflictException);
+
+      // confirmUpload remains idempotent without touching S3 again
+      await expect(
+        proxyService.confirmUpload('user-editor', { attachmentId: presign.attachmentId }),
+      ).resolves.toMatchObject({ id: presign.attachmentId });
+
+      const dl = await proxyService.getDownloadUrl('user-editor', presign.attachmentId);
+      expect(dl.downloadUrl).toMatch(/^\/api\/v1\/attachments\/.+\/content\?ticket=/);
+      expect(dl.downloadUrl).not.toContain('localhost:9000');
+
+      const dlTicket = new URL(`http://localhost${dl.downloadUrl}`).searchParams.get('ticket')!;
+      const streamed = await proxyService.streamContentByTicket(presign.attachmentId, dlTicket);
+      expect(streamed.disposition).toBe('inline');
+      expect(streamed.contentType).toBe('image/png');
+      const downloadedChunks: Buffer[] = [];
+      for await (const chunk of streamed.stream) {
+        downloadedChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      expect(Buffer.concat(downloadedChunks).equals(pngBytes)).toBe(true);
+
+      const ranged = await proxyService.streamContentByTicket(
+        presign.attachmentId,
+        dlTicket,
+        'bytes=0-3',
+      );
+      expect(ranged.statusCode).toBe(206);
+      expect(ranged.contentLength).toBe(4);
+      expect(ranged.contentRange).toBe(`bytes 0-3/${pngBytes.length}`);
+      const rangedChunks: Buffer[] = [];
+      for await (const chunk of ranged.stream) {
+        rangedChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      expect(Buffer.concat(rangedChunks).equals(pngBytes.subarray(0, 4))).toBe(true);
+
+      const suffix = await proxyService.streamContentByTicket(
+        presign.attachmentId,
+        dlTicket,
+        'bytes=-4',
+      );
+      expect(suffix.contentRange).toBe(`bytes ${pngBytes.length - 4}-${pngBytes.length - 1}/${pngBytes.length}`);
+      const suffixChunks: Buffer[] = [];
+      for await (const chunk of suffix.stream) {
+        suffixChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      expect(Buffer.concat(suffixChunks).equals(pngBytes.subarray(-4))).toBe(true);
+
+      await expect(
+        proxyService.streamContentByTicket(presign.attachmentId, dlTicket, 'bytes=999999-'),
+      ).rejects.toMatchObject({ status: HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE });
+    });
+
+    it('destroys the request stream when the object store fails mid-upload', async () => {
+      const proxyService = new AttachmentService(
+        (attachmentService as any).prisma,
+        mockMinio,
+        permissionGuard,
+        { get: () => null } as any,
+      );
+
+      const bytes = Buffer.from('stream-cleanup');
+      const sha = createHash('sha256').update(bytes).digest('hex');
+      const presign = await proxyService.presignUpload('user-editor', {
+        filename: 'cleanup.txt',
+        fileSize: bytes.length,
+        mimeType: 'text/plain',
+        fileSha256: sha,
+        docId: 'doc-1',
+      });
+      const ticket = new URL(`http://localhost${presign.uploadUrl}`).searchParams.get('ticket')!;
+      const source = new PassThrough();
+      const originalPut = mockMinio.putObjectStream.getMockImplementation();
+      mockMinio.putObjectStream.mockImplementationOnce(async () => {
+        throw new Error('object store unavailable');
+      });
+
+      const pending = proxyService.uploadContentByTicket(
+        presign.attachmentId,
+        ticket,
+        source,
+        String(bytes.length),
+      );
+      source.write(bytes.subarray(0, 4));
+
+      await expect(pending).rejects.toThrow('object store unavailable');
+      expect(source.destroyed).toBe(true);
+
+      if (originalPut) mockMinio.putObjectStream.mockImplementation(originalPut);
+    });
+
+    it('rechecks membership before accepting a previously issued upload ticket', async () => {
+      const proxyService = new AttachmentService(
+        (attachmentService as any).prisma,
+        mockMinio,
+        permissionGuard,
+        { get: () => null } as any,
+      );
+
+      const bytes = Buffer.from('upload-recheck');
+      const sha = createHash('sha256').update(bytes).digest('hex');
+      const presign = await proxyService.presignUpload('user-editor', {
+        filename: 'upload-recheck.txt',
+        fileSize: bytes.length,
+        mimeType: 'text/plain',
+        fileSha256: sha,
+        docId: 'doc-1',
+      });
+      const ticket = new URL(`http://localhost${presign.uploadUrl}`).searchParams.get('ticket')!;
+
+      workspaceMemberDb.delete('ws-1_user-editor');
+      await expect(
+        proxyService.uploadContentByTicket(
+          presign.attachmentId,
+          ticket,
+          Readable.from(bytes),
+          String(bytes.length),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('rechecks current share state before serving a previously issued download ticket', async () => {
+      const proxyService = new AttachmentService(
+        (attachmentService as any).prisma,
+        mockMinio,
+        permissionGuard,
+        { get: () => null } as any,
+      );
+
+      const bytes = Buffer.from('share-recheck');
+      const sha = createHash('sha256').update(bytes).digest('hex');
+      const presign = await proxyService.presignUpload('user-editor', {
+        filename: 'share-recheck.txt',
+        fileSize: bytes.length,
+        mimeType: 'text/plain',
+        fileSha256: sha,
+        docId: 'doc-1',
+      });
+      const uploadTicket = new URL(`http://localhost${presign.uploadUrl}`).searchParams.get('ticket')!;
+      await proxyService.uploadContentByTicket(
+        presign.attachmentId,
+        uploadTicket,
+        Readable.from(bytes),
+        String(bytes.length),
+      );
+
+      shareDb.set('share-1', {
+        shareToken: 'share-1',
+        docId: 'doc-1',
+        permission: 'READ',
+        allowExport: true,
+        disableCopy: false,
+        expiresAt: null,
+      });
+      const dl = await proxyService.getDownloadUrl('guest_user', presign.attachmentId, {
+        docId: 'doc-1',
+        shareToken: 'share-1',
+        permission: 'READ',
+        allowExport: true,
+      });
+      const dlTicket = new URL(`http://localhost${dl.downloadUrl}`).searchParams.get('ticket')!;
+
+      shareDb.delete('share-1');
+      await expect(
+        proxyService.streamContentByTicket(presign.attachmentId, dlTicket),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('rechecks current membership before serving a previously issued download ticket', async () => {
+      const proxyService = new AttachmentService(
+        (attachmentService as any).prisma,
+        mockMinio,
+        permissionGuard,
+        { get: () => null } as any,
+      );
+
+      const bytes = Buffer.from('membership-recheck');
+      const sha = createHash('sha256').update(bytes).digest('hex');
+      const presign = await proxyService.presignUpload('user-editor', {
+        filename: 'recheck.txt',
+        fileSize: bytes.length,
+        mimeType: 'text/plain',
+        fileSha256: sha,
+        docId: 'doc-1',
+      });
+      const uploadTicket = new URL(`http://localhost${presign.uploadUrl}`).searchParams.get('ticket')!;
+      await proxyService.uploadContentByTicket(
+        presign.attachmentId,
+        uploadTicket,
+        Readable.from(bytes),
+        String(bytes.length),
+      );
+
+      const dl = await proxyService.getDownloadUrl('user-editor', presign.attachmentId);
+      const dlTicket = new URL(`http://localhost${dl.downloadUrl}`).searchParams.get('ticket')!;
+
+      workspaceMemberDb.delete('ws-1_user-editor');
+      await expect(
+        proxyService.streamContentByTicket(presign.attachmentId, dlTicket),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('forces SVG attachments to download disposition (blocks inline XSS and share allowExport=false)', async () => {
+      const proxyService = new AttachmentService(
+        (attachmentService as any).prisma,
+        mockMinio,
+        permissionGuard,
+        { get: () => null } as any,
+      );
+
+      const svgBytes = Buffer.from('<svg onload="alert(1)"></svg>');
+      const svgSha = createHash('sha256').update(svgBytes).digest('hex');
+
+      const presign = await proxyService.presignUpload('user-editor', {
+        filename: 'evil.svg',
+        fileSize: svgBytes.length,
+        mimeType: 'image/svg+xml',
+        fileSha256: svgSha,
+        docId: 'doc-1',
+      });
+      const ticket = new URL(`http://localhost${presign.uploadUrl}`).searchParams.get('ticket')!;
+      await proxyService.uploadContentByTicket(
+        presign.attachmentId,
+        ticket,
+        Readable.from(svgBytes),
+        String(svgBytes.length),
+      );
+
+      const dl = await proxyService.getDownloadUrl('user-editor', presign.attachmentId);
+      const dlTicket = new URL(`http://localhost${dl.downloadUrl}`).searchParams.get('ticket')!;
+      const streamed = await proxyService.streamContentByTicket(presign.attachmentId, dlTicket);
+      expect(streamed.disposition).toBe('attachment');
+      expect(streamed.contentType).toBe('application/octet-stream');
+
+      await expect(
+        proxyService.getDownloadUrl('guest_user', presign.attachmentId, {
+          docId: 'doc-1',
+          permission: 'READ',
+          allowExport: false,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('rejects forged tickets, oversized uploads, and SHA-256 mismatches while cleaning objects', async () => {
+      const proxyService = new AttachmentService(
+        (attachmentService as any).prisma,
+        mockMinio,
+        permissionGuard,
+        { get: () => null } as any,
+      );
+
+      const realBytes = Buffer.from('hello-real-bytes');
+      const expectedSha = createHash('sha256').update(realBytes).digest('hex');
+      const presign = await proxyService.presignUpload('user-editor', {
+        filename: 'doc.txt',
+        fileSize: realBytes.length,
+        mimeType: 'text/plain',
+        fileSha256: expectedSha,
+        docId: 'doc-1',
+      });
+      const ticket = new URL(`http://localhost${presign.uploadUrl}`).searchParams.get('ticket')!;
+
+      await expect(
+        proxyService.uploadContentByTicket(
+          presign.attachmentId,
+          `${ticket}tampered`,
+          Readable.from(realBytes),
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+
+      await expect(
+        proxyService.uploadContentByTicket(
+          presign.attachmentId,
+          ticket,
+          Readable.from(realBytes),
+          String(101 * 1024 * 1024),
+        ),
+      ).rejects.toThrow(PayloadTooLargeException);
+
+      const badBytes = Buffer.from('evil-diff-bytes!'); // same 16-byte length, different sha
+      await expect(
+        proxyService.uploadContentByTicket(
+          presign.attachmentId,
+          ticket,
+          Readable.from(badBytes),
+          String(badBytes.length),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(s3Storage.has(presign.fileKey)).toBe(false);
+    });
+
+    it('supports dual internal/public MinIO endpoints and rejects sub-path MINIO_PUBLIC_URL', async () => {
+      const dualMinio = new MinioService({
+        get: (key: string) => {
+          if (key === 'MINIO_INTERNAL_ENDPOINT') return 'minio';
+          if (key === 'MINIO_PUBLIC_URL') return 'https://s3.noter.example.com';
+          if (key === 'MINIO_ROOT_USER') return 'minioadmin';
+          if (key === 'MINIO_ROOT_PASSWORD') return 'minioadmin';
+          if (key === 'MINIO_BUCKET') return 'syncnote-assets';
+          return null;
+        },
+      } as any);
+
+      const putUrl = await dualMinio.getPresignedPutUrl('workspaces/w/att.png', 600);
+      expect(putUrl.startsWith('https://s3.noter.example.com/syncnote-assets/workspaces/w/att.png')).toBe(
+        true,
+      );
+      expect(putUrl).toContain('X-Amz-Algorithm=AWS4-HMAC-SHA256');
+
+      expect(
+        () =>
+          new MinioService({
+            get: (key: string) =>
+              key === 'MINIO_PUBLIC_URL' ? 'https://noter.example.com/s3' : null,
+          } as any),
+      ).toThrow(/MINIO_PUBLIC_URL/);
     });
   });
 });

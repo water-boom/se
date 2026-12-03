@@ -4,7 +4,7 @@ import {
   astToMarkdown,
   proseMirrorAstToYDoc,
   yDocToProseMirrorAstAndMd,
-} from '../src/serializer';
+} from '../src/serializer.js';
 
 describe('Task-32: Image AST & Markdown Serialization in Collab Service', () => {
   it('converts an image AST node into standard Markdown image syntax', () => {

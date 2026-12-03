@@ -5,30 +5,30 @@ export default {
   theme: {
     extend: {
       colors: {
-        canvas: 'var(--nt-canvas)',
-        sidebar: 'var(--nt-sidebar)',
-        surface: 'var(--nt-surface)',
-        subtle: 'var(--nt-subtle-bg)',
+        canvas: 'rgb(var(--nt-canvas-rgb) / <alpha-value>)',
+        sidebar: 'rgb(var(--nt-sidebar-rgb) / <alpha-value>)',
+        surface: 'rgb(var(--nt-surface-rgb) / <alpha-value>)',
+        subtle: 'rgb(var(--nt-subtle-bg-rgb) / <alpha-value>)',
         ink: {
-          DEFAULT: 'var(--nt-ink)',
-          muted: 'var(--nt-muted)',
-          subtle: 'var(--nt-subtle)',
+          DEFAULT: 'rgb(var(--nt-ink-rgb) / <alpha-value>)',
+          muted: 'rgb(var(--nt-muted-rgb) / <alpha-value>)',
+          subtle: 'rgb(var(--nt-subtle-rgb) / <alpha-value>)',
         },
         line: {
           DEFAULT: 'var(--nt-line)',
           strong: 'var(--nt-line-strong)',
         },
         accent: {
-          DEFAULT: 'var(--nt-accent)',
-          deep: 'var(--nt-accent-deep)',
+          DEFAULT: 'rgb(var(--nt-accent-rgb) / <alpha-value>)',
+          deep: 'rgb(var(--nt-accent-deep-rgb) / <alpha-value>)',
           soft: 'var(--nt-accent-soft)',
           border: 'var(--nt-accent-border)',
-          btn: 'var(--nt-accent-btn)',
-          'btn-hover': 'var(--nt-accent-btn-hover)',
+          btn: 'rgb(var(--nt-accent-btn-rgb) / <alpha-value>)',
+          'btn-hover': 'rgb(var(--nt-accent-btn-hover-rgb) / <alpha-value>)',
         },
         status: {
-          ready: 'var(--nt-status-ready)',
-          wip: 'var(--nt-status-wip)',
+          ready: 'rgb(var(--nt-status-ready-rgb) / <alpha-value>)',
+          wip: 'rgb(var(--nt-status-wip-rgb) / <alpha-value>)',
         },
         hover: 'var(--nt-hover)',
         active: 'var(--nt-active)',

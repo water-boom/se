@@ -10,7 +10,12 @@
     "start:prod": "node dist/main",
     "test": "jest --runInBand",
     "typecheck": "tsc --noEmit",
-    "prisma": "prisma"
+    "prisma": "node --env-file=../../.env node_modules/prisma/build/index.js",
+    "db:generate": "node --env-file=../../.env node_modules/prisma/build/index.js generate",
+    "db:validate": "node --env-file=../../.env node_modules/prisma/build/index.js validate",
+    "db:migrate": "node --env-file=../../.env node_modules/prisma/build/index.js migrate dev",
+    "db:deploy": "node --env-file=../../.env node_modules/prisma/build/index.js migrate deploy",
+    "db:status": "node --env-file=../../.env node_modules/prisma/build/index.js migrate status"
   },
   "dependencies": {
     "@nestjs/common": "^10.3.8",

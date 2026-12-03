@@ -4,18 +4,15 @@ import {
   Get,
   Param,
   Post,
-  UseGuards,
-} from '@nestjs/common';
+  } from '@nestjs/common';
 import {
   DocumentDetailResponse,
   TrashItemDto,
 } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { TrashService } from './trash.service';
 
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard)
 export class TrashController {
   constructor(private readonly trashService: TrashService) {}
 

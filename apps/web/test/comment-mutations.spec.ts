@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../src/services/apiClient';
 import { KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Comment mutations', () => {
   it('sends replies with their parent ID and uses the server response', async () => {
@@ -22,5 +22,23 @@ describe('Comment mutations', () => {
     await expect(store.addComment('doc-1', 'New')).rejects.toThrow('create failed');
     await expect(store.deleteComment('doc-1', 'existing')).rejects.toThrow('delete failed');
     expect(store.getComments('doc-1')).toEqual([{ id: 'existing', content: 'Keep' }]);
+  });
+
+  it('resolves and deletes local or demo-mode comments without failing on network absence', async () => {
+    const store = new KnowledgeBaseStore();
+    (store as any).isDemoMode = true;
+    (store as any).comments['doc-1'] = [
+      { id: 'local-comment-1', content: 'Offline note', isResolved: false },
+    ];
+    const deleteSpy = vi.spyOn(apiClient, 'deleteComment');
+    const resolveSpy = vi.spyOn(apiClient, 'resolveComment');
+
+    await store.toggleResolveComment('doc-1', 'local-comment-1');
+    expect(store.getComments('doc-1')[0].isResolved).toBe(true);
+    expect(resolveSpy).not.toHaveBeenCalled();
+
+    await store.deleteComment('doc-1', 'local-comment-1');
+    expect(store.getComments('doc-1')).toEqual([]);
+    expect(deleteSpy).not.toHaveBeenCalled();
   });
 });

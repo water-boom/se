@@ -14,7 +14,8 @@ import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { DocEmblemIcon } from '../Editor/emblems';
 import { useTheme } from '../../stores/themeStore';
-import { Dialog, DialogContent, DialogTitle, Kbd, ScrollArea } from '../ui';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, Kbd, ScrollArea } from '../ui';
+import { formatApiErrorMessage } from '../../lib/errorMessage';
 
 export function HighlightedSnippet({ text }: { text: string }) {
   return (
@@ -54,12 +55,16 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<{ doc: ExtendedDocNode; matchedSnippet: string }[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
   const { resolved, toggle: toggleTheme } = useTheme();
 
   useEffect(() => {
     if (isOpen) {
       setQuery('');
       setResults([]);
+      setSearching(false);
+      setSearchError('');
     }
   }, [isOpen]);
 
@@ -68,50 +73,65 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     const trimmed = query.trim();
     if (!trimmed) {
       setResults([]);
+      setSearching(false);
+      setSearchError('');
       return;
     }
 
     const localResults = kbStore.search(trimmed);
     setResults(localResults);
+    setSearchError('');
 
     const activeWs = kbStore.getActiveWorkspace();
-    if (activeWs?.id && apiClient.getToken()) {
-      apiClient
-        .search(activeWs.id, trimmed)
-        .then((backendItems) => {
-          if (isCancelled || !backendItems) return;
-          const remoteResults: { doc: ExtendedDocNode; matchedSnippet: string }[] =
-            backendItems.map((item: any) => {
-              const foundLocal = kbStore.findDoc(item.docId);
-              const rawSnippet = item.highlightedContent || item.highlightedTitle || '';
-              return {
-                doc:
-                  foundLocal ||
-                  ({
-                    id: item.docId,
-                    title: item.title,
-                    treePath: '',
-                    workspaceId: activeWs.id,
-                    rank: '',
-                    parentId: null,
-                    isRestricted: false,
-                    isLocked: false,
-                    lockedBy: null,
-                    createdAt: '',
-                    updatedAt: '',
-                  } as ExtendedDocNode),
-                matchedSnippet: rawSnippet !== item.title ? rawSnippet : '',
-              };
-            });
-          setResults(remoteResults);
-        })
-        .catch(() => {
-          // Keep local search fallback
-        });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (activeWs?.id && apiClient.getToken() && !kbStore.getIsDemoMode()) {
+      setSearching(true);
+      timer = setTimeout(() => {
+        apiClient
+          .search(activeWs.id, trimmed)
+          .then((backendItems) => {
+            if (isCancelled || !backendItems) return;
+            const remoteResults: { doc: ExtendedDocNode; matchedSnippet: string }[] =
+              backendItems.map((item: any) => {
+                const foundLocal = kbStore.findDoc(item.docId);
+                const rawSnippet = item.highlightedContent || item.highlightedTitle || '';
+                return {
+                  doc:
+                    foundLocal ||
+                    ({
+                      id: item.docId,
+                      title: item.title,
+                      treePath: '',
+                      workspaceId: activeWs.id,
+                      rank: '',
+                      parentId: null,
+                      isRestricted: false,
+                      isLocked: false,
+                      lockedBy: null,
+                      createdAt: '',
+                      updatedAt: '',
+                    } as ExtendedDocNode),
+                  matchedSnippet: rawSnippet !== item.title ? rawSnippet : '',
+                };
+              });
+            setResults(remoteResults);
+          })
+          .catch((err) => {
+            if (!isCancelled) {
+              setSearchError(formatApiErrorMessage(err, '全文检索暂不可用，已展示本地匹配结果'));
+            }
+          })
+          .finally(() => {
+            if (!isCancelled) setSearching(false);
+          });
+      }, 220);
+    } else {
+      setSearching(false);
     }
 
     return () => {
       isCancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, [query]);
 
@@ -127,6 +147,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-[540px] overflow-hidden p-0">
         <DialogTitle className="sr-only">全局命令与文档检索</DialogTitle>
+        <DialogDescription className="sr-only">
+          搜索工作空间文档标题与正文内容，或快速切换主题与工作台视图
+        </DialogDescription>
         <Command shouldFilter={false} className="flex flex-col bg-transparent text-ink">
           {/* Clean Input Header (type="text" avoids browser blue X duplicate) */}
           <div className="flex items-center gap-3 border-b border-line px-4 py-3">
@@ -134,10 +157,20 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             <Command.Input
               value={query}
               onValueChange={setQuery}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                  e.stopPropagation();
+                }
+              }}
               placeholder="检索 Noter 文稿标题、正文内容，或执行指令…"
               autoFocus
               className="nt-bare-input flex-1 bg-transparent py-0.5 text-[13.5px] text-ink placeholder:text-ink-subtle focus:outline-none"
             />
+            {searching && (
+              <span role="status" aria-live="polite" className="shrink-0 text-[11px] text-ink-subtle">
+                检索中…
+              </span>
+            )}
             {query && (
               <button
                 type="button"
@@ -149,6 +182,15 @@ export const SearchModal: React.FC<SearchModalProps> = ({
               </button>
             )}
           </div>
+
+          {searchError && query.trim() !== '' && (
+            <div
+              role="status"
+              className="border-b border-line bg-subtle px-4 py-1.5 text-[11px] text-ink-muted"
+            >
+              {searchError}（当前展示本地目录匹配结果）
+            </div>
+          )}
 
           <ScrollArea className="max-h-[340px]">
             <Command.List className="p-2">
@@ -257,7 +299,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                   const cleanSnippet =
                     matchedSnippet && matchedSnippet.replace(/<[^>]+>/g, '').trim() !== (doc.title || '').trim()
                       ? matchedSnippet
-                      : doc.contentMd?.trim().slice(0, 72) || '';
+                      : doc.contentMd?.replace(/[#*`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 72) || '';
                   return (
                     <Command.Item
                       key={doc.id}

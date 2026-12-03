@@ -6,10 +6,8 @@ import {
   Param,
   Patch,
   Post,
-  UseGuards,
-} from '@nestjs/common';
+  } from '@nestjs/common';
 import { TagDto } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { TagService } from './tag.service';
 import { CreateTagRequestDto } from './dto/create-tag.dto';
@@ -17,7 +15,6 @@ import { UpdateTagRequestDto } from './dto/update-tag.dto';
 import { AttachTagRequestDto } from './dto/attach-tag.dto';
 
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard)
 export class TagController {
   constructor(private readonly tagService: TagService) {}
 

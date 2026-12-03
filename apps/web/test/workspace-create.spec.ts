@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 import { apiClient } from '../src/services/apiClient';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Workspace creation', () => {
   it('keeps the existing workspace when creation fails', async () => {

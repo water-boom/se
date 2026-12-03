@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../src/services/apiClient';
 import { KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Trash operations', () => {
   it('keeps deleted items when restore or permanent deletion fails', async () => {

@@ -11,3 +11,4 @@ export * from './checkbox';
 export * from './tooltip';
 export * from './scroll-area';
 export * from './separator';
+export * from './confirm-dialog';

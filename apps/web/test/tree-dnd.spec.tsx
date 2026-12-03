@@ -1,10 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  DirectoryTree,
   calculateDropDestination,
-  findNodeInTree,
-  isDescendantNode,
 } from '../src/components/Tree/DirectoryTree';
 import { kbStore, ExtendedDocNode } from '../src/services/knowledgeBaseStore';
 
@@ -17,13 +13,12 @@ describe('Tree DnD Hierarchy Preservation & LexoRank Sibling Computation', () =>
       treePath: '/root-1/',
       rank: '010000',
       title: 'Root Folder 1',
-      contentAst: {},
       contentMd: 'Root 1 markdown content',
-      currentVersion: 1,
       isRestricted: false,
       isLocked: false,
       lockedBy: null,
-      isDeleted: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
       children: [
         {
           id: 'child-1-1',
@@ -32,13 +27,12 @@ describe('Tree DnD Hierarchy Preservation & LexoRank Sibling Computation', () =>
           treePath: '/root-1/child-1-1/',
           rank: '010000',
           title: 'Child 1.1',
-          contentAst: {},
           contentMd: '',
-          currentVersion: 1,
           isRestricted: false,
           isLocked: false,
           lockedBy: null,
-          isDeleted: false,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
           children: [],
         },
         {
@@ -48,13 +42,12 @@ describe('Tree DnD Hierarchy Preservation & LexoRank Sibling Computation', () =>
           treePath: '/root-1/child-1-2/',
           rank: '020000',
           title: 'Child 1.2',
-          contentAst: {},
           contentMd: '',
-          currentVersion: 1,
           isRestricted: false,
           isLocked: false,
           lockedBy: null,
-          isDeleted: false,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
           children: [],
         },
         {
@@ -64,13 +57,12 @@ describe('Tree DnD Hierarchy Preservation & LexoRank Sibling Computation', () =>
           treePath: '/root-1/child-1-3/',
           rank: '030000',
           title: 'Child 1.3',
-          contentAst: {},
           contentMd: '',
-          currentVersion: 1,
           isRestricted: false,
           isLocked: false,
           lockedBy: null,
-          isDeleted: false,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
           children: [],
         },
       ],
@@ -82,13 +74,12 @@ describe('Tree DnD Hierarchy Preservation & LexoRank Sibling Computation', () =>
       treePath: '/root-2/',
       rank: '020000',
       title: 'Root Folder 2',
-      contentAst: {},
       contentMd: '',
-      currentVersion: 1,
       isRestricted: false,
       isLocked: false,
       lockedBy: null,
-      isDeleted: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
       children: [],
     },
     {
@@ -98,13 +89,12 @@ describe('Tree DnD Hierarchy Preservation & LexoRank Sibling Computation', () =>
       treePath: '/root-3/',
       rank: '030000',
       title: 'Root Doc 3',
-      contentAst: {},
       contentMd: '',
-      currentVersion: 1,
       isRestricted: false,
       isLocked: false,
       lockedBy: null,
-      isDeleted: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
       children: [],
     },
   ];
@@ -197,7 +187,6 @@ describe('Tree DnD Hierarchy Preservation & LexoRank Sibling Computation', () =>
   describe('DirectoryTree component callback invocations', () => {
     it('calls onMoveDoc with 4 arguments on drop', () => {
       const onMoveDoc = vi.fn();
-      const onSelectDoc = vi.fn();
 
       // Verify the calculateDropDestination integration matches DirectoryTree onMoveDoc signature
       const dest = calculateDropDestination(sampleNodes, 'root-3', 'child-1-2', 'top');
@@ -220,8 +209,7 @@ describe('CollabEditor Text Clearing Sync (Empty string handling)', () => {
         treePath: '/doc-sync-1/',
         rank: '010000',
         title: '测试文档',
-        contentAst: {},
-        contentMd: '原有文本内容',
+          contentMd: '原有文本内容',
         currentVersion: 1,
         isRestricted: false,
         isLocked: false,

@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { LexoRankService } from '../tree/lexorank.service';
 import { DocumentPermissionGuard } from '../document/document-permission.guard';
 import { ReorderFavoritesRequestDto } from './dto/reorder-favorites.dto';
+import { lockWorkspaceForUpdate, runInTransaction } from '../../common';
 
 @Injectable()
 export class FavoriteService {
@@ -18,7 +19,7 @@ export class FavoriteService {
     private readonly permissionGuard: DocumentPermissionGuard,
   ) {}
 
-  /** 查询用户在工作空间内的收藏列表，按 rank 排序。 */
+  /** 查询用户在工作空间内的收藏列表，按 rank 排序并过滤无权访问的受限文档。 */
   async getFavorites(wsId: string, userId: string): Promise<FavoriteItemDto[]> {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: wsId },
@@ -51,6 +52,12 @@ export class FavoriteService {
         document: {
           select: {
             id: true,
+            workspaceId: true,
+            parentId: true,
+            treePath: true,
+            isDeleted: true,
+            isRestricted: true,
+            createdBy: true,
             title: true,
           },
         },
@@ -60,16 +67,32 @@ export class FavoriteService {
       },
     });
 
-    return favorites.map((fav) => ({
-      id: fav.id,
-      docId: fav.docId,
-      docTitle: fav.document?.title || '无标题',
-      rank: fav.rank,
-      createdAt: typeof fav.createdAt?.toISOString === 'function' ? fav.createdAt.toISOString() : String(fav.createdAt),
-    }));
+    const visible: FavoriteItemDto[] = [];
+    for (const fav of favorites) {
+      const targetDoc =
+        fav.document && 'workspaceId' in fav.document && fav.document.workspaceId
+          ? fav.document
+          : fav.docId;
+      const perm = await this.permissionGuard.resolveEffectivePermission(targetDoc, { userId });
+      if (perm === DocPermission.NONE) {
+        continue;
+      }
+      visible.push({
+        id: fav.id,
+        docId: fav.docId,
+        docTitle: fav.document?.title || '无标题',
+        rank: fav.rank,
+        createdAt:
+          typeof fav.createdAt?.toISOString === 'function'
+            ? fav.createdAt.toISOString()
+            : String(fav.createdAt),
+      });
+    }
+
+    return visible;
   }
 
-  /** 收藏文档并分配排序权重。 */
+  /** 收藏文档并分配排序权重（事务加锁防并发重复 Rank）。 */
   async addFavorite(docId: string, userId: string): Promise<FavoriteItemDto> {
     const doc = await this.prisma.document.findUnique({
       where: { id: docId },
@@ -83,46 +106,47 @@ export class FavoriteService {
       throw new NotFoundException('文档不存在或已被删除');
     }
 
-    const existing = await this.prisma.userFavorite.findUnique({
-      where: {
-        userId_docId: {
-          userId,
-          docId,
-        },
-      },
-    });
-    if (existing) {
-      throw new ConflictException('该文档已在收藏夹中');
-    }
+    const created = await runInTransaction(this.prisma, async (tx) => {
+      await lockWorkspaceForUpdate(tx, doc.workspaceId);
 
-    const lastFav = await this.prisma.userFavorite.findFirst({
-      where: {
-        userId,
-        workspaceId: doc.workspaceId,
-      },
-      orderBy: [
-        { rank: 'desc' },
-        { createdAt: 'desc' },
-      ],
-    });
-
-    const rank = this.lexoRankService.generateBetween(lastFav?.rank, undefined);
-
-    const created = await this.prisma.userFavorite.create({
-      data: {
-        userId,
-        workspaceId: doc.workspaceId,
-        docId,
-        rank,
-      },
-      include: {
-        document: {
-          select: {
-            id: true,
-            title: true,
+      const existing = await tx.userFavorite.findUnique({
+        where: {
+          userId_docId: {
+            userId,
+            docId,
           },
         },
-      },
+      });
+      if (existing) {
+        throw new ConflictException('该文档已在收藏夹中');
+      }
+
+      const lastFav = await tx.userFavorite.findFirst({
+        where: {
+          userId,
+          workspaceId: doc.workspaceId,
+        },
+        orderBy: [{ rank: 'desc' }, { createdAt: 'desc' }],
+      });
+
+      const rank = this.lexoRankService.generateBetween(lastFav?.rank, undefined);
+
+      return tx.userFavorite.create({
+        data: {
+          userId,
+          workspaceId: doc.workspaceId,
+          docId,
+          rank,
+        },
+        include: {
+          document: {
+            select: {
+              id: true,
+              title: true,
+            },
+          },
+        },
+      });
     });
 
     return {
@@ -130,7 +154,10 @@ export class FavoriteService {
       docId: created.docId,
       docTitle: created.document?.title || doc.title,
       rank: created.rank,
-      createdAt: typeof created.createdAt?.toISOString === 'function' ? created.createdAt.toISOString() : String(created.createdAt),
+      createdAt:
+        typeof created.createdAt?.toISOString === 'function'
+          ? created.createdAt.toISOString()
+          : String(created.createdAt),
     };
   }
 

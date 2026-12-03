@@ -10,8 +10,13 @@ import {
 } from '@nestjs/common';
 import {
   DocPermission,
+  PolicyAclEntry,
+  PolicyDocumentNode,
   SearchResultItem,
   UserRole,
+  parseTreePathIds,
+  resolveDocumentAccess,
+  resolveSearchVisibility,
 } from '@syncnote/shared';
 import Redis from 'ioredis';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -43,7 +48,9 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
     if (this.subClient) {
       try {
         if (this.subClient.status !== 'end') {
-          await this.subClient.unsubscribe('channel:doc:index', 'channel:doc:reset').catch(() => {});
+          await this.subClient
+            .unsubscribe('channel:doc:index', 'channel:doc:reset', 'channel:doc:acl_changed')
+            .catch(() => {});
           this.subClient.disconnect();
         }
       } catch {}
@@ -52,7 +59,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 初始化 Redis 订阅者，监听 channel:doc:index 与 channel:doc:reset 异步索引同步广播
+   * 初始化 Redis 订阅者，监听文档索引、版本重置与 ACL 变更事件
    */
   public async initRedisSubscriber(): Promise<void> {
     if (!this.redisService) return;
@@ -62,12 +69,20 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
         this.subClient = (baseClient as any).duplicate();
         this.subClient!.on('error', () => {});
         await this.subClient!.connect().catch(() => {});
-        await this.subClient!.subscribe('channel:doc:index', 'channel:doc:reset').catch(() => {});
+        await this.subClient!
+          .subscribe('channel:doc:index', 'channel:doc:reset', 'channel:doc:acl_changed')
+          .catch(() => {});
         this.subClient!.on('message', async (channel: string, message: string) => {
-          if (channel === 'channel:doc:index' || channel === 'channel:doc:reset') {
+          if (
+            channel === 'channel:doc:index' ||
+            channel === 'channel:doc:reset' ||
+            channel === 'channel:doc:acl_changed'
+          ) {
             try {
               const data = JSON.parse(message);
-              if (data?.docId) {
+              if (Array.isArray(data?.affectedDocIds) && data.affectedDocIds.length > 0) {
+                await this.syncDocuments(data.affectedDocIds);
+              } else if (data?.docId) {
                 await this.syncDocument(data.docId);
               }
             } catch (err) {
@@ -93,98 +108,120 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 批量同步多篇文档至 Meilisearch 索引 (单次批量下发，降低网络开销)
+   * 批量同步多篇文档至 Meilisearch 索引（批量查询祖先链与 ACL，避免 N+1，并纳入受限祖先创建者）。
    */
   async syncDocuments(docIds: string[]): Promise<void> {
-    if (!docIds || docIds.length === 0) return;
-    const records: DocumentSearchRecord[] = [];
-    const deleteIds: string[] = [];
+    const uniqueDocIds = Array.from(new Set((docIds || []).filter(Boolean)));
+    if (uniqueDocIds.length === 0) return;
 
-    for (const docId of docIds) {
-      try {
-        const doc = await this.prisma.document.findUnique({
-          where: { id: docId },
+    let docs: any[] = [];
+    try {
+      if (typeof this.prisma.document?.findMany === 'function') {
+        docs = await this.prisma.document.findMany({
+          where: { id: { in: uniqueDocIds } },
         });
-
-        if (!doc) {
-          deleteIds.push(docId);
-          continue;
+      } else {
+        for (const id of uniqueDocIds) {
+          const found = await this.prisma.document.findUnique({ where: { id } });
+          if (found) docs.push(found);
         }
+      }
+    } catch (err) {
+      this.logger.warn(`Failed to load documents for search sync: ${(err as any)?.message}`);
+      return;
+    }
 
-        // 计算当前文档或祖先节点的有效隔离白名单
-        let isRestricted = doc.isRestricted;
-        let allowedUserIds: string[] = [];
+    const foundMap = new Map<string, any>(docs.map((d) => [d.id, d]));
+    const deleteIds = uniqueDocIds.filter((id) => !foundMap.has(id));
 
-        if (isRestricted) {
-          const acls = await this.prisma.documentAcl.findMany({
-            where: { docId: doc.id },
-            select: { userId: true },
-          });
-          allowedUserIds = Array.from(new Set([...acls.map((a: any) => a.userId), doc.createdBy].filter(Boolean)));
-        } else {
-          // 自底向上回溯祖先链，检查是否继承祖先的树形隔离
-          const pathIds = doc.treePath
-            ? doc.treePath.split('/').filter(Boolean)
-            : [];
-          const ancestorIds = pathIds.filter((id: string) => id !== doc.id);
+    if (docs.length > 0) {
+      const ancestorIdSet = new Set<string>();
+      for (const doc of docs) {
+        const pathIds = parseTreePathIds(doc.treePath, doc.id);
+        for (const id of pathIds) {
+          if (id !== doc.id) ancestorIdSet.add(id);
+        }
+      }
 
-          if (ancestorIds.length > 0) {
-            const restrictedAncestors = await this.prisma.document.findMany({
+      const rawRestrictedAncestors =
+        ancestorIdSet.size > 0 && typeof this.prisma.document?.findMany === 'function'
+          ? await this.prisma.document.findMany({
               where: {
-                id: { in: ancestorIds },
+                id: { in: Array.from(ancestorIdSet) },
                 isRestricted: true,
               },
-              select: { id: true },
-            });
+              select: {
+                id: true,
+                workspaceId: true,
+                isRestricted: true,
+                createdBy: true,
+              },
+            })
+          : [];
 
-            if (restrictedAncestors.length > 0) {
-              const restrictedSet = new Set(
-                restrictedAncestors.map((a: any) => a.id),
-              );
-              const nearestRestrictedId = [...ancestorIds]
-                .reverse()
-                .find((id) => restrictedSet.has(id));
+      const restrictedAncestors: PolicyDocumentNode[] = (rawRestrictedAncestors || []).map(
+        (a: any) => ({
+          id: a.id,
+          workspaceId: a.workspaceId ?? '',
+          isRestricted: a.isRestricted ?? true,
+          createdBy: a.createdBy,
+        }),
+      );
 
-              if (nearestRestrictedId) {
-                isRestricted = true;
-                const acls = await this.prisma.documentAcl.findMany({
-                  where: { docId: nearestRestrictedId },
-                  select: { userId: true },
-                });
-                allowedUserIds = acls.map((a: any) => a.userId);
-              }
-            }
-          }
+      const boundaryDocIdSet = new Set<string>();
+      for (const doc of docs) {
+        if (doc.isRestricted) boundaryDocIdSet.add(doc.id);
+      }
+      for (const ancestor of restrictedAncestors) {
+        boundaryDocIdSet.add(ancestor.id);
+      }
+
+      const aclEntries: PolicyAclEntry[] =
+        boundaryDocIdSet.size > 0 && typeof this.prisma.documentAcl?.findMany === 'function'
+          ? await this.prisma.documentAcl.findMany({
+              where: { docId: { in: Array.from(boundaryDocIdSet) } },
+              select: { docId: true, userId: true, permission: true },
+            })
+          : [];
+
+      const records: DocumentSearchRecord[] = [];
+      for (const doc of docs) {
+        try {
+          const visibility = resolveSearchVisibility(
+            doc,
+            restrictedAncestors,
+            aclEntries,
+          );
+          records.push({
+            id: doc.id,
+            docId: doc.id,
+            workspaceId: doc.workspaceId,
+            title: doc.title,
+            contentMd: doc.contentMd || '',
+            isDeleted: doc.isDeleted,
+            isRestricted: visibility.isRestricted,
+            allowedUserIds: visibility.allowedUserIds,
+            updatedAt:
+              typeof doc.updatedAt?.toISOString === 'function'
+                ? doc.updatedAt.toISOString()
+                : new Date(doc.updatedAt).toISOString(),
+          });
+        } catch (err) {
+          this.logger.warn(`Failed to prepare document ${doc.id} for sync: ${(err as any)?.message}`);
         }
+      }
 
-        records.push({
-          id: doc.id,
-          docId: doc.id,
-          workspaceId: doc.workspaceId,
-          title: doc.title,
-          contentMd: doc.contentMd || '',
-          isDeleted: doc.isDeleted,
-          isRestricted,
-          allowedUserIds,
-          updatedAt:
-            typeof doc.updatedAt?.toISOString === 'function'
-              ? doc.updatedAt.toISOString()
-              : new Date(doc.updatedAt).toISOString(),
-        });
+      try {
+        if (records.length > 0) {
+          await this.meiliSearchService.addOrUpdateDocuments(records);
+        }
       } catch (err) {
-        this.logger.warn(`Failed to process document ${docId} for sync: ${(err as any)?.message}`);
+        this.logger.warn(`Failed to batch sync documents to Meilisearch: ${(err as any)?.message}`);
       }
     }
 
-    try {
-      if (records.length > 0) {
-        await this.meiliSearchService.addOrUpdateDocuments(records);
-      }
-      if (deleteIds.length > 0) {
-        await this.meiliSearchService.deleteDocuments(deleteIds);
-      }
-    } catch (err) {
-      this.logger.warn(`Failed to batch sync documents to Meilisearch: ${(err as any)?.message}`);
+    if (deleteIds.length > 0) {
+      await this.deleteDocumentsIndex(deleteIds);
     }
   }
 
@@ -212,7 +249,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 工作空间全文检索。结合搜索引擎分词索引与主库实时权限二次过滤。
+   * 工作空间全文检索。使用超采样拉取后按主库实时三层权限批量二次过滤，避免脏索引漏召回或越权泄漏。
    */
   async search(
     wsId: string,
@@ -224,6 +261,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('检索关键词不能为空');
     }
     const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 100) : 20;
+    const oversampleLimit = Math.min(Math.max(limit * 3, limit + 10), 100);
 
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: wsId },
@@ -244,19 +282,14 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('您不是该工作空间的成员，无权检索文档');
     }
 
-    // 普通成员仅能检索公开文档或被授予白名单的受限文档
-    const isPrivileged =
-      membership.role === UserRole.OWNER;
+    const isPrivileged = membership.role === UserRole.OWNER;
 
     const safeWsId = wsId.replace(/"/g, '\\"');
     const safeUserId = userId.replace(/"/g, '\\"');
 
-    let filter: string;
-    if (isPrivileged) {
-      filter = `workspaceId = "${safeWsId}" AND isDeleted = false`;
-    } else {
-      filter = `workspaceId = "${safeWsId}" AND isDeleted = false AND (isRestricted = false OR allowedUserIds = "${safeUserId}")`;
-    }
+    const filter = isPrivileged
+      ? `workspaceId = "${safeWsId}" AND isDeleted = false`
+      : `workspaceId = "${safeWsId}" AND isDeleted = false AND (isRestricted = false OR allowedUserIds = "${safeUserId}")`;
 
     let searchResult: { hits: any[] };
     try {
@@ -268,11 +301,10 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
         cropMarker: '…',
         highlightPreTag: '<em>',
         highlightPostTag: '</em>',
-        limit,
+        limit: oversampleLimit,
       });
     } catch (err) {
       this.logger.error(`Meilisearch query failed: ${(err as any)?.message}`);
-      // 检索引擎故障时降级返回空列表，避免阻断只读调用链路
       return [];
     }
 
@@ -281,7 +313,6 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       return [];
     }
 
-    // 结合主库实时状态校验，过滤搜索引擎异步索引延迟导致的脏数据
     const docIds = hits
       .map((h: any) => h.id || h.docId)
       .filter((id: any) => typeof id === 'string');
@@ -295,23 +326,81 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
     });
 
     const dbDocMap = new Map<string, any>(dbDocs.map((d: any) => [d.id, d]));
+
+    let restrictedAncestors: PolicyDocumentNode[] = [];
+    let userAcls: PolicyAclEntry[] = [];
+    const canBatchAcl =
+      !isPrivileged &&
+      dbDocs.length > 0 &&
+      typeof this.prisma.document?.findMany === 'function' &&
+      typeof this.prisma.documentAcl?.findMany === 'function';
+
+    if (canBatchAcl) {
+      const allPathIds = new Set<string>();
+      for (const dbDoc of dbDocs) {
+        for (const id of parseTreePathIds(dbDoc.treePath, dbDoc.id)) {
+          allPathIds.add(id);
+        }
+      }
+      const rawRestricted = await this.prisma.document.findMany({
+        where: {
+          id: { in: Array.from(allPathIds) },
+          isRestricted: true,
+        },
+        select: {
+          id: true,
+          workspaceId: true,
+          parentId: true,
+          treePath: true,
+          isDeleted: true,
+          isRestricted: true,
+          createdBy: true,
+        },
+      });
+      restrictedAncestors = (rawRestricted || []).map((a: any) => ({
+        id: a.id,
+        workspaceId: a.workspaceId ?? wsId,
+        parentId: a.parentId,
+        treePath: a.treePath,
+        isDeleted: a.isDeleted,
+        isRestricted: a.isRestricted ?? true,
+        createdBy: a.createdBy,
+      }));
+      const targetAclIds = Array.from(
+        new Set([...dbDocs.map((d: any) => d.id), ...restrictedAncestors.map((a) => a.id)]),
+      );
+      const foundAcls = await this.prisma.documentAcl.findMany({
+        where: {
+          docId: { in: targetAclIds },
+          userId,
+        },
+      });
+      userAcls = (foundAcls || []).map((a: any) => ({
+        docId: a.docId,
+        userId: a.userId ?? userId,
+        permission: a.permission,
+      }));
+    }
+
     const results: SearchResultItem[] = [];
 
     for (const hit of hits) {
+      if (results.length >= limit) break;
       const docId = hit.id || hit.docId;
       const dbDoc = dbDocMap.get(docId);
-      if (!dbDoc) {
-        // 过滤主库已删除或失效记录
-        continue;
-      }
+      if (!dbDoc) continue;
 
       if (!isPrivileged) {
-        const perm = await this.permissionGuard.resolveEffectivePermission(
-          dbDoc,
-          { userId },
-        );
+        const perm = canBatchAcl
+          ? resolveDocumentAccess({
+              doc: dbDoc,
+              ancestors: restrictedAncestors,
+              workspaceMember: membership,
+              aclEntries: userAcls,
+              userId,
+            }).permission
+          : await this.permissionGuard.resolveEffectivePermission(dbDoc, { userId });
         if (perm === DocPermission.NONE || (perm as string) === 'NONE') {
-          // 过滤主库权限已被实时吊销的文档
           continue;
         }
       }

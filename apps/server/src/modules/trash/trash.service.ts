@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -10,6 +11,7 @@ import {
   DocumentDetailResponse,
   TrashItemDto,
   UserRole,
+  isAtLeastEdit,
 } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LexoRankService } from '../tree/lexorank.service';
@@ -19,6 +21,7 @@ import { SearchService } from '../search/search.service';
 import { AttachmentService } from '../attachment/attachment.service';
 import { RedisService } from '../../redis/redis.service';
 import { AuditService } from '../audit/audit.service';
+import { lockWorkspaceForUpdate, runInTransaction } from '../../common';
 
 @Injectable()
 export class TrashService {
@@ -33,7 +36,7 @@ export class TrashService {
   ) {}
 
   /**
-   * 将文档及其整棵子树软删除。任一子节点处于他人加锁状态时抛 403。
+   * 将文档及其整棵子树软删除（事务串行锁 + 子树定稿锁检查）。任一子节点处于加锁状态时抛 403。
    */
   async softDelete(docId: string, userId: string): Promise<{ success: boolean; docId: string }> {
     const doc = await this.prisma.document.findUnique({
@@ -47,38 +50,46 @@ export class TrashService {
     if (effectivePermission === DocPermission.NONE) {
       throw new NotFoundException('文档不存在或已被删除');
     }
-    if (effectivePermission === DocPermission.READ) {
+    if (!isAtLeastEdit(effectivePermission)) {
       throw new ForbiddenException('只读权限无法删除文档');
     }
 
     const normalizedTreePath = doc.treePath && doc.treePath.endsWith('/') ? doc.treePath : `${doc.treePath}/`;
 
-    this.permissionGuard.assertUnlocked(doc);
+    const affectedDocIds = await runInTransaction(this.prisma, async (tx) => {
+      await lockWorkspaceForUpdate(tx, doc.workspaceId);
 
-    // 检查子树是否存在定稿锁定文档
-    const treeDocs = await this.prisma.document.findMany({
-      where: {
-        workspaceId: doc.workspaceId,
-        treePath: {
-          startsWith: normalizedTreePath,
+      const latest = await tx.document.findUnique({
+        where: { id: docId },
+      });
+      if (!latest || latest.isDeleted) {
+        throw new NotFoundException('文档不存在或已被删除');
+      }
+
+      this.permissionGuard.assertUnlocked(latest);
+
+      const treeDocs = await tx.document.findMany({
+        where: {
+          workspaceId: latest.workspaceId,
+          treePath: {
+            startsWith: normalizedTreePath,
+          },
+          isDeleted: false,
         },
-        isDeleted: false,
-      },
-      select: {
-        id: true,
-        isLocked: true,
-        lockedBy: true,
-      },
-    });
+        select: {
+          id: true,
+          isLocked: true,
+          lockedBy: true,
+        },
+      });
 
-    if (treeDocs.some((d) => d.isLocked)) {
-      throw new ForbiddenException('当前文档或其子树内存在定稿锁定状态的页面，请先解锁再删除');
-    }
+      if (treeDocs.some((d: any) => d.isLocked)) {
+        throw new ForbiddenException('当前文档或其子树内存在定稿锁定状态的页面，请先解锁再删除');
+      }
 
-    await this.prisma.$transaction(async (tx) => {
       await tx.document.updateMany({
         where: {
-          workspaceId: doc.workspaceId,
+          workspaceId: latest.workspaceId,
           treePath: {
             startsWith: normalizedTreePath,
           },
@@ -90,9 +101,28 @@ export class TrashService {
           lockedBy: null,
         },
       });
+
+      const ids = treeDocs.map((d: any) => d.id);
+      if (!ids.includes(docId)) {
+        ids.push(docId);
+      }
+      return ids;
     });
 
-    this.searchService?.syncDocuments(treeDocs.map((d) => d.id)).catch(() => {});
+    await this.auditService
+      ?.recordLog({
+        workspaceId: doc.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.DOC_TRASH,
+        details: { title: doc.title, affectedDocIds },
+      })
+      ?.catch?.(() => {});
+
+    this.searchService?.syncDocuments(affectedDocIds).catch(() => {});
+    this.redis
+      ?.publish('channel:doc:acl_changed', JSON.stringify({ docId, affectedDocIds }))
+      ?.catch?.(() => {});
 
     return { success: true, docId };
   }
@@ -131,7 +161,21 @@ export class TrashService {
       ],
     });
 
-    return docs.map((d) => ({
+    const visibleDocs: any[] = [];
+    for (const d of docs) {
+      const perm = await this.permissionGuard.resolveEffectivePermission(
+        d,
+        { userId },
+        undefined,
+        this.prisma,
+        { includeDeleted: true },
+      );
+      if (perm !== DocPermission.NONE) {
+        visibleDocs.push(d);
+      }
+    }
+
+    return visibleDocs.map((d) => ({
       id: d.id,
       workspaceId: d.workspaceId,
       parentId: d.parentId,
@@ -145,7 +189,7 @@ export class TrashService {
   }
 
   /**
-   * 恢复软删除文档及其子树。若原父级已删除或仍在回收站中，自动将文档移至根目录。
+   * 恢复软删除文档及其子树。若原父级已删除或仍在回收站中，自动将文档移至根目录，并继承最近受限祖先的 ACL 门控防止权限越权。
    */
   async restoreDocument(docId: string, userId: string): Promise<DocumentDetailResponse> {
     const doc = await this.prisma.document.findUnique({
@@ -155,27 +199,27 @@ export class TrashService {
       throw new NotFoundException('文档不存在');
     }
 
-    const membership = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId: doc.workspaceId,
-          userId,
-        },
-      },
-    });
-    if (!membership) {
-      throw new ForbiddenException('您不是该工作空间的成员，无权恢复文档');
+    const prePermission = await this.permissionGuard.resolveEffectivePermission(
+      doc,
+      { userId },
+      undefined,
+      this.prisma,
+      { includeDeleted: true },
+    );
+    if (prePermission === DocPermission.NONE) {
+      throw new NotFoundException('文档不存在');
     }
-    if (membership.role === UserRole.VIEWER) {
-      throw new ForbiddenException('只读成员无权恢复文档');
+    if (!isAtLeastEdit(prePermission)) {
+      throw new ForbiddenException('只读权限无权恢复文档');
     }
 
     if (!doc.isDeleted) {
-      const perm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-      return this.mapToDetailResponse(doc, perm);
+      return this.mapToDetailResponse(doc, prePermission);
     }
 
-    const updatedDoc = await this.prisma.$transaction(async (tx) => {
+    const updatedDoc = await runInTransaction(this.prisma, async (tx) => {
+      await lockWorkspaceForUpdate(tx, doc.workspaceId);
+
       const needRescue = await this.isOrphanRescueNeeded(tx, doc);
       const normalizedOldTreePath = doc.treePath && doc.treePath.endsWith('/')
         ? doc.treePath
@@ -190,6 +234,16 @@ export class TrashService {
       updatedDoc.current,
       { userId },
     );
+
+    await this.auditService
+      ?.recordLog({
+        workspaceId: doc.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.DOC_RESTORE,
+        details: { title: doc.title, restoredIds: updatedDoc.restoredIds },
+      })
+      ?.catch?.(() => {});
 
     this.searchService?.syncDocuments(updatedDoc.restoredIds).catch(() => {});
 
@@ -223,6 +277,10 @@ export class TrashService {
     const rootRank = this.lexoRankService.generateBetween(lastRootDoc?.rank, undefined);
     const newTreePath = `/${doc.id}/`;
 
+    // 若孤儿文档曾处于受限祖先下，移回根目录前继承最近受限祖先的访问控制列表
+    const inheritance = await this.permissionGuard.findRestrictedInheritance(doc, tx);
+    const shouldInheritRestriction = Boolean(doc.isRestricted || inheritance);
+
     const current = await tx.document.update({
       where: { id: doc.id },
       data: {
@@ -230,8 +288,15 @@ export class TrashService {
         treePath: newTreePath,
         rank: rootRank,
         isDeleted: false,
+        ...(shouldInheritRestriction ? { isRestricted: true } : {}),
       },
     });
+
+    if (shouldInheritRestriction && !doc.isRestricted && inheritance) {
+      await this.permissionGuard.applyRestrictedInheritance(tx, doc.id, inheritance, {
+        replaceAcls: false,
+      });
+    }
 
     const descendants = await tx.document.findMany({
       where: {
@@ -323,16 +388,21 @@ export class TrashService {
       throw new NotFoundException('文档不存在');
     }
 
-    const membership = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId: doc.workspaceId,
-          userId,
-        },
-      },
-    });
-    if (!membership || (membership.role !== UserRole.OWNER && membership.role !== UserRole.ADMIN)) {
+    const perm = await this.permissionGuard.resolveEffectivePermission(
+      doc,
+      { userId },
+      undefined,
+      this.prisma,
+      { includeDeleted: true },
+    );
+    if (perm === DocPermission.NONE) {
+      throw new NotFoundException('文档不存在');
+    }
+    if (perm !== DocPermission.OWNER && perm !== DocPermission.ADMIN) {
       throw new ForbiddenException('仅空间管理员或所有者可彻底粉碎文档');
+    }
+    if (!doc.isDeleted) {
+      throw new BadRequestException('仅可彻底删除回收站内的文档，请先移入回收站');
     }
 
     const normalizedTreePath = doc.treePath && doc.treePath.endsWith('/')
@@ -340,19 +410,26 @@ export class TrashService {
       : `${doc.treePath}/`;
 
     const where = { workspaceId: doc.workspaceId, treePath: { startsWith: normalizedTreePath } };
-    const { purgedDocIds, attachedRows } = await this.prisma.$transaction(async (tx) => {
-      const purgedDocs = await tx.document.findMany({ where, select: { id: true } });
-      const purgedDocIds = purgedDocs.map((item) => item.id);
-      const attachedRows = await this.attachmentService?.markDocumentAttachmentsRemoved(
-        tx, doc.workspaceId, purgedDocIds,
-      ) ?? [];
+    const { purgedDocIds, attachedRows } = await runInTransaction(this.prisma, async (tx) => {
+      await lockWorkspaceForUpdate(tx, doc.workspaceId);
+      const purgedDocs = await tx.document.findMany({
+        where,
+        select: { id: true, isLocked: true },
+      });
+      if (purgedDocs.some((item: any) => item.isLocked)) {
+        throw new ForbiddenException('当前文档或子树存在定稿锁定节点，禁止彻底粉碎');
+      }
+      const purgedDocIds = purgedDocs.map((item: any) => item.id);
+      const attachedRows =
+        (await this.attachmentService?.markDocumentAttachmentsRemoved(
+          tx,
+          doc.workspaceId,
+          purgedDocIds,
+        )) ?? [];
       await tx.document.deleteMany({ where });
       return { purgedDocIds, attachedRows };
     });
 
-    for (const att of attachedRows) {
-      await this.redis?.del?.(`attachment:status:${att.id}`)?.catch?.(() => {});
-    }
     if (attachedRows.length > 0) {
       await this.attachmentService?.cleanupUnusedObjects(doc.workspaceId, attachedRows);
     }
@@ -361,10 +438,13 @@ export class TrashService {
       workspaceId: doc.workspaceId,
       userId,
       action: AuditAction.DOC_PURGE,
-      details: { purgedDocIds, purgedTitle: doc.title },
+      details: { purgedDocIds, purgedTitle: doc.title, documentTitle: doc.title },
     });
 
     this.searchService?.deleteDocumentsIndex(purgedDocIds).catch(() => {});
+    this.redis
+      ?.publish('channel:doc:acl_changed', JSON.stringify({ docId, affectedDocIds: purgedDocIds }))
+      ?.catch?.(() => {});
 
     return { success: true, docId };
   }
@@ -393,19 +473,20 @@ export class TrashService {
     }
 
     const where = { workspaceId: wsId, isDeleted: true };
-    const { result, emptyDocIds, attachedRows } = await this.prisma.$transaction(async (tx) => {
+    const { result, emptyDocIds, attachedRows } = await runInTransaction(this.prisma, async (tx) => {
+      await lockWorkspaceForUpdate(tx, wsId);
       const docsToEmpty = await tx.document.findMany({ where, select: { id: true } });
-      const emptyDocIds = docsToEmpty.map((item) => item.id);
-      const attachedRows = await this.attachmentService?.markDocumentAttachmentsRemoved(
-        tx, wsId, emptyDocIds,
-      ) ?? [];
+      const emptyDocIds = docsToEmpty.map((item: any) => item.id);
+      const attachedRows =
+        (await this.attachmentService?.markDocumentAttachmentsRemoved(
+          tx,
+          wsId,
+          emptyDocIds,
+        )) ?? [];
       const result = await tx.document.deleteMany({ where });
       return { result, emptyDocIds, attachedRows };
     });
 
-    for (const att of attachedRows) {
-      await this.redis?.del?.(`attachment:status:${att.id}`)?.catch?.(() => {});
-    }
     if (attachedRows.length > 0) {
       await this.attachmentService?.cleanupUnusedObjects(wsId, attachedRows);
     }
@@ -418,6 +499,11 @@ export class TrashService {
     });
 
     this.searchService?.deleteDocumentsIndex(emptyDocIds).catch(() => {});
+    if (emptyDocIds.length > 0) {
+      this.redis
+        ?.publish('channel:doc:acl_changed', JSON.stringify({ affectedDocIds: emptyDocIds }))
+        ?.catch?.(() => {});
+    }
 
     return { success: true, count: result.count };
   }

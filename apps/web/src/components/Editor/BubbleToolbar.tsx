@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Editor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { NodeSelection } from '@tiptap/pm/state';
@@ -27,6 +27,28 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
   readOnly = false,
   onStartInlineComment,
 }) => {
+  const menuOptions = useMemo(
+    () => ({
+      placement: 'top' as const,
+      offset: 8,
+      strategy: 'fixed' as const,
+    }),
+    [],
+  );
+
+  const shouldShowMenu = useCallback(
+    ({ editor: ed, state, from, to }: any) => {
+      if (readOnly || !ed.isEditable) return false;
+      if (from === to) return false;
+      if (state.selection instanceof NodeSelection || state.selection instanceof CellSelection) return false;
+      if (ed.isActive('codeBlock') || ed.isActive('bitable')) return false;
+      return true;
+    },
+    [readOnly],
+  );
+
+  const getAppendTo = useCallback(() => document.body, []);
+
   const pillClass = (active: boolean) =>
     cn(
       'inline-flex h-7 min-w-[28px] items-center justify-center rounded-md px-1.5 transition-colors',
@@ -39,20 +61,19 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
     <BubbleMenu
       editor={editor}
       pluginKey="syncnoteBubbleToolbar"
-      options={{
-        placement: 'top',
-        offset: 8,
-      }}
-      shouldShow={({ editor: ed, from, to }) => {
-        if (readOnly || !ed.isEditable) return false;
-        if (from === to) return false;
-        if (ed.state.selection instanceof NodeSelection || ed.state.selection instanceof CellSelection) return false;
-        if (ed.isActive('codeBlock') || ed.isActive('bitable')) return false;
-        return true;
-      }}
-      className="syncnote-bubble-toolbar nt-popover flex select-none items-center gap-0.5 px-1.5 py-1 text-xs"
+      updateDelay={60}
+      resizeDelay={60}
+      appendTo={getAppendTo}
+      options={menuOptions}
+      shouldShow={shouldShowMenu}
+      className="syncnote-bubble-toolbar nt-popover z-50 flex select-none items-center gap-0.5 px-1.5 py-1 text-xs"
     >
-      <div role="toolbar" aria-label="划词快速格式工具栏" className="flex items-center gap-0.5">
+      <div
+        role="toolbar"
+        aria-label="划词快速格式工具栏"
+        onMouseDown={(e) => e.preventDefault()}
+        className="flex items-center gap-0.5"
+      >
         <Tooltip>
           <TooltipTrigger asChild>
             <button

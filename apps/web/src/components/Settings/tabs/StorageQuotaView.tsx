@@ -20,6 +20,7 @@ import {
 import { AttachmentDto, WorkspaceStorageStatsDto } from '@syncnote/shared';
 import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
+import { ConfirmDialog } from '../../ui';
 
 interface StorageQuotaViewProps {
   workspaceId?: string;
@@ -33,6 +34,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteAtt, setConfirmDeleteAtt] = useState<AttachmentDto | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -117,12 +119,11 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
   };
 
   // Delete attachment
-  const handleDelete = async (att: AttachmentDto) => {
-    const confirmDelete = window.confirm(
-      `确定要删除附件 "${att.filename}" 吗？\n删除后将释放存储空间，若文档中引用了此文件将无法访问。`,
-    );
-    if (!confirmDelete) return;
+  const handleDelete = (att: AttachmentDto) => {
+    setConfirmDeleteAtt(att);
+  };
 
+  const executeDeleteAttachment = async (att: AttachmentDto) => {
     setDeletingId(att.id);
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -175,7 +176,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
 
       {/* Alerts */}
       {errorMsg && (
-        <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-lg text-xs text-rose-500 flex items-center gap-2">
+        <div role="alert" className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-lg text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
           <AlertCircle size={14} className="flex-shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -251,15 +252,15 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
         {/* Attachments Table */}
         <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full min-w-[640px] text-left text-xs">
               <thead className="bg-[var(--nt-surface)] border-b border-[var(--nt-line)] text-[var(--nt-muted)] font-medium select-none">
-                <tr>
-                  <th className="py-2.5 px-3.5">文件名</th>
-                  <th className="py-2.5 px-3.5">挂载页面</th>
-                  <th className="py-2.5 px-3.5">文件大小</th>
-                  <th className="py-2.5 px-3.5">上传者</th>
-                  <th className="py-2.5 px-3.5">上传时间</th>
-                  <th className="py-2.5 px-3.5 text-right">操作</th>
+                <tr className="whitespace-nowrap">
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">文件名</th>
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">挂载页面</th>
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">文件大小</th>
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">上传者</th>
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">上传时间</th>
+                  <th className="py-2.5 px-3.5 text-right whitespace-nowrap">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--nt-line)] text-[var(--nt-ink)]">
@@ -324,6 +325,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
                             type="button"
                             onClick={() => handleDownload(att)}
                             className="nt-icon-btn p-1"
+                            aria-label={`下载 ${att.filename}`}
                             title="下载附件"
                           >
                             <Download size={13} />
@@ -332,7 +334,8 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
                             type="button"
                             onClick={() => handleDelete(att)}
                             disabled={deletingId === att.id}
-                            className="p-1 text-[var(--nt-subtle)] hover:text-rose-500 hover:bg-rose-500/15 rounded transition-colors disabled:opacity-40"
+                            className="p-1 text-[var(--nt-subtle)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/15 rounded transition-colors disabled:opacity-40"
+                            aria-label={`删除 ${att.filename}`}
                             title="彻底删除以释放空间"
                           >
                             <Trash2 size={13} className={deletingId === att.id ? 'animate-spin' : ''} />
@@ -347,6 +350,19 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({ workspaceId 
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteAtt)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteAtt(null);
+        }}
+        title="彻底删除附件"
+        description={`确定要删除附件 "${confirmDeleteAtt?.filename || ''}" 吗？删除后将释放存储空间，若文档中引用了此文件将无法再访问。`}
+        confirmText="确认删除"
+        onConfirm={async () => {
+          if (confirmDeleteAtt) await executeDeleteAttachment(confirmDeleteAtt);
+        }}
+      />
     </div>
   );
 };

@@ -179,7 +179,15 @@ describe('Task-28: Document Facade Metadata (Emoji / Cover) Persistence', () => 
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('5. POST /api/v1/documents supports setting initial icon & cover during creation', async () => {
+  it('5. Rejects metadata modification while the document is freeze-locked', async () => {
+    mockDbDocs[0].isLocked = true;
+    await expect(
+      controller.updateMeta('doc-1', 'user-alice', {}, { icon: '🔒' }),
+    ).rejects.toThrow(ForbiddenException);
+    mockDbDocs[0].isLocked = false;
+  });
+
+  it('6. POST /api/v1/documents supports setting initial icon & cover during creation', async () => {
     const res = await controller.create(
       'user-alice',
       {

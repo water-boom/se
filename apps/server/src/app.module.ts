@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+import { join } from 'path';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
@@ -19,13 +20,14 @@ import { SearchModule } from './modules/search/search.module';
 import { CommentModule } from './modules/comment/comment.module';
 import { ExportModule } from './modules/export/export.module';
 import { AuditModule } from './modules/audit/audit.module';
-import { AuditInterceptor } from './modules/audit/audit.interceptor';
-import { TransformInterceptor, GlobalExceptionFilter } from './common';
+import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
+import { RateLimitGuard, TransformInterceptor, GlobalExceptionFilter } from './common';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: [join(__dirname, '../../../.env'), '.env'],
     }),
     PrismaModule,
     RedisModule,
@@ -47,7 +49,8 @@ import { TransformInterceptor, GlobalExceptionFilter } from './common';
   controllers: [AppController],
   providers: [
     AppService,
-    { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RateLimitGuard },
     {
       provide: APP_INTERCEPTOR,
       useClass: TransformInterceptor,

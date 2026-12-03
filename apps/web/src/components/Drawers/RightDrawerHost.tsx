@@ -1,6 +1,5 @@
 import React from 'react';
 import { RightDrawerTab, VersionDrawerFocus } from '../../stores/drawerStore';
-import { CommentsDrawer } from '../Modals/CommentsDrawer';
 import { VersionDrawer } from '../Modals/VersionDrawer';
 import { DocAuditDrawer } from './DocAuditDrawer';
 import { DocAttachmentsDrawer } from './DocAttachmentsDrawer';
@@ -30,17 +29,11 @@ export const RightDrawerHost: React.FC<RightDrawerHostProps> = ({
   onClose,
   onVersionRestored,
 }) => {
-  if (!docId || !activeDrawer) return null;
+  // 'comments' 由正文右侧统一的 DocumentOutline 检查器承载，避免双抽屉重叠
+  if (!docId || !activeDrawer || activeDrawer === 'comments') return null;
 
   return (
     <>
-      <CommentsDrawer
-        isOpen={activeDrawer === 'comments'}
-        docId={docId}
-        docTitle={docTitle}
-        onClose={onClose}
-      />
-
       {canViewHistory && (
         <VersionDrawer
           isOpen={activeDrawer === 'versions'}

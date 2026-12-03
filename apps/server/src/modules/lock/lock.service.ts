@@ -3,15 +3,20 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
+import { AuditService } from '../audit/audit.service';
 import {
+  AuditAction,
   DocPermission,
   LockDocumentResponse,
-  UserRole,
+  isAtLeastEdit,
+  isDocAdmin,
 } from '@syncnote/shared';
+import { lockDocumentsForUpdate, runInTransaction } from '../../common';
 
 @Injectable()
 export class LockService {
@@ -19,9 +24,14 @@ export class LockService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly permissionGuard: DocumentPermissionGuard,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
-  private async authorize(docId: string, userId: string, edit = true): Promise<DocPermission> {
+  private async authorize(
+    docId: string,
+    userId: string,
+    edit = true,
+  ): Promise<DocPermission> {
     const permission = await this.permissionGuard.resolveEffectivePermission(
       docId,
       userId ? { userId } : undefined,
@@ -29,16 +39,13 @@ export class LockService {
     if (permission === DocPermission.NONE) {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
-    if (
-      edit &&
-      ![DocPermission.EDIT, DocPermission.ADMIN, DocPermission.OWNER].includes(permission)
-    ) {
+    if (edit && !isAtLeastEdit(permission)) {
       throw new ForbiddenException('需要文档编辑权限才能管理定稿锁定');
     }
     return permission;
   }
 
-  /** 开启文档持久化定稿治理锁（锁定后全员只读）。 */
+  /** 开启文档持久化定稿治理锁（锁定后全员只读，事务悲观锁防并发抢锁）。 */
   async acquireLock(
     docId: string,
     userId: string,
@@ -46,28 +53,32 @@ export class LockService {
   ): Promise<LockDocumentResponse> {
     await this.authorize(docId, userId, true);
 
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
-
-    if (doc.isLocked) {
-      throw new ConflictException('当前文档已处于定稿锁定状态');
-    }
-
     const lockedAt = new Date();
     const lockReason = reason?.trim() || null;
 
-    const updated = await this.prisma.document.update({
-      where: { id: docId },
-      data: {
-        isLocked: true,
-        lockedBy: userId,
-        lockedAt,
-        lockReason,
-      },
+    const updated = await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
+
+      const doc = await tx.document.findUnique({
+        where: { id: docId },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('文档记录不存在或已被删除');
+      }
+
+      if (doc.isLocked) {
+        throw new ConflictException('当前文档已处于定稿锁定状态');
+      }
+
+      return tx.document.update({
+        where: { id: docId },
+        data: {
+          isLocked: true,
+          lockedBy: userId,
+          lockedAt,
+          lockReason,
+        },
+      });
     });
 
     const user = await this.prisma.user.findUnique({
@@ -88,6 +99,16 @@ export class LockService {
       }),
     );
 
+    await this.auditService
+      ?.recordLog({
+        workspaceId: updated.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.DOC_LOCK,
+        details: { lockReason },
+      })
+      ?.catch?.(() => {});
+
     return {
       docId,
       isLocked: updated.isLocked,
@@ -98,45 +119,38 @@ export class LockService {
     };
   }
 
-  /** 解除文档定稿治理锁（加锁本人、空间 ADMIN 或 OWNER 可解）。 */
+  /** 解除文档定稿治理锁（加锁本人且具备编辑权，或文档 ADMIN/OWNER 可解）。 */
   async unlock(docId: string, userId: string): Promise<boolean> {
     const permission = await this.authorize(docId, userId, false);
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
 
-    const member = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId: doc.workspaceId,
-          userId,
+    const unlockedDoc = await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
+
+      const doc = await tx.document.findUnique({
+        where: { id: docId },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('文档记录不存在或已被删除');
+      }
+
+      const isLocker = Boolean(doc.lockedBy && doc.lockedBy === userId);
+      const canUnlock =
+        isDocAdmin(permission) || (isLocker && isAtLeastEdit(permission));
+
+      if (doc.isLocked && !canUnlock) {
+        throw new ForbiddenException('仅加锁本人或空间管理员/所有者可解除定稿锁');
+      }
+
+      await tx.document.update({
+        where: { id: docId },
+        data: {
+          isLocked: false,
+          lockedBy: null,
+          lockedAt: null,
+          lockReason: null,
         },
-      },
-    });
-    const isWorkspaceAdmin =
-      member?.role === UserRole.OWNER || member?.role === UserRole.ADMIN;
-    const isLocker = Boolean(doc.lockedBy && doc.lockedBy === userId);
-    const hasEditPerm = [
-      DocPermission.EDIT,
-      DocPermission.ADMIN,
-      DocPermission.OWNER,
-    ].includes(permission);
-
-    if (doc.isLocked && !isWorkspaceAdmin && !(isLocker && hasEditPerm)) {
-      throw new ForbiddenException('仅加锁本人或空间管理员/所有者可解除定稿锁');
-    }
-
-    await this.prisma.document.update({
-      where: { id: docId },
-      data: {
-        isLocked: false,
-        lockedBy: null,
-        lockedAt: null,
-        lockReason: null,
-      },
+      });
+      return doc;
     });
 
     await this.redis.publish(
@@ -146,41 +160,46 @@ export class LockService {
         docId,
       }),
     );
+
+    await this.auditService
+      ?.recordLog({
+        workspaceId: unlockedDoc.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.DOC_UNLOCK,
+      })
+      ?.catch?.(() => {});
 
     return true;
   }
 
-  /** 空间管理员或所有者强制解除定稿锁。 */
+  /** 文档/空间管理员或所有者强制解除定稿锁（受三层 ACL 约束）。 */
   async forceUnlock(docId: string, userId: string): Promise<boolean> {
-    await this.authorize(docId, userId, false);
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
-
-    const member = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId: doc.workspaceId,
-          userId,
-        },
-      },
-    });
-
-    if (!member || (member.role !== UserRole.OWNER && member.role !== UserRole.ADMIN)) {
+    const permission = await this.authorize(docId, userId, false);
+    if (!isDocAdmin(permission)) {
       throw new ForbiddenException('仅空间管理员或所有者可强制解锁');
     }
 
-    await this.prisma.document.update({
-      where: { id: docId },
-      data: {
-        isLocked: false,
-        lockedBy: null,
-        lockedAt: null,
-        lockReason: null,
-      },
+    const unlockedDoc = await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
+
+      const doc = await tx.document.findUnique({
+        where: { id: docId },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('文档记录不存在或已被删除');
+      }
+
+      await tx.document.update({
+        where: { id: docId },
+        data: {
+          isLocked: false,
+          lockedBy: null,
+          lockedAt: null,
+          lockReason: null,
+        },
+      });
+      return doc;
     });
 
     await this.redis.publish(
@@ -190,6 +209,15 @@ export class LockService {
         docId,
       }),
     );
+
+    await this.auditService
+      ?.recordLog({
+        workspaceId: unlockedDoc.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.DOC_FORCE_UNLOCK,
+      })
+      ?.catch?.(() => {});
 
     return true;
   }

@@ -1,17 +1,30 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { Lock, RefreshCw } from 'lucide-react';
 import { CommentDto, DocumentDetailResponse, PublicShareMetadata } from '@syncnote/shared';
 import { addShareComment, getShareComments, getShareMetadata, openShare, refreshShareImages, shareHeaders } from '../services/publicShare';
 import { API_BASE_URL } from '../services/apiClient';
 import { ReadOnlyDocument } from './Editor/ReadOnlyDocument';
 import { FormulaText } from './Editor/FormulaText';
 import { BrandMark } from './BrandMark';
+import { formatApiErrorMessage } from '../lib/errorMessage';
+
+function formatCommentTime(iso?: string): string {
+  if (!iso) return '';
+  const ts = new Date(iso);
+  if (Number.isNaN(ts.getTime())) return '';
+  return ts.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
 
 export function PublicSharePage({ token }: { token: string }) {
   const [metadata, setMetadata] = useState<PublicShareMetadata | null>(null);
   const [doc, setDoc] = useState<DocumentDetailResponse | null>(null);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [verifying, setVerifying] = useState(false);
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<string | null>(null);
+  const [loadRetry, setLoadRetry] = useState(0);
   const [comments, setComments] = useState<CommentDto[]>([]);
   const [comment, setComment] = useState('');
   const [guestName, setGuestName] = useState('');
@@ -30,30 +43,51 @@ export function PublicSharePage({ token }: { token: string }) {
 
   const submitComment = async (event: FormEvent) => {
     event.preventDefault();
-    if (!doc || !comment.trim() || busy) return;
-    setBusy(true);
+    if (!doc || !comment.trim() || submittingComment) return;
+    setSubmittingComment(true);
+    setError('');
     try {
       await addShareComment(token, doc.id, comment.trim(), guestName.trim() || undefined);
       setComment('');
       setComments(await getShareComments(token, doc.id));
     }
-    catch (err) { setError(err instanceof Error ? err.message : '评论失败'); }
-    finally { setBusy(false); }
+    catch (err) { setError(formatApiErrorMessage(err, '评论提交失败，请稍后重试')); }
+    finally { setSubmittingComment(false); }
   };
 
   const exportFile = async (format: string) => {
-    if (!doc) return;
+    if (!doc || exportingFormat) return;
+    setExportingFormat(format);
+    setError('');
     try {
       const response = await fetch(`${API_BASE_URL}/documents/${encodeURIComponent(doc.id)}/export?format=${format}`, { headers: shareHeaders(token) });
-      if (!response.ok) throw new Error('导出失败或分享权限已失效');
+      if (!response.ok) {
+        let message = response.status === 429 ? '操作过于频繁，请稍后重试' : '导出失败或分享权限已失效';
+        try {
+          const payload = await response.json();
+          if (payload?.message) {
+            message = Array.isArray(payload.message) ? payload.message.join('；') : String(payload.message);
+          }
+        } catch {}
+        throw new Error(message);
+      }
       const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement('a'); link.href = url; link.download = `${doc.title}.${format === 'markdown' ? 'md' : format}`;
-      link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (err) { setError(err instanceof Error ? err.message : '导出失败'); }
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${doc.title || 'noter-share-doc'}.${format === 'markdown' ? 'md' : format}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(formatApiErrorMessage(err, '导出失败'));
+    } finally {
+      setExportingFormat(null);
+    }
   };
 
   useEffect(() => {
     let active = true;
+    setInitialLoading(true);
+    setError('');
     getShareMetadata(token).then(async (meta) => {
       if (!active) return;
       setMetadata(meta);
@@ -61,19 +95,19 @@ export function PublicSharePage({ token }: { token: string }) {
         const document = await openShare(token);
         if (active) setDoc(document);
       }
-    }).catch((err) => { if (active) setError(err instanceof Error ? err.message : '分享链接无法访问'); })
-      .finally(() => { if (active) setBusy(false); });
+    }).catch((err) => { if (active) setError(formatApiErrorMessage(err, '分享链接无法访问')); })
+      .finally(() => { if (active) setInitialLoading(false); });
     return () => { active = false; };
-  }, [token]);
+  }, [token, loadRetry]);
 
   const verify = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
-    setBusy(true);
+    if (verifying) return;
+    setVerifying(true);
     setError('');
     try { setDoc(await openShare(token, password)); setPassword(''); }
-    catch (err) { setError(err instanceof Error ? err.message : '验证失败'); }
-    finally { setBusy(false); }
+    catch (err) { setError(formatApiErrorMessage(err, '验证失败')); }
+    finally { setVerifying(false); }
   };
 
   const protectCopy = Boolean(metadata?.disableCopy || !metadata?.allowExport);
@@ -81,16 +115,38 @@ export function PublicSharePage({ token }: { token: string }) {
   return (
     <main className="min-h-screen bg-[var(--nt-surface)] px-4 py-12 flex flex-col items-center">
       <div className="w-full max-w-3xl rounded-2xl border border-[var(--nt-line)] bg-[var(--nt-canvas)] p-8 sm:p-12 shadow-[var(--nt-shadow)]">
-        <div className="mb-6 flex items-center gap-2.5 text-xs font-semibold text-ink-muted uppercase tracking-wider">
-          <BrandMark className="h-5 w-5" />
-          <span>Noter · 公开分享文稿</span>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">
+          <div className="flex items-center gap-2.5">
+            <BrandMark className="h-5 w-5" />
+            <span>Noter · 公开分享文稿</span>
+          </div>
+          {protectCopy && doc && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] font-normal normal-case tracking-normal text-ink-subtle">
+              <Lock size={11} />
+              <span>已启用只读防复制保护</span>
+            </span>
+          )}
         </div>
 
-        {metadata && <h1 className="mb-6 text-2xl sm:text-3xl font-bold tracking-tight text-[var(--nt-ink)]">{metadata.title}</h1>}
-        {error && <p role="alert" className="mb-4 text-xs text-rose-500 bg-rose-500/10 p-2.5 rounded-lg border border-rose-500/30">{error}</p>}
-        {busy && <p className="text-xs text-[var(--nt-subtle)]">正在加载…</p>}
+        {metadata && <h1 className="mb-6 text-2xl sm:text-3xl font-bold tracking-tight text-[var(--nt-ink)]">{metadata.title || '无标题分享文稿'}</h1>}
+        {error && (
+          <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600 dark:text-rose-400">
+            <span>{error}</span>
+            {!metadata && !initialLoading && (
+              <button
+                type="button"
+                onClick={() => setLoadRetry((n) => n + 1)}
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-rose-500/30 px-2 py-0.5 text-[11px] font-medium hover:bg-rose-500/15"
+              >
+                <RefreshCw size={11} />
+                <span>重试</span>
+              </button>
+            )}
+          </div>
+        )}
+        {initialLoading && <p role="status" aria-live="polite" className="text-xs text-[var(--nt-subtle)]">正在加载…</p>}
 
-        {!doc && metadata?.hasPassword && (
+        {!doc && !initialLoading && metadata?.hasPassword && (
           <form onSubmit={verify} className="flex flex-col gap-3 sm:flex-row mt-4">
             <input
               aria-label="分享密码"
@@ -106,10 +162,10 @@ export function PublicSharePage({ token }: { token: string }) {
               required
             />
             <button
-              disabled={busy}
+              disabled={verifying}
               className="rounded-lg bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] px-5 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50 transition-colors"
             >
-              验证并查看
+              {verifying ? '验证中…' : '验证并查看'}
             </button>
           </form>
         )}
@@ -118,15 +174,21 @@ export function PublicSharePage({ token }: { token: string }) {
           <>
             {metadata?.allowExport && (
               <div className="mb-6 flex flex-wrap gap-2.5 pb-4 border-b border-[var(--nt-line)]">
-                {['markdown', 'html', 'pdf', 'docx'].map((format) => (
-                  <button
-                    key={format}
-                    className="rounded-lg border border-[var(--nt-line)] bg-[var(--nt-surface)] hover:bg-[var(--nt-accent-soft)] hover:border-[var(--nt-accent)] px-3 py-1.5 text-xs font-semibold text-[var(--nt-ink)] hover:text-[var(--nt-accent)] transition-colors"
-                    onClick={() => void exportFile(format)}
-                  >
-                    导出 {format === 'docx' ? 'Word' : format.toUpperCase()}
-                  </button>
-                ))}
+                {['markdown', 'html', 'pdf', 'docx'].map((format) => {
+                  const isBusy = exportingFormat === format;
+                  const label = format === 'docx' ? 'Word' : format.toUpperCase();
+                  return (
+                    <button
+                      key={format}
+                      type="button"
+                      disabled={exportingFormat !== null}
+                      className="rounded-lg border border-[var(--nt-line)] bg-[var(--nt-surface)] hover:bg-[var(--nt-accent-soft)] hover:border-[var(--nt-accent)] px-3 py-1.5 text-xs font-semibold text-[var(--nt-ink)] hover:text-[var(--nt-accent)] disabled:opacity-50 transition-colors"
+                      onClick={() => void exportFile(format)}
+                    >
+                      {isBusy ? `正在导出 ${label}…` : `导出 ${label}`}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -151,15 +213,43 @@ export function PublicSharePage({ token }: { token: string }) {
                   ) : (
                     comments.map((item) => (
                       <div key={item.id} className="p-3 bg-[var(--nt-surface)] rounded-xl border border-[var(--nt-line)] text-xs">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-[var(--nt-accent)]">{item.authorName}</span>
-                          {item.isGuest && (
-                            <span className="px-1.5 py-0.5 rounded bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] text-[10px]">
-                              外部访客
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-semibold text-[var(--nt-accent)] truncate">
+                              {item.authorName || item.guestName || '外链访客'}
+                            </span>
+                            {item.isGuest && (
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] text-[10px]">
+                                外部访客
+                              </span>
+                            )}
+                          </div>
+                          {item.createdAt && (
+                            <span className="font-mono-tabular text-[10.5px] text-ink-subtle shrink-0">
+                              {formatCommentTime(item.createdAt)}
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 text-[var(--nt-ink)] leading-relaxed">{item.content}</p>
+                        <p className="mt-1.5 text-[var(--nt-ink)] leading-relaxed whitespace-pre-wrap">{item.content}</p>
+                        {item.replies && item.replies.length > 0 && (
+                          <div className="mt-2.5 space-y-2 border-l-2 border-line pl-3">
+                            {item.replies.map((reply) => (
+                              <div key={reply.id} className="text-[11.5px]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-medium text-ink">
+                                    {reply.authorName || reply.guestName || '协作者'}
+                                  </span>
+                                  {reply.createdAt && (
+                                    <span className="font-mono-tabular text-[10px] text-ink-subtle">
+                                      {formatCommentTime(reply.createdAt)}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-0.5 text-ink-muted whitespace-pre-wrap">{reply.content}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))
                   )}
@@ -186,10 +276,10 @@ export function PublicSharePage({ token }: { token: string }) {
                   />
                   <div className="flex justify-end">
                     <button
-                      disabled={busy || !comment.trim()}
+                      disabled={submittingComment || !comment.trim()}
                       className="rounded-lg bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] px-4 py-2 text-xs font-semibold text-white shadow-sm disabled:opacity-50 transition-colors"
                     >
-                      发表评论
+                      {submittingComment ? '正在提交…' : '发表评论'}
                     </button>
                   </div>
                 </form>

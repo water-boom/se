@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Clock, User } from 'lucide-react';
 import { AuditLogDto } from '@syncnote/shared';
 import { apiClient } from '../../services/apiClient';
+import { Dialog, DialogClose, DialogDescription, DialogTitle, SheetContent } from '../ui/dialog';
+import { formatApiErrorMessage } from '../../lib/errorMessage';
 
 export interface DocAuditDrawerProps {
   isOpen: boolean;
@@ -20,6 +22,7 @@ const ACTION_LABELS: Record<string, string> = {
   DOC_FORCE_UNLOCK: '管理员强制解锁',
   DOC_TRASH: '移入回收站',
   DOC_RESTORE: '从回收站恢复',
+  DOC_PURGE: '彻底粉碎文档',
   VERSION_CREATE: '创建版本快照',
   VERSION_RESTORE: '恢复历史版本',
   ACL_CHANGE: '变更受限权限',
@@ -38,6 +41,7 @@ export const DocAuditDrawer: React.FC<DocAuditDrawerProps> = ({
   const [logs, setLogs] = useState<AuditLogDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const returnFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isOpen || !docId) return;
@@ -51,7 +55,7 @@ export const DocAuditDrawer: React.FC<DocAuditDrawerProps> = ({
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : '加载修改记录失败');
+          setError(formatApiErrorMessage(err, '加载修改记录失败'));
         }
       })
       .finally(() => {
@@ -62,49 +66,56 @@ export const DocAuditDrawer: React.FC<DocAuditDrawerProps> = ({
     };
   }, [isOpen, docId]);
 
-  if (!isOpen) return null;
-
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 overflow-hidden bg-black/30 backdrop-blur-sm flex justify-end animate-in fade-in duration-150 overscroll-contain"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="doc-audit-drawer-title"
-        className="w-full max-w-md bg-[var(--nt-canvas)] text-[var(--nt-ink)] h-full shadow-2xl flex flex-col border-l border-[var(--nt-line)]"
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent
+        widthClass="max-w-md"
+        className="overscroll-contain"
+        onOpenAutoFocus={() => {
+          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (returnFocus.current?.isConnected) {
+            event.preventDefault();
+            returnFocus.current.focus();
+          }
+        }}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--nt-line)] bg-[var(--nt-surface)]">
           <div className="flex items-center gap-2 min-w-0">
             <Clock size={16} className="text-[var(--nt-accent)] flex-shrink-0" />
             <div className="min-w-0">
-              <h2 id="doc-audit-drawer-title" className="text-sm font-semibold text-[var(--nt-ink)]">
+              <DialogTitle className="text-sm font-semibold text-[var(--nt-ink)]">
                 文档修改记录
-              </h2>
-              <p className="text-[11px] text-[var(--nt-muted)] truncate">{docTitle}</p>
+              </DialogTitle>
+              <DialogDescription className="text-[11px] text-[var(--nt-muted)] truncate">
+                {docTitle}
+              </DialogDescription>
             </div>
           </div>
-          <button
+          <DialogClose
             type="button"
-            onClick={onClose}
             aria-label="关闭修改记录"
             className="nt-icon-btn p-1.5"
           >
             <X size={16} />
-          </button>
+          </DialogClose>
         </div>
 
         {error && (
-          <p role="alert" className="px-4 py-2.5 text-xs text-rose-500 bg-rose-500/10 border-b border-[var(--nt-line)]">
+          <p
+            role="alert"
+            className="px-4 py-2.5 text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10 border-b border-[var(--nt-line)]"
+          >
             {error}
           </p>
         )}
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[var(--nt-canvas)]">
           {loading ? (
-            <div className="py-12 text-center text-xs text-[var(--nt-subtle)]">正在加载操作记录...</div>
+            <div role="status" aria-live="polite" className="py-12 text-center text-xs text-[var(--nt-subtle)]">
+              正在加载操作记录...
+            </div>
           ) : logs.length === 0 ? (
             <div className="py-12 text-center text-xs text-[var(--nt-subtle)]">暂无当前文档的操作记录</div>
           ) : (
@@ -132,7 +143,7 @@ export const DocAuditDrawer: React.FC<DocAuditDrawerProps> = ({
             ))
           )}
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Dialog>
   );
 };

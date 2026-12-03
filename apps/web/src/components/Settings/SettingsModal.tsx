@@ -22,6 +22,7 @@ import { DocEmblemIcon } from '../Editor/emblems';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogTitle,
   Button,
   Kbd,
@@ -86,15 +87,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex h-[640px] max-h-[90vh] max-w-4xl flex-col overflow-hidden p-0 md:flex-row">
+      <DialogContent className="flex h-[88vh] max-h-[90vh] max-w-4xl flex-col overflow-hidden p-0 md:h-[640px] md:flex-row">
+        <DialogDescription className="sr-only">
+          配置个人资料、账户安全、工作空间属性、成员权限、操作审计与存储配额
+        </DialogDescription>
         <Tabs
           value={activeTab}
           onValueChange={(v) => setActiveTab(v as SettingsTab)}
           orientation="vertical"
-          className="flex h-full w-full flex-col md:flex-row"
+          className="flex h-full min-h-0 w-full flex-col md:flex-row"
         >
           {/* Left Vertical Navigation Rail */}
-          <div className="flex w-full shrink-0 flex-col justify-between border-b border-line bg-sidebar md:w-64 md:border-b-0 md:border-r select-none">
+          <div className="flex max-h-[210px] w-full shrink-0 flex-col justify-between border-b border-line bg-sidebar md:max-h-none md:w-64 md:border-b-0 md:border-r select-none">
             <ScrollArea className="flex-1 min-h-0">
               <div className="space-y-6 p-4">
                 <div className="flex items-center gap-2 px-2 pt-1 text-ink">
@@ -163,7 +167,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </ScrollArea>
 
-            <div className="flex items-center justify-between border-t border-line px-4 py-3 text-[11px] text-ink-subtle">
+            <div className="hidden md:flex items-center justify-between border-t border-line px-4 py-3 text-[11px] text-ink-subtle">
               <span className="flex items-center gap-1.5">
                 <Building size={12} />
                 <span>Noter 设置中心</span>
@@ -173,7 +177,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Right Main Content Pane */}
-          <div className="flex min-w-0 flex-1 flex-col bg-canvas">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
             <div className="flex shrink-0 items-center justify-between border-b border-line px-6 py-4">
               <div className="flex items-center gap-1.5 text-xs font-medium text-ink-subtle">
                 <span>系统设置</span>

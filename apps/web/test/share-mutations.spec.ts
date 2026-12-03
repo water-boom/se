@@ -3,7 +3,7 @@ import { SharePermission } from '@syncnote/shared';
 import { apiClient } from '../src/services/apiClient';
 import { KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Share mutations', () => {
   it('sends the selected expiry duration and keeps only the server-issued link', async () => {

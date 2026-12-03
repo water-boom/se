@@ -174,6 +174,16 @@ describe('Task-20: Controlled External Link Sharing & Guest Auth (share.spec.ts)
       expect(await bcrypt.compare('secure-pwd-123', stored.passwordHash)).toBe(true);
     });
 
+    it('rejects share creation while the document is freeze-locked', async () => {
+      docDb.get('doc-100').isLocked = true;
+      await expect(
+        shareService.createShare('doc-100', 'user-editor', {
+          permission: SharePermission.READ,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      docDb.get('doc-100').isLocked = false;
+    });
+
     it('queries share list and revokes a link successfully', async () => {
       const created = await shareService.createShare('doc-100', 'user-editor', {
         permission: SharePermission.READ,

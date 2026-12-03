@@ -5,10 +5,8 @@ import {
   SyncNoteClient,
   SyncNoteApiError,
   createSyncNoteMcpServer,
-  registerSyncNoteTools,
 } from '../src/index.js';
 import type {
-  WorkspaceSummary,
   DocumentTreeNode,
   DocumentDetailResponse,
   SearchResultItem,
@@ -81,8 +79,10 @@ describe('SyncNoteClient (HTTP & Authentication)', () => {
         id: 'doc-1',
         workspaceId: 'ws-1',
         parentId: null,
+        treePath: '/doc-1',
         title: 'Root Document',
-        rank: '0|hzzzzz:',
+        rank: '0000',
+        isRestricted: false,
         isLocked: false,
         lockedBy: null,
         createdAt: new Date().toISOString(),
@@ -92,8 +92,10 @@ describe('SyncNoteClient (HTTP & Authentication)', () => {
             id: 'doc-2',
             workspaceId: 'ws-1',
             parentId: 'doc-1',
+            treePath: '/doc-1/doc-2',
             title: 'Child Document',
-            rank: '0|hzzzzz:0|hzzzzz:',
+            rank: '0001',
+            isRestricted: false,
             isLocked: true,
             lockedBy: 'user-2',
             createdAt: new Date().toISOString(),
@@ -125,7 +127,7 @@ describe('SyncNoteClient (HTTP & Authentication)', () => {
       workspaceId: 'ws-1',
       parentId: null,
       treePath: '/doc-1',
-      rank: '0|hzzzzz:',
+      rank: '0000',
       title: 'Architecture Spec',
       contentAst: { type: 'doc', content: [] },
       contentMd: '# Architecture Spec\n\nContent here.',
@@ -163,9 +165,10 @@ describe('SyncNoteClient (HTTP & Authentication)', () => {
   it('searches workspace documents with searchWorkspace', async () => {
     const mockResults: SearchResultItem[] = [
       {
-        id: 'doc-1',
+        docId: 'doc-1',
         title: 'Project Roadmap',
-        snippet: 'Roadmap for Q4',
+        highlightedTitle: 'Project Roadmap',
+        highlightedContent: 'Roadmap for Q4',
         updatedAt: new Date().toISOString(),
       },
     ];
@@ -308,7 +311,7 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
 
     expect(result.isError).toBeFalsy();
     expect(result.content).toHaveLength(1);
-    const content = result.content[0] as { type: string; text: string };
+    const content = (result.content as Array<{ type: string; text: string }>)[0]!;
     expect(content.type).toBe('text');
 
     const parsed = JSON.parse(content.text);
@@ -327,7 +330,7 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
               workspaceId: 'ws-1',
               title: 'Welcome Guide',
               parentId: null,
-              rank: '0|hzzzzz:',
+              rank: '0000',
               children: [],
             },
           ],
@@ -342,7 +345,7 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
     });
 
     expect(result.isError).toBeFalsy();
-    const content = result.content[0] as { type: string; text: string };
+    const content = (result.content as Array<{ type: string; text: string }>)[0]!;
     const parsed = JSON.parse(content.text);
     expect(parsed[0].title).toBe('Welcome Guide');
   });
@@ -372,7 +375,7 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
     });
 
     expect(result.isError).toBeFalsy();
-    const content = result.content[0] as { type: string; text: string };
+    const content = (result.content as Array<{ type: string; text: string }>)[0]!;
     const parsed = JSON.parse(content.text);
     expect(parsed.id).toBe('doc-999');
     expect(parsed.contentMd).toContain('# Title');
@@ -398,7 +401,7 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
     });
 
     expect(result.isError).toBeFalsy();
-    const content = result.content[0] as { type: string; text: string };
+    const content = (result.content as Array<{ type: string; text: string }>)[0]!;
     const parsed = JSON.parse(content.text);
     expect(parsed).toHaveLength(2);
     expect(parsed[1].title).toBe('Database Schema');
@@ -425,7 +428,7 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
     });
 
     expect(result.isError).toBe(true);
-    const content = result.content[0] as { type: string; text: string };
+    const content = (result.content as Array<{ type: string; text: string }>)[0]!;
     expect(content.text).toContain('无权访问该文档或工作区');
   });
 
@@ -446,7 +449,7 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
     });
 
     expect(result.isError).toBe(true);
-    const content = result.content[0] as { type: string; text: string };
+    const content = (result.content as Array<{ type: string; text: string }>)[0]!;
     expect(content.text).toContain('文档记录不存在或已被删除');
   });
 });

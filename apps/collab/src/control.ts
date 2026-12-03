@@ -1,6 +1,12 @@
 import { DocPermission } from '@syncnote/shared';
 import { checkDocAccess, isSessionActive } from './auth.js';
 
+export interface AccessState {
+  permission: DocPermission;
+  readOnly: boolean;
+  isLocked: boolean;
+}
+
 /** Bridges REST-side governance/permission events into live collaboration rooms. */
 export class CollaborationControl {
   constructor(
@@ -8,19 +14,32 @@ export class CollaborationControl {
     private readonly prisma: any,
   ) {}
 
-  async isReadOnly(
+  async getAccessState(
     docId: string,
-    _userId: string | undefined,
     permission: DocPermission,
-  ): Promise<boolean> {
+  ): Promise<AccessState> {
     if (permission === DocPermission.READ || permission === DocPermission.NONE) {
-      return true;
+      return { permission, readOnly: true, isLocked: false };
     }
     const doc = await this.prisma.document?.findUnique?.({
       where: { id: docId },
       select: { isLocked: true, isDeleted: true },
     });
-    return Boolean(doc?.isLocked || doc?.isDeleted);
+    const isLocked = Boolean(doc?.isLocked);
+    return {
+      permission,
+      readOnly: Boolean(isLocked || doc?.isDeleted),
+      isLocked,
+    };
+  }
+
+  async isReadOnly(
+    docId: string,
+    _userId: string | undefined,
+    permission: DocPermission,
+  ): Promise<boolean> {
+    const state = await this.getAccessState(docId, permission);
+    return state.readOnly;
   }
 
   async refreshConnection(docId: string, connection: any): Promise<boolean> {
@@ -38,16 +57,22 @@ export class CollaborationControl {
       connection.close({ code: 4403, reason: 'Document access revoked' });
       return false;
     }
-    const readOnly = await this.isReadOnly(docId, user?.id, permission);
+    const state = await this.getAccessState(docId, permission);
+    const wasEditable = connection.readOnly === false;
     const changed =
       connection.context.permission !== permission ||
-      connection.readOnly !== readOnly;
+      connection.readOnly !== state.readOnly;
     connection.context.permission = permission;
-    connection.readOnly = readOnly;
+    connection.readOnly = state.readOnly;
     if (changed) {
       connection.sendStateless(
-        JSON.stringify({ type: 'DOCUMENT_ACCESS', permission, readOnly }),
+        JSON.stringify({ type: 'DOCUMENT_ACCESS', permission, readOnly: state.readOnly }),
       );
+      if (wasEditable && state.readOnly && state.isLocked) {
+        connection.sendStateless(
+          JSON.stringify({ type: 'DOCUMENT_LOCK_REJECTED', docId }),
+        );
+      }
     }
     return true;
   }
@@ -93,8 +118,14 @@ export class CollaborationControl {
       document.broadcastStateless(
         JSON.stringify({ ...event, type: 'VERSION_RESTORED_RESET' }),
       );
-      instance.documents.delete(event.docId);
-      for (const connection of document.getConnections()) {
+      const connections = Array.from(document.getConnections());
+      if (typeof instance.unloadDocument === 'function') {
+        await instance.unloadDocument(document);
+      } else {
+        instance.documents.delete(event.docId);
+        document.destroy?.();
+      }
+      for (const connection of connections as any[]) {
         connection.close({
           code: 4409,
           reason: 'Document restored; reload required',

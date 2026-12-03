@@ -57,19 +57,17 @@ describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)',
       url: `ws://127.0.0.1:${TEST_PORT}`,
       name: docName,
       token,
-      parameters: { token, docId: docName },
       document: ydocA,
       WebSocketPolyfill: WebSocket,
-    });
+    } as any);
 
     const providerB = new HocuspocusProvider({
       url: `ws://127.0.0.1:${TEST_PORT}`,
       name: docName,
       token,
-      parameters: { token, docId: docName },
       document: ydocB,
       WebSocketPolyfill: WebSocket,
-    });
+    } as any);
 
     // Wait for both providers to sync
     await Promise.all([
@@ -134,19 +132,17 @@ describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)',
       url: `ws://127.0.0.1:${TEST_PORT}`,
       name: docName,
       token,
-      parameters: { token, docId: docName },
       document: ydocA,
       WebSocketPolyfill: WebSocket,
-    });
+    } as any);
 
     const providerB = new HocuspocusProvider({
       url: `ws://127.0.0.1:${TEST_PORT}`,
       name: docName,
       token,
-      parameters: { token, docId: docName },
       document: ydocB,
       WebSocketPolyfill: WebSocket,
-    });
+    } as any);
 
     await Promise.all([
       new Promise<void>((resolve) => providerA.on('synced', () => resolve())),
@@ -168,7 +164,7 @@ describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)',
 
     // Client B observes awareness update
     const receivedState = await new Promise<any>((resolve) => {
-      const awarenessB = providerB.awareness;
+      const awarenessB = providerB.awareness!;
       const check = () => {
         const states = Array.from(awarenessB.getStates().values());
         const alice = states.find((s: any) => s.user?.name === 'Alice');
@@ -188,10 +184,10 @@ describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)',
     expect(receivedState.cursor.head).toBe(15);
 
     // Test automatic cleanup on disconnect
-    const clientAId = providerA.awareness.clientID;
+    const clientAId = providerA.awareness!.clientID;
 
     const cleanupPromise = new Promise<void>((resolve) => {
-      const awarenessB = providerB.awareness;
+      const awarenessB = providerB.awareness!;
       const checkRemoved = () => {
         const clientA = awarenessB.getStates().get(clientAId);
         if (!clientA) {
@@ -205,7 +201,7 @@ describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)',
     providerA.destroy();
     await cleanupPromise;
 
-    expect(providerB.awareness.getStates().get(clientAId)).toBeUndefined();
+    expect(providerB.awareness!.getStates().get(clientAId)).toBeUndefined();
     providerB.destroy();
   });
 });

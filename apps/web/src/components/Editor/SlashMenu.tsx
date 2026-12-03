@@ -133,7 +133,8 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
       data-slash-menu="true"
       tabIndex={-1}
       onKeyDown={(event) => {
-        if (event.target !== event.currentTarget || !options.length) return;
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || !options.length) return;
+        if (!event.currentTarget.contains(event.target as Node)) return;
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
           event.preventDefault();
           const next = ((activeIndex ?? 0) + (event.key === 'ArrowUp' ? -1 : 1) + options.length) % options.length;

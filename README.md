@@ -8,7 +8,7 @@
 
 Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同、文档定稿锁、版本差异与恢复、受控外链分享及文档导出。
 
-现行验收依据见 [v2.0 需求规格](docs/01_需求规格说明书.md) 和 [系统设计与重构规范](docs/02_系统设计与重构规范.md)。[功能概念图](功能概念图.html)用于查看交互原型，早期报告见 [历史验收归档](docs/archive/acceptance/README.md)。
+现行验收依据见 [v2.0 需求规格](docs/01_需求规格说明书.md) 和 [系统设计与重构规范](docs/02_系统设计与重构规范.md)；部署、反代与备份见 [部署与运维手册](docs/03_部署与运维手册.md)。交互原型与早期报告见 [历史验收归档](docs/archive/acceptance/README.md)。
 
 ---
 
@@ -69,21 +69,22 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 ```bash
 # 仅在文件不存在时创建配置，避免覆盖已有配置
 [ -f .env ] || cp .env.example .env
-[ -f apps/server/.env ] || cp .env.example apps/server/.env
+pnpm preflight
 
 # 启动数据库及其他依赖
 docker compose up -d
 
 # 安装依赖、生成 Prisma 客户端并应用已有数据库迁移
 pnpm install
-pnpm --filter @syncnote/server exec prisma generate
-pnpm --filter @syncnote/server exec prisma migrate deploy
+pnpm --filter @syncnote/server db:generate
+pnpm --filter @syncnote/server db:deploy
+# server 与 collab 都优先读取仓库根目录 .env；不要在子包再复制一份配置
 
 # 构建工作区共享包及应用
 pnpm build
 ```
 
-确认两个环境文件中的数据库、Redis 和 JWT 配置与容器一致。配置文件包含敏感信息，请勿提交到版本库。
+确认根目录 `.env` 中的数据库、Redis 和 JWT 配置与容器一致；server 与 collab 都优先读取它。配置文件包含敏感信息，请勿提交到版本库。升级已有环境时，先执行 `db:generate` 再执行 `db:deploy`；本次新增迁移会补齐 `attachment.status`，并把 `audit_log` 的 `workspace_id` / `doc_id` 外键改为 `SET NULL`，避免空间解散或文档粉碎时清空审计。生产部署必须显式设置 `CORS_ORIGINS`、`TRUST_PROXY` 与高强度 `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`，不要沿用开发默认值。
 
 ### 启动应用
 
@@ -106,13 +107,14 @@ pnpm run dev
 ### 验证
 
 ```bash
+pnpm preflight
 pnpm typecheck
 pnpm test
 ```
 
 部分测试需要允许本地端口监听；受限环境可能无法运行 WebSocket 或 HTTP 集成测试。现有的部分全链路测试使用模拟数据库和 Redis，不能替代真实基础设施上的端到端测试。
 
-应用启动后运行 `pnpm test:smoke` 可使用真实基础设施回归。脚本会创建独立测试账号和工作空间，覆盖 20 客户端协同、定稿锁在断开连接后保持、授权解锁及附件直传下载。测试数据保留用于复查。
+应用启动后运行 `pnpm test:smoke` 可使用真实基础设施回归。脚本默认只允许 localhost/127.0.0.1，避免误打公网；在隔离的局域网测试环境可显式设置 `SMOKE_ALLOW_REMOTE=1` 并配合 `SMOKE_API_URL` / `SMOKE_WS_URL`。脚本会创建独立测试账号和工作空间，覆盖 20 客户端协同、定稿锁在断开连接后保持、授权解锁及附件直传下载。测试数据保留用于复查。
 
 早期测试记录见 [功能测试与修复报告](docs/archive/功能测试与修复报告.md)。部署服务端 PDF 导出时需保留 `apps/server/assets/fonts/` 字体和许可文件。
 

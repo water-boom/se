@@ -9,7 +9,7 @@ export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
   async recordLog(params: {
-    workspaceId: string;
+    workspaceId?: string | null;
     docId?: string | null;
     userId?: string | null;
     action: string;
@@ -17,13 +17,26 @@ export class AuditService {
     ipAddress?: string | null;
   }): Promise<void> {
     try {
+      if (!this.prisma?.auditLog?.create) return;
+      const details = { ...(params.details || {}) } as Record<string, any>;
+      if (params.docId && details.documentTitle === undefined) {
+        try {
+          const doc = await this.prisma.document?.findUnique?.({
+            where: { id: params.docId },
+            select: { title: true },
+          });
+          if (doc?.title) details.documentTitle = doc.title;
+        } catch {
+          // 文档已删除时仍应写入日志，标题缺失不影响留痕。
+        }
+      }
       await this.prisma.auditLog.create({
         data: {
-          workspaceId: params.workspaceId,
+          workspaceId: params.workspaceId ?? null,
           docId: params.docId ?? null,
           userId: params.userId ?? null,
           action: params.action,
-          details: params.details ?? undefined,
+          details: Object.keys(details).length > 0 ? details : undefined,
           ipAddress: params.ipAddress ?? null,
         },
       });
@@ -68,7 +81,7 @@ export class AuditService {
       id: log.id,
       workspaceId: log.workspaceId,
       docId: log.docId,
-      docTitle: log.document?.title ?? null,
+      docTitle: log.document?.title ?? (log.details as any)?.documentTitle ?? null,
       userId: log.userId,
       username: log.user?.username ?? null,
       userAvatar: log.user?.avatarUrl ?? null,
@@ -105,7 +118,7 @@ export class AuditService {
       id: log.id,
       workspaceId: log.workspaceId,
       docId: log.docId,
-      docTitle: log.document?.title ?? null,
+      docTitle: log.document?.title ?? (log.details as any)?.documentTitle ?? null,
       userId: log.userId,
       username: log.user?.username ?? null,
       userAvatar: log.user?.avatarUrl ?? null,

@@ -9,6 +9,8 @@ declare module '@tiptap/core' {
     comment: {
       setComment: (attributes: { commentId: string; isResolved?: boolean }) => ReturnType;
       unsetComment: () => ReturnType;
+      removeCommentById: (commentId: string) => ReturnType;
+      resolveCommentById: (commentId: string, isResolved: boolean) => ReturnType;
     };
   }
 }
@@ -77,6 +79,49 @@ export const CommentMark = Mark.create<CommentMarkOptions>({
         () =>
         ({ commands }) => {
           return commands.unsetMark(this.name);
+        },
+      removeCommentById:
+        (commentId: string) =>
+        ({ tr, dispatch }) => {
+          if (!commentId) return false;
+          let modified = false;
+          tr.doc.descendants((node, pos) => {
+            if (!node.isText) return;
+            const matching = node.marks.filter(
+              (mark) => mark.type === this.type && mark.attrs.commentId === commentId,
+            );
+            if (matching.length > 0) {
+              modified = true;
+              for (const mark of matching) {
+                tr.removeMark(pos, pos + node.nodeSize, mark);
+              }
+            }
+          });
+          if (modified && dispatch) dispatch(tr);
+          return modified;
+        },
+      resolveCommentById:
+        (commentId: string, isResolved: boolean) =>
+        ({ tr, dispatch }) => {
+          if (!commentId) return false;
+          let modified = false;
+          tr.doc.descendants((node, pos) => {
+            if (!node.isText) return;
+            const matching = node.marks.find(
+              (mark) => mark.type === this.type && mark.attrs.commentId === commentId,
+            );
+            if (matching) {
+              modified = true;
+              tr.removeMark(pos, pos + node.nodeSize, matching);
+              tr.addMark(
+                pos,
+                pos + node.nodeSize,
+                this.type.create({ ...matching.attrs, isResolved }),
+              );
+            }
+          });
+          if (modified && dispatch) dispatch(tr);
+          return modified;
         },
     };
   },

@@ -6,20 +6,17 @@ import {
   ParseIntPipe,
   Post,
   Query,
-  UseGuards,
-} from '@nestjs/common';
+  } from '@nestjs/common';
 import {
-  CreateVersionSnapshotDto,
   DocumentVersionDetail,
   DocumentVersionSummary,
   VersionDiffResult,
 } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { VersionService } from './version.service';
+import { CreateVersionSnapshotRequestDto } from './dto/create-version-snapshot.dto';
 
 @Controller('api/v1/documents/:docId/versions')
-@UseGuards(JwtAuthGuard)
 export class VersionController {
   constructor(private readonly versionService: VersionService) {}
 
@@ -27,7 +24,7 @@ export class VersionController {
   async createSnapshot(
     @Param('docId') docId: string,
     @CurrentUser('id') userId: string,
-    @Body() dto: CreateVersionSnapshotDto,
+    @Body() dto: CreateVersionSnapshotRequestDto,
   ): Promise<DocumentVersionSummary> {
     return this.versionService.createSnapshot(docId, userId, dto);
   }
@@ -64,7 +61,7 @@ export class VersionController {
     @Param('docId') docId: string,
     @Param('vId') vId: string,
     @CurrentUser('id') userId: string,
-  ): Promise<{ newVersion: number }> {
+  ): Promise<{ newVersion: number; collabRevision: string }> {
     return this.versionService.restoreVersion(docId, vId, userId);
   }
 }

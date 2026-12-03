@@ -315,6 +315,17 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
               type="text"
               value={newColName}
               onChange={(e) => setNewColName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                  if (e.key === 'Enter') e.preventDefault();
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setAddingCol(false);
+                  setNewColName('');
+                }
+              }}
               placeholder="输入列名（如 优先级）…"
               className="h-7 flex-1 min-w-[140px] rounded-md border border-line bg-surface px-2.5 text-xs text-ink placeholder:text-ink-subtle focus:border-line-strong focus:outline-none"
               autoFocus
@@ -352,10 +363,10 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
         {/* TABLE VIEW */}
         {viewMode === 'table' ? (
           <div className="overflow-x-auto">
-            <table className="sn-bitable-grid border-collapse text-left text-xs" style={{ width: columnWidths.reduce((total, width) => total + width, isEditable ? 32 : 0) }}>
+            <table className="sn-bitable-grid border-collapse text-left text-xs" style={{ width: columnWidths.reduce((total, width) => total + width, isEditable ? 36 : 0) }}>
               <colgroup>
                 {columns.map((column, index) => <col key={column.id} style={{ width: columnWidths[index] }} />)}
-                {isEditable && <col style={{ width: 32 }} />}
+                {isEditable && <col style={{ width: 36 }} />}
               </colgroup>
               <thead>
                 <tr className="border-b border-line bg-sidebar/40">
@@ -373,7 +384,8 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
                           <button
                             type="button"
                             onClick={() => handleDeleteColumn(col.id)}
-                            className="opacity-0 group-hover:opacity-100 rounded p-0.5 text-ink-subtle hover:text-accent transition-opacity"
+                            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 rounded p-0.5 text-ink-subtle hover:text-accent transition-opacity"
+                            aria-label={`删除列 ${col.name}`}
                             title={`删除列 ${col.name}`}
                           >
                             <Trash2 size={10.5} />
@@ -431,7 +443,7 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
                 {rows.map((row) => (
                   <tr
                     key={row.id}
-                    className="group border-b border-line last:border-b-0 transition-colors hover:bg-hover/60"
+                    className="group border-b border-line last:border-b-0 transition-colors hover:bg-hover"
                   >
                     {columns.map((col) => {
                       const val = row.cells?.[col.id] || '';
@@ -471,7 +483,8 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
                         <button
                           type="button"
                           onClick={() => handleDeleteRow(row.id)}
-                          className="opacity-0 group-hover:opacity-100 rounded p-1 text-ink-subtle transition-opacity hover:bg-hover hover:text-accent"
+                          className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 rounded p-1 text-ink-subtle transition-opacity hover:bg-hover hover:text-accent"
+                          aria-label={`删除记录行 ${row.cells[titleColumn.id] || row.id}`}
                           title="删除行"
                         >
                           <Trash2 size={11.5} />

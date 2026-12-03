@@ -1,4 +1,5 @@
 import { Redis } from 'ioredis';
+import { resolveRedisConnectionUrl } from '@syncnote/shared';
 import * as Y from 'yjs';
 import { prisma } from './auth.js';
 import { proseMirrorAstToYDoc, yDocToProseMirrorAstAndMd } from './serializer.js';
@@ -18,7 +19,7 @@ export class PersistenceManager {
 
   constructor(options?: { debounceMs?: number; redisUrl?: string }) {
     this.debounceMs = options?.debounceMs ?? 2000;
-    const redisUrl = options?.redisUrl || process.env.REDIS_URL || 'redis://localhost:6379';
+    const redisUrl = options?.redisUrl || resolveRedisConnectionUrl(process.env);
     try {
       this.redisClient = new Redis(redisUrl, {
         lazyConnect: true,

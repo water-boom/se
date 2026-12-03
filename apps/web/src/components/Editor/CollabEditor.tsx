@@ -8,7 +8,15 @@ import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { Code, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { CommentDto, DocPermission, UserRole } from '@syncnote/shared';
+import {
+  CommentDto,
+  DocPermission,
+  UserRole,
+  canViewHistoryOrAudit,
+  isAtLeastEdit,
+  isDocAdmin,
+  normalizeDocPermission,
+} from '@syncnote/shared';
 import { kbStore, LockState, BreadcrumbItem, TagItem } from '../../services/knowledgeBaseStore';
 import { apiClient, ApiRequestError } from '../../services/apiClient';
 import { CalloutType } from './extensions/CalloutExtension';
@@ -26,12 +34,13 @@ import { InlineCommentThreadCard } from './InlineCommentPopover';
 import { buildSlashCommands, flattenSlashCommands } from './slashCommands';
 import { useTheme } from '../../stores/themeStore';
 import { CoverPlateArt, COVER_PLATE_OPTIONS } from './coverPlates';
+import { copyTextToClipboard } from '../../lib/clipboard';
+import { resolveCollabWsUrl } from '../../config/endpoints';
 
 export { markdownToHtml };
 export type { SlashCommandItem };
 
 const PROVIDER_RETRY_DELAY_MS = 2000;
-const ATTACHMENT_REFRESH_INTERVAL_MS = 8 * 60 * 1000;
 const COPY_FEEDBACK_DURATION_MS = 1500;
 const mdImporter = new MarkdownIt({ html: false, breaks: true });
 
@@ -68,16 +77,14 @@ export interface CollabEditorProps {
   onAttachmentsUploaded?: (hasStandaloneFiles: boolean) => void;
   onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
   commentCount?: number;
+  requestedInspectorTab?: InspectorTab;
+  onDismissRequestedInspectorTab?: () => void;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
   onOpenSearch?: () => void;
 }
 
-const defaultWsUrl =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_COLLAB_WS_URL) ||
-  (typeof window !== 'undefined'
-    ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.hostname}:1234`
-    : 'ws://localhost:1234');
+const defaultWsUrl = resolveCollabWsUrl();
 
 export const CollabEditor: React.FC<CollabEditorProps> = ({
   docId,
@@ -105,6 +112,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onAttachmentsUploaded,
   onExport,
   commentCount: _commentCount = 0,
+  requestedInspectorTab,
+  onDismissRequestedInspectorTab,
   onSelectDoc,
   onNavigateHome,
   onOpenSearch,
@@ -143,15 +152,30 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     () => kbStore.findDoc(docId)?.tags || [],
   );
 
+  const resolveDocOwnerName = useCallback(() => {
+    const doc = kbStore.findDoc(docId);
+    const creatorId = doc?.createdBy;
+    if (!creatorId) return currentUser.name;
+    const matched = kbStore.getMembers().find((m) => m.userId === creatorId);
+    if (matched?.username) return matched.username;
+    if (creatorId === currentUser.id || creatorId === apiClient.getCurrentUser()?.id) {
+      return currentUser.name;
+    }
+    return '团队协作者';
+  }, [docId, currentUser.id, currentUser.name]);
+
+  const [docOwnerName, setDocOwnerName] = useState<string>(() => resolveDocOwnerName());
+
   useEffect(() => {
     const syncStore = () => {
       setBreadcrumbs(kbStore.getBreadcrumbTrail(docId));
       setWorkspaceTags([...kbStore.getTags()]);
       setAttachedTagIds([...(kbStore.findDoc(docId)?.tags || [])]);
+      setDocOwnerName(resolveDocOwnerName());
     };
     syncStore();
     return kbStore.subscribe(syncStore);
-  }, [docId]);
+  }, [docId, resolveDocOwnerName]);
 
   const [lockState, setLockState] = useState<LockState>(() => kbStore.getLockState(docId));
   const [lockPopoverOpen, setLockPopoverOpen] = useState(false);
@@ -167,6 +191,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [isPlainEmptyParagraph, setIsPlainEmptyParagraph] = useState(true);
   const [isOutlineOpen, setIsOutlineOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('outline');
+
+  useEffect(() => {
+    if (requestedInspectorTab) {
+      setIsOutlineOpen(true);
+      setInspectorTab(requestedInspectorTab);
+    }
+  }, [requestedInspectorTab]);
   const [watermarkEnabled, setWatermarkEnabled] = useState(false);
   const canvasScrollRef = useRef<HTMLDivElement>(null);
 
@@ -177,11 +208,53 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const mdImportInputRef = useRef<HTMLInputElement>(null);
 
   const [hoveredCodePre, setHoveredCodePre] = useState<{
+    pre: HTMLPreElement;
     top: number;
     right: number;
     code: string;
   } | null>(null);
   const [copiedCodeSuccess, setCopiedCodeSuccess] = useState(false);
+
+  const dismissSlashMenu = useCallback(() => {
+    setShowSlashMenu(false);
+    setSlashQuery('');
+    setSlashStartPos(null);
+    setManualInsertPos(null);
+    setTablePickerOnly(false);
+    setSubSlashIndex(null);
+  }, []);
+
+  useEffect(() => {
+    const scroller = canvasScrollRef.current;
+    if (!hoveredCodePre || !scroller) return;
+    const syncRect = () => {
+      const pre = hoveredCodePre.pre;
+      if (!pre.isConnected) {
+        setHoveredCodePre(null);
+        return;
+      }
+      const rect = pre.getBoundingClientRect();
+      if (rect.bottom < 80 || rect.top > window.innerHeight - 24) {
+        setHoveredCodePre(null);
+        return;
+      }
+      setHoveredCodePre((prev) =>
+        prev && prev.pre === pre
+          ? {
+              ...prev,
+              top: Math.max(60, rect.top + 8),
+              right: Math.max(12, window.innerWidth - rect.right + 8),
+            }
+          : prev,
+      );
+    };
+    scroller.addEventListener('scroll', syncRect, { passive: true });
+    window.addEventListener('resize', syncRect, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', syncRect);
+      window.removeEventListener('resize', syncRect);
+    };
+  }, [hoveredCodePre?.pre]);
 
   const [selectedCommentRange, setSelectedCommentRange] = useState<{
     from: number;
@@ -235,56 +308,85 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     }
   }, [localTitle]);
 
+  const myUserId = currentUser.id || apiClient.getCurrentUser()?.id || 'user-current';
+  const effectivePerm =
+    docEffectivePerm ||
+    kbStore.getDocEffectivePermission(docId);
+  const canViewHistory = canViewHistoryOrAudit(effectivePerm, false);
+
+  const isLocked = Boolean(lockState.isLocked);
+  const isLockedByMe =
+    isLocked &&
+    (lockState.lockedBy === myUserId ||
+      lockState.lockedBy === 'user-current' ||
+      (apiClient.getCurrentUser()?.id && lockState.lockedBy === apiClient.getCurrentUser()?.id));
+  const canUnlock =
+    isLocked &&
+    (isLockedByMe ||
+      isDocAdmin(effectivePerm) ||
+      currentUserRole === UserRole.OWNER ||
+      currentUserRole === UserRole.ADMIN);
+
+  // 定稿治理锁：锁定后全员只读（包括加锁本人），解锁后恢复协作编辑
+  const isEditorReadOnly =
+    forceReadOnly ||
+    serverReadOnly ||
+    !isAtLeastEdit(effectivePerm) ||
+    isLocked ||
+    (token ? !isSynced : false);
+
+  const isEditorReadOnlyRef = useRef(isEditorReadOnly);
+  isEditorReadOnlyRef.current = isEditorReadOnly;
+
   useEffect(() => {
     const ymeta = internalYdoc.getMap('metadata');
     const yIcon = ymeta.get('icon') as string | undefined;
     const yCover = ymeta.get('cover') as string | undefined | null;
     const yTitle = ymeta.get('title') as string | undefined;
 
-    if (yIcon && yIcon !== docEmoji) {
+    if (yIcon) {
       setDocEmoji(yIcon);
-      kbStore.updateDocMeta(docId, { icon: yIcon });
-    } else if (!yIcon) {
+      kbStore.applyRemoteDocMeta(docId, { icon: yIcon });
+    } else if (!isEditorReadOnlyRef.current) {
       const docNode = kbStore.findDoc(docId);
       if (docNode?.icon) ymeta.set('icon', docNode.icon);
     }
 
-    if (yCover !== undefined && yCover !== coverGradient) {
+    if (yCover !== undefined) {
       setCoverGradient(yCover);
-      kbStore.updateDocMeta(docId, { cover: yCover });
-    } else if (yCover === undefined) {
+      kbStore.applyRemoteDocMeta(docId, { cover: yCover });
+    } else if (!isEditorReadOnlyRef.current) {
       const docNode = kbStore.findDoc(docId);
       if (docNode?.cover) ymeta.set('cover', docNode.cover);
     }
 
     if (yTitle && yTitle !== title && !titleFocused.current) {
       setLocalTitle(yTitle);
-      onTitleChange?.(yTitle);
     }
 
     const observer = (event: Y.YMapEvent<any>) => {
+      if (event.transaction.local) return;
       if (event.keysChanged.has('icon')) {
         const newIcon = (ymeta.get('icon') as string) || '📄';
         setDocEmoji(newIcon);
-        kbStore.updateDocMeta(docId, { icon: newIcon });
+        kbStore.applyRemoteDocMeta(docId, { icon: newIcon });
       }
       if (event.keysChanged.has('cover')) {
         const newCover = (ymeta.get('cover') as string | null) || null;
         setCoverGradient(newCover);
-        kbStore.updateDocMeta(docId, { cover: newCover });
+        kbStore.applyRemoteDocMeta(docId, { cover: newCover });
       }
       if (event.keysChanged.has('title')) {
         const newTitle = ymeta.get('title') as string;
         if (newTitle !== undefined && !titleFocused.current) {
           setLocalTitle(newTitle);
-          onTitleChange?.(newTitle);
         }
       }
     };
 
     ymeta.observe(observer);
     return () => ymeta.unobserve(observer);
-  }, [internalYdoc, docId]);
+  }, [internalYdoc, docId, title]);
 
   const handleEmojiSelect = (emoji: string) => {
     setDocEmoji(emoji);
@@ -323,6 +425,46 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   }, []);
 
   const [provider, setProvider] = useState<HocuspocusProvider | null>(externalProvider || null);
+  const handleStatelessRef = useRef<(event: { payload: string }) => void>(() => {});
+
+  handleStatelessRef.current = ({ payload }: { payload: string }) => {
+    try {
+      const message = JSON.parse(payload);
+      if (message.type === 'DOCUMENT_SAVE_FAILED') setSaveFailed(true);
+      if (message.type === 'DOCUMENT_SAVE_RECOVERED') setSaveFailed(false);
+      if (message.type === 'DOCUMENT_SAVED' && Array.isArray(message.snapshot)) {
+        const ack = Y.decodeSnapshot(Uint8Array.from(message.snapshot));
+        savedSnapshot.current = ack;
+        setIsSaving(!Y.equalSnapshots(Y.snapshot(internalYdoc), ack));
+      }
+      if (message.type === 'DOC_LOCKED' || message.type === 'DOC_UNLOCKED') {
+        kbStore.applyLockEvent(docId, message);
+      }
+      if (message.type === 'DOCUMENT_LOCK_REJECTED') {
+        setServerReadOnly(true);
+        toast.warning('文档已被定稿锁定，编辑写入已被拦截');
+      }
+      if (message.type === 'DOCUMENT_ACCESS') {
+        setServerReadOnly(Boolean(message.readOnly));
+        if (message.permission) {
+          const normalized = normalizeDocPermission(message.permission);
+          setDocEffectivePerm(normalized);
+          kbStore.setDocEffectivePermission(docId, normalized);
+        }
+      }
+      if (message.type === 'VERSION_RESTORED_RESET') {
+        setIsSynced(false);
+        provider?.destroy();
+        if (localDraft.current) {
+          void localDraft.current.clearData().then(() => setInternalYdoc(new Y.Doc()));
+        } else {
+          setInternalYdoc(new Y.Doc());
+        }
+      }
+    } catch {
+      // Ignore unrelated stateless messages.
+    }
+  };
 
   useEffect(() => {
     if (externalProvider) {
@@ -346,7 +488,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         .getDocument(docId)
         .then(async (record) => {
           if (stopped) return;
-          setDocEffectivePerm(record.effectivePermission);
+          const normalizedPerm = normalizeDocPermission(record.effectivePermission);
+          setDocEffectivePerm(normalizedPerm);
+          kbStore.setDocEffectivePermission(docId, normalizedPerm);
           if (record.isLocked) {
             kbStore.applyLockEvent(docId, {
               type: 'DOC_LOCKED',
@@ -376,6 +520,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             token: JSON.stringify({ accessToken: token, revision }),
             document: internalYdoc,
             onAuthenticated: ({ scope }) => setServerReadOnly(scope === 'readonly'),
+            onStateless: (event) => handleStatelessRef.current(event),
             onAuthenticationFailed: ({ reason }) => {
               setIsSynced(false);
               if (reason === 'DOCUMENT_RESTORED') {
@@ -423,38 +568,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     if (!provider) return;
     const handleSynced = ({ state }: { state: boolean }) => setIsSynced(state);
     const handleDisconnect = () => setIsSynced(false);
-    const handleStateless = ({ payload }: { payload: string }) => {
-      try {
-        const message = JSON.parse(payload);
-        if (message.type === 'DOCUMENT_SAVE_FAILED') setSaveFailed(true);
-        if (message.type === 'DOCUMENT_SAVE_RECOVERED') setSaveFailed(false);
-        if (message.type === 'DOCUMENT_SAVED' && Array.isArray(message.snapshot)) {
-          const ack = Y.decodeSnapshot(Uint8Array.from(message.snapshot));
-          savedSnapshot.current = ack;
-          setIsSaving(!Y.equalSnapshots(Y.snapshot(internalYdoc), ack));
-        }
-        if (message.type === 'DOC_LOCKED' || message.type === 'DOC_UNLOCKED') {
-          kbStore.applyLockEvent(docId, message);
-        }
-        if (message.type === 'DOCUMENT_ACCESS') setServerReadOnly(message.readOnly);
-        if (message.type === 'VERSION_RESTORED_RESET') {
-          setIsSynced(false);
-          provider.destroy();
-          if (localDraft.current) void localDraft.current.clearData().then(() => setInternalYdoc(new Y.Doc()));
-          else setInternalYdoc(new Y.Doc());
-        }
-      } catch {
-        // Ignore unrelated stateless messages.
-      }
-    };
+    const onStateless = (event: { payload: string }) => handleStatelessRef.current(event);
     setIsSynced(provider.isSynced);
     provider.on('synced', handleSynced);
     provider.on('disconnect', handleDisconnect);
-    provider.on('stateless', handleStateless);
+    provider.on('stateless', onStateless);
     return () => {
       provider.off('synced', handleSynced);
       provider.off('disconnect', handleDisconnect);
-      provider.off('stateless', handleStateless);
+      provider.off('stateless', onStateless);
     };
   }, [provider, docId, internalYdoc]);
 
@@ -484,33 +606,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       provider.awareness?.off('change', updateUsers);
     };
   }, [provider, currentUser]);
-
-  const myUserId = currentUser.id || apiClient.getCurrentUser()?.id || 'user-current';
-  const effectivePerm =
-    docEffectivePerm ||
-    (currentUserRole === UserRole.VIEWER ? DocPermission.READ : DocPermission.EDIT);
-  const canViewHistory =
-    effectivePerm === DocPermission.EDIT ||
-    effectivePerm === DocPermission.ADMIN ||
-    effectivePerm === DocPermission.OWNER;
-
-  const isLocked = Boolean(lockState.isLocked);
-  const isLockedByMe =
-    isLocked &&
-    (lockState.lockedBy === myUserId ||
-      lockState.lockedBy === 'user-current' ||
-      (apiClient.getCurrentUser()?.id && lockState.lockedBy === apiClient.getCurrentUser()?.id));
-  const canUnlock =
-    isLocked &&
-    (isLockedByMe || currentUserRole === UserRole.OWNER || currentUserRole === UserRole.ADMIN);
-
-  // 定稿治理锁：锁定后全员只读（包括加锁本人），解锁后恢复协作编辑
-  const isEditorReadOnly =
-    forceReadOnly ||
-    serverReadOnly ||
-    !canViewHistory ||
-    isLocked ||
-    (token ? !isSynced : false);
 
   useEffect(() => {
     if (!token) return;
@@ -593,6 +688,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           spellcheck: 'false',
         },
         handleKeyDown: (_view, event) => {
+          if (event.isComposing || _view.composing || event.keyCode === 229) {
+            return false;
+          }
           if (!showSlashMenuRef.current || filteredSlashCommandsRef.current.length === 0) {
             return false;
           }
@@ -654,9 +752,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             if (subSlashIndexRef.current !== null) {
               setSubSlashIndex(null);
             } else {
-              setShowSlashMenu(false);
-              setSlashQuery('');
-              setSlashStartPos(null);
+              dismissSlashMenu();
             }
             return true;
           }
@@ -738,7 +834,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   useEffect(() => {
     setSelectedSlashIndex(0);
     setSubSlashIndex(null);
-  }, [slashQuery]);
+  }, [slashQuery, showSlashMenu, filteredSlashCommands.length]);
 
   const selectedCellTable = useEditorState({
     editor,
@@ -787,42 +883,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       }
     };
   }, [editor]);
-
-  useEffect(() => {
-    if (!editor || !isSynced) return;
-    let stopped = false;
-    const refresh = async () => {
-      const images: Array<{ pos: number; id: string }> = [];
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name === 'image' && node.attrs.attachmentId) {
-          images.push({ pos, id: node.attrs.attachmentId });
-        }
-      });
-      for (const image of images) {
-        try {
-          const result = await apiClient.getAttachmentDownloadUrl(image.id);
-          if (stopped || editor.isDestroyed) return;
-          const node = editor.state.doc.nodeAt(image.pos);
-          if (node?.attrs.attachmentId === image.id && node.attrs.src !== result.downloadUrl) {
-            editor.view.dispatch(
-              editor.state.tr.setNodeMarkup(image.pos, undefined, {
-                ...node.attrs,
-                src: result.downloadUrl,
-              }),
-            );
-          }
-        } catch {
-          // Preserve existing preview
-        }
-      }
-    };
-    void refresh();
-    const timer = setInterval(() => void refresh(), ATTACHMENT_REFRESH_INTERVAL_MS);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [editor, docId, isSynced]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -946,13 +1006,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   const handleEditorMouseMove = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
-    const pre = target.closest('pre');
+    const pre = target.closest('pre') as HTMLPreElement | null;
     if (pre && pre.closest('.ProseMirror')) {
+      if (hoveredCodePre?.pre === pre) return;
       const rect = pre.getBoundingClientRect();
       const codeEl = pre.querySelector('code');
       setHoveredCodePre({
-        top: rect.top + 8,
-        right: window.innerWidth - rect.right + 8,
+        pre,
+        top: Math.max(60, rect.top + 8),
+        right: Math.max(12, window.innerWidth - rect.right + 8),
         code: codeEl?.textContent || pre.textContent || '',
       });
     } else if (hoveredCodePre && !target.closest('.code-floating-copy-btn')) {
@@ -969,8 +1031,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         const rect = markEl.getBoundingClientRect();
         setActiveCommentId(commentId);
         setActiveCommentPos({
-          top: rect.bottom + 8,
-          left: Math.max(20, Math.min(window.innerWidth - 340, rect.left)),
+          top: Math.max(56, Math.min(window.innerHeight - 280, rect.bottom + 8)),
+          left: Math.max(20, Math.min(window.innerWidth - 360, rect.left)),
         });
         setActiveReplyText('');
         return;
@@ -1027,13 +1089,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             continue;
           }
 
-          const { downloadUrl } = await apiClient.getAttachmentDownloadUrl(attachment.attachmentId);
           const inserted = !editor.isDestroyed && editor.isEditable && editor
             .chain()
             .focus()
             .insertContent({
               type: 'image',
-              attrs: { src: downloadUrl, alt: attachment.filename, attachmentId: attachment.attachmentId },
+              attrs: { alt: attachment.filename, attachmentId: attachment.attachmentId },
             })
             .run();
           if (!inserted) hasStandaloneFiles = true;
@@ -1088,12 +1149,20 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   };
 
   const handleToggleResolveInline = async (commentId: string) => {
+    const existing = docComments.find((c) => c.id === commentId || c.anchorMarkId === commentId);
+    const nextResolved = !(existing?.isResolved ?? false);
     try {
       await kbStore.toggleResolveComment(docId, commentId);
     } catch {}
+    if (existing?.anchorMarkId || commentId) {
+      (editor?.commands as any)?.resolveCommentById?.(
+        existing?.anchorMarkId || commentId,
+        nextResolved,
+      );
+    }
     setDocComments((prev) =>
       prev.map((c) =>
-        c.id === commentId || c.anchorMarkId === commentId ? { ...c, isResolved: !c.isResolved } : c,
+        c.id === commentId || c.anchorMarkId === commentId ? { ...c, isResolved: nextResolved } : c,
       ),
     );
   };
@@ -1135,10 +1204,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     );
     setActiveCommentId(null);
     setActiveCommentPos(null);
-    if (anchorMarkId) {
-      document
-        .querySelectorAll(`[data-comment-id="${anchorMarkId}"]`)
-        .forEach((el) => el.classList.remove('syncnote-comment-mark', 'resolved'));
+    const targetMarkId = anchorMarkId || commentId;
+    if (targetMarkId) {
+      (editor?.commands as any)?.removeCommentById?.(targetMarkId);
     }
   };
 
@@ -1316,7 +1384,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               canUnlock={canUnlock}
               workspaceTags={workspaceTags}
               attachedTagIds={attachedTagIds}
-              ownerName={currentUser.name}
+              ownerName={docOwnerName}
               onSelectEmoji={handleEmojiSelect}
               onSelectCover={handleCoverSelect}
               onTitleChange={handleTitleChange}
@@ -1350,6 +1418,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 if (!files.length) return;
                 e.preventDefault();
                 e.stopPropagation();
+                if (isEditorReadOnly) {
+                  toast.info(isLocked ? '文稿已定稿锁定，解锁后才可粘贴上传文件' : '当前为只读模式，无法粘贴上传文件');
+                  return;
+                }
                 void handleAttachmentUpload(files);
               }}
               onDragOverCapture={(e) => {
@@ -1363,6 +1435,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 if (!files.length) return;
                 e.preventDefault();
                 e.stopPropagation();
+                if (isEditorReadOnly) {
+                  toast.info(isLocked ? '文稿已定稿锁定，解锁后才可拖入上传文件' : '当前为只读模式，无法拖入上传文件');
+                  return;
+                }
                 void handleAttachmentUpload(files);
               }}
             >
@@ -1431,7 +1507,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           onOpenVersionSheet={(verId, showDiff) => onOpenVersions?.(verId, showDiff)}
           showPageOutline={!isFocusMode && !isFullWidth}
           onOpen={() => setIsOutlineOpen(true)}
-          onClose={() => setIsOutlineOpen(false)}
+          onClose={() => {
+            setIsOutlineOpen(false);
+            onDismissRequestedInspectorTab?.();
+          }}
           scrollContainerRef={canvasScrollRef}
         />
       </div>
@@ -1444,7 +1523,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           position={slashMenuPos}
           query={slashQuery}
           onSelect={executeSlashCommand}
-          onDismiss={() => setShowSlashMenu(false)}
+          onDismiss={dismissSlashMenu}
           title={tablePickerOnly ? '基础表格尺寸' : undefined}
           onHoverIndex={setSelectedSlashIndex}
           onHoverSubIndex={setSubSlashIndex}
@@ -1469,24 +1548,29 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       {hoveredCodePre && (
         <button
           type="button"
+          aria-label="复制代码块"
           style={{
             position: 'fixed',
-            top: `${hoveredCodePre.top + 8}px`,
-            right: `${hoveredCodePre.right + 10}px`,
+            top: `${hoveredCodePre.top}px`,
+            right: `${hoveredCodePre.right}px`,
             zIndex: 40,
           }}
-          onClick={() => {
-            navigator.clipboard?.writeText(hoveredCodePre.code);
+          onClick={async () => {
+            const copied = await copyTextToClipboard(hoveredCodePre.code);
+            if (!copied) {
+              toast.error('复制代码失败，请手动全选复制');
+              return;
+            }
             setCopiedCodeSuccess(true);
             setTimeout(() => setCopiedCodeSuccess(false), COPY_FEEDBACK_DURATION_MS);
           }}
-          className="code-floating-copy-btn px-2.5 py-1 rounded-md bg-[#2d333b]/95 hover:bg-[#373e47] text-gray-200 hover:text-white text-xs font-mono shadow-md border border-white/10 flex items-center gap-1.5 transition-all"
+          className="code-floating-copy-btn px-2.5 py-1 rounded-md bg-surface/95 hover:bg-hover text-ink text-xs font-mono shadow-ambient border border-line-strong backdrop-blur-sm flex items-center gap-1.5 transition-colors"
         >
           {copiedCodeSuccess ? (
-            <span className="text-emerald-400 font-sans font-medium">已复制 ✓</span>
+            <span className="text-status-ready font-sans font-medium">已复制 ✓</span>
           ) : (
             <>
-              <Code size={12} className="text-gray-400" />
+              <Code size={12} className="text-ink-subtle" />
               <span>复制代码</span>
             </>
           )}

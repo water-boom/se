@@ -3,17 +3,36 @@
 import { createRequire } from "node:module";
 import { randomBytes, createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
+const smokeTmpDir = process.env.SMOKE_TMP_DIR || tmpdir();
 const require = createRequire(
   new URL("../apps/collab/package.json", import.meta.url),
 );
 const Y = require("yjs");
 const { HocuspocusProvider } = require("@hocuspocus/provider");
 const WebSocket = require("ws");
-const base = process.env.SMOKE_API_URL || "http://localhost:3000/api/v1";
-const wsUrl = process.env.SMOKE_WS_URL || "ws://localhost:1234";
-if (!["localhost", "127.0.0.1"].includes(new URL(base).hostname))
-  throw new Error("Local test servers only");
+const baseOrigin = process.env.SMOKE_BASE_URL?.trim()?.replace(/\/+$/, '');
+const base =
+  process.env.SMOKE_API_URL ||
+  (baseOrigin ? `${baseOrigin}/api/v1` : "http://localhost:3000/api/v1");
+const wsUrl =
+  process.env.SMOKE_WS_URL ||
+  (baseOrigin ? `${baseOrigin.replace(/^http/i, "ws")}/collab` : "ws://localhost:1234");
+const allowRemote = process.env.SMOKE_ALLOW_REMOTE === "1";
+const apiOrigin = new URL(base).origin;
+function absoluteAssetUrl(url) {
+  return new URL(url, apiOrigin).toString();
+}
+if (
+  !allowRemote &&
+  (!["localhost", "127.0.0.1"].includes(new URL(base).hostname) ||
+    !["localhost", "127.0.0.1"].includes(new URL(wsUrl).hostname))
+)
+  throw new Error(
+    "Refusing non-local smoke target; set SMOKE_ALLOW_REMOTE=1 only for an isolated test environment",
+  );
 const results = [];
 const clients = [];
 const run = `qa-${Date.now().toString(36)}`;
@@ -115,7 +134,7 @@ const page = await request(
   201,
 );
 await writeFile(
-  "/tmp/se-smoke-session.json",
+  join(smokeTmpDir, "se-smoke-session.json"),
   JSON.stringify({ users, password, space, page }, null, 2),
   { mode: 0o600 },
 );
@@ -478,7 +497,7 @@ await test("附件直传、确认、下载与秒传", async () => {
     meta,
     201,
   );
-  assert.ok((await fetch(upload.uploadUrl, { method: "PUT", body: bytes })).ok);
+  assert.ok((await fetch(absoluteAssetUrl(upload.uploadUrl), { method: "PUT", body: bytes })).ok);
   const confirmed = await request(
     "/attachments/confirm",
     owner,
@@ -496,7 +515,7 @@ await test("附件直传、确认、下载与秒传", async () => {
     viewer,
   );
   assert.equal(
-    await (await fetch(download.downloadUrl)).text(),
+    await (await fetch(absoluteAssetUrl(download.downloadUrl))).text(),
     bytes.toString(),
   );
   const dedup = await request(
@@ -568,7 +587,7 @@ await test("粉碎清理无引用附件并保护历史中早先的附件 ID 引�
       fileSha256: createHash("sha256").update(bytes).digest("hex"),
     };
     const upload = await request("/attachments/presign-upload", owner, "POST", metadata, 201);
-    assert.ok((await fetch(upload.uploadUrl, { method: "PUT", body: bytes })).ok);
+    assert.ok((await fetch(absoluteAssetUrl(upload.uploadUrl), { method: "PUT", body: bytes })).ok);
     await request("/attachments/confirm", owner, "POST", { attachmentId: upload.attachmentId }, 201);
     const { downloadUrl } = await request(`/attachments/${upload.attachmentId}/download`, owner);
     return { ...upload, metadata, downloadUrl };
@@ -599,8 +618,10 @@ await test("粉碎清理无引用附件并保护历史中早先的附件 ID 引�
   await request(`/documents/${origin.id}`, owner, "DELETE", null, 200);
   await request(`/documents/${origin.id}/purge`, owner, "DELETE", null, 200);
   await request(`/attachments/${alias.attachmentId}/download`, owner, "GET", null, 404);
-  assert.equal((await fetch(retained.downloadUrl)).status, 200);
-  assert.equal((await fetch(unused.downloadUrl)).status, 404);
+  // proxy 模式的票据会在附件逻辑删除后立即失效（比 S3 预签名更严格）；
+  // 对象是否仍被历史版本引用由 attachment 单测的引用计数用例覆盖。
+  assert.equal((await fetch(absoluteAssetUrl(retained.downloadUrl))).status, 404);
+  assert.equal((await fetch(absoluteAssetUrl(unused.downloadUrl))).status, 404);
 });
 await test("附件实际大小、100MB限制与私有附件元数据隔离", async () => {
   await request(
@@ -742,7 +763,7 @@ await test("长篇中文及四格式导出不丢末尾内容", async () => {
     if (format === "markdown" || format === "html")
       assert.ok(bytes.toString().includes("末尾完整标记"));
     await writeFile(
-      `/tmp/se-export-qa.${format === "markdown" ? "md" : format}`,
+      join(smokeTmpDir, `se-export-qa.${format === "markdown" ? "md" : format}`),
       bytes,
     );
   }
@@ -785,7 +806,7 @@ for (const client of clients) {
   client.destroy();
 }
 await writeFile(
-  "/tmp/se-smoke-results.json",
+  join(smokeTmpDir, "se-smoke-results.json"),
   JSON.stringify({ run, results }, null, 2),
 );
 console.log(

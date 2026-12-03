@@ -11,7 +11,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { UserRole, WorkspaceMemberDto, WorkspaceSummary } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { WorkspaceService } from './workspace.service';
 import { CreateWorkspaceRequestDto } from './dto/create-workspace.dto';
@@ -23,7 +22,7 @@ import { WorkspaceRoleGuard } from './workspace-role.guard';
 import { RequireWorkspaceRole } from './workspace-role.decorator';
 
 @Controller('api/v1/workspaces')
-@UseGuards(JwtAuthGuard, WorkspaceRoleGuard)
+@UseGuards(WorkspaceRoleGuard)
 export class WorkspaceController {
   constructor(private readonly workspaceService: WorkspaceService) {}
 

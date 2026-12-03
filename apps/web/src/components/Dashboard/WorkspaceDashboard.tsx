@@ -14,12 +14,18 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { SettingsTab } from '../Settings/SettingsModal';
 import { DocEmblemIcon } from '../Editor/emblems';
 import { useTheme } from '../../stores/themeStore';
 import { Button, Card, Badge, ScrollArea, Tooltip, TooltipTrigger, TooltipContent } from '../ui';
+import { formatApiErrorMessage } from '../../lib/errorMessage';
+
+function countDescendants(node: ExtendedDocNode): number {
+  return (node.children || []).reduce((sum, child) => sum + 1 + countDescendants(child), 0);
+}
 
 export interface WorkspaceDashboardProps {
   onSelectDoc: (docId: string) => void;
@@ -62,20 +68,27 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     setAllDocs([...flattened]);
     setFavorites([...kbStore.getFavorites()]);
 
-    if (activeWorkspace) {
-      const members = kbStore.getMembers(activeWorkspace.id);
+    const ws = kbStore.getActiveWorkspace();
+    if (ws) {
+      const members = kbStore.getMembers(ws.id);
       setMembersCount(members.length > 0 ? members.length : 1);
+    } else {
+      setMembersCount(1);
     }
   };
 
   useEffect(() => {
+    let active = true;
     syncDashboardData();
     const unsub = kbStore.subscribe(syncDashboardData);
+    setStorageUsed('0 MB');
+    setStoragePercentage(0);
 
-    if (activeWorkspace?.id && apiClient.getToken()) {
+    if (activeWorkspace?.id && apiClient.getToken() && !kbStore.getIsDemoMode()) {
       kbStore
         .getStorageStats(activeWorkspace.id)
         .then((stats) => {
+          if (!active) return;
           const mb = (stats.totalBytes / (1024 * 1024)).toFixed(1);
           setStorageUsed(`${mb} MB`);
           setStoragePercentage(stats.usedPercentage);
@@ -83,7 +96,10 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
         .catch(() => {});
     }
 
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [activeWorkspace?.id]);
 
   const handleCreateRootDoc = async () => {
@@ -94,14 +110,20 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       if (newDoc?.id) {
         onSelectDoc(newDoc.id);
       }
+    } catch (err) {
+      toast.error(`新建知识库失败：${formatApiErrorMessage(err, '请稍后重试')}`);
     } finally {
       setIsCreatingRoot(false);
     }
   };
 
-  const handleToggleFavorite = (e: React.MouseEvent, docId: string) => {
+  const handleToggleFavorite = async (e: React.MouseEvent, docId: string) => {
     e.stopPropagation();
-    kbStore.toggleFavorite(docId);
+    try {
+      await kbStore.toggleFavorite(docId);
+    } catch (err) {
+      toast.error(`收藏操作失败：${formatApiErrorMessage(err, '请稍后重试')}`);
+    }
   };
 
   const formatRelativeTime = (timeStr?: string) => {
@@ -180,8 +202,16 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   }).format(new Date());
 
   const excerpt = (doc: ExtendedDocNode) =>
-    doc.contentMd?.replace(/[#*`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 76) ||
-    '点击打开此知识库，继续编写与团队协同。';
+    doc.contentMd
+      ?.replace(/```[\s\S]*?```/g, ' ')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, ' ')
+      .replace(/^\s*[-*+]\s+/gm, ' ')
+      .replace(/[#*`>_~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 76) || '点击打开此知识库，继续编写与团队协同。';
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-canvas text-ink">
@@ -303,25 +333,43 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
 
           {/* Metrics Row */}
           <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4" aria-label="工作空间统计">
-            {metrics.map(({ label, value, unit, icon: Icon, hint, action }) => (
-              <button
-                key={label}
-                type="button"
-                onClick={action}
-                disabled={!action}
-                className="group rounded-lg border border-line bg-surface p-4 text-left shadow-ambient transition-all hover:enabled:-translate-y-0.5 hover:enabled:border-accent-border disabled:cursor-default"
-              >
-                <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-                  <span>{label}</span>
-                  <Icon size={15} className="text-ink-subtle transition-colors group-hover:enabled:text-accent" />
-                </div>
-                <div className="font-mono-tabular mt-2.5 text-2xl font-bold tracking-tight text-ink">
-                  {value}
-                  {unit && <span className="ml-1.5 text-xs font-normal text-ink-muted">{unit}</span>}
-                </div>
-                <p className="mt-1.5 text-[11.5px] text-ink-subtle">{hint}</p>
-              </button>
-            ))}
+            {metrics.map(({ label, value, unit, icon: Icon, hint, action }) => {
+              const content = (
+                <>
+                  <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
+                    <span>{label}</span>
+                    <Icon
+                      size={15}
+                      className={action ? 'text-ink-subtle transition-colors group-hover:text-accent' : 'text-ink-subtle'}
+                    />
+                  </div>
+                  <div className="font-mono-tabular mt-2.5 text-2xl font-bold tracking-tight text-ink">
+                    {value}
+                    {unit && <span className="ml-1.5 text-xs font-normal text-ink-muted">{unit}</span>}
+                  </div>
+                  <p className="mt-1.5 text-[11.5px] text-ink-subtle">{hint}</p>
+                </>
+              );
+
+              if (!action) {
+                return (
+                  <Card key={label} className="p-4 text-left shadow-ambient">
+                    {content}
+                  </Card>
+                );
+              }
+
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={action}
+                  className="group rounded-lg border border-line bg-surface p-4 text-left shadow-ambient transition-all hover:-translate-y-0.5 hover:border-accent-border"
+                >
+                  {content}
+                </button>
+              );
+            })}
           </section>
 
           {/* Starred Section */}
@@ -363,6 +411,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       type="button"
                       onClick={(event) => handleToggleFavorite(event, doc.id)}
                       title="取消星标"
+                      aria-label={`取消星标 ${doc.title || '无标题文稿'}`}
                       className="mr-2 rounded-md p-1.5 text-accent transition-colors hover:bg-hover"
                     >
                       <Star size={14} fill="currentColor" />
@@ -420,7 +469,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       </p>
                     </div>
                     <div className="font-mono-tabular mt-3 flex items-center justify-between border-t border-line pt-2.5 text-[11px] text-ink-subtle">
-                      <span>{root.children?.length || 0} 篇子文稿</span>
+                      <span>{countDescendants(root)} 篇子文稿</span>
                       <span>{formatRelativeTime(root.updatedAt)}</span>
                     </div>
                   </button>
@@ -430,7 +479,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   type="button"
                   onClick={handleCreateRootDoc}
                   disabled={isCreatingRoot}
-                  className="flex min-h-[156px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface/60 p-4 text-center transition-colors hover:border-accent hover:bg-accent-soft/40"
+                  className="flex min-h-[156px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface/60 p-4 text-center transition-colors hover:border-accent hover:bg-accent/10"
                 >
                   <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-accent text-accent">
                     <Plus size={16} />

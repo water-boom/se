@@ -35,6 +35,7 @@ function applyMetaColorScheme(pref: ThemePreference): void {
   if (prev && prev !== resolved) {
     root.classList.add('noter-theme-switching');
     root.setAttribute('data-theme', resolved);
+    root.classList.toggle('dark', resolved === 'dark');
     void root.offsetHeight;
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(() => root.classList.remove('noter-theme-switching'));
@@ -43,6 +44,7 @@ function applyMetaColorScheme(pref: ThemePreference): void {
     }
   } else {
     root.setAttribute('data-theme', resolved);
+    root.classList.toggle('dark', resolved === 'dark');
   }
 }
 

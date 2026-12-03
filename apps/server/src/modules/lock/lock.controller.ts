@@ -1,12 +1,10 @@
-import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Param, Post } from '@nestjs/common';
 import { LockDocumentResponse } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { LockService } from './lock.service';
 import { LockDocumentRequestDto } from './dto/lock-document.dto';
 
 @Controller('api/v1/documents')
-@UseGuards(JwtAuthGuard)
 export class LockController {
   constructor(private readonly lockService: LockService) {}
 

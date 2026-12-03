@@ -6,16 +6,17 @@ import {
   HttpStatus,
   Patch,
   Post,
-  UseGuards,
+  Req,
 } from '@nestjs/common';
 import { AuthResponseData, AuthTokens, UserProfile } from '@syncnote/shared';
+import { RateLimit } from '../../common/guards/rate-limit.guard';
 import { AuthService } from './auth.service';
 import { RegisterRequestDto } from './dto/register.dto';
 import { LoginRequestDto } from './dto/login.dto';
 import { RefreshTokenRequestDto } from './dto/refresh-token.dto';
 import { UpdateProfileRequestDto } from './dto/update-profile.dto';
 import { UpdatePasswordRequestDto } from './dto/update-password.dto';
-import { JwtAuthGuard } from './jwt-auth.guard';
+import { Public } from './public.decorator';
 import { CurrentUser } from './current-user.decorator';
 
 @Controller('api/v1/auth')
@@ -23,37 +24,60 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('register')
-  async register(@Body() dto: RegisterRequestDto): Promise<AuthResponseData> {
-    return this.authService.register(dto);
+  @Public()
+  @RateLimit({
+    keyPrefix: 'auth_register',
+    limit: 10,
+    windowSeconds: 60,
+    message: '注册请求过于频繁，请稍后再试',
+  })
+  async register(
+    @Body() dto: RegisterRequestDto,
+    @Req() req?: any,
+  ): Promise<AuthResponseData> {
+    return this.authService.register(dto, req?.ip);
   }
 
   @Post('login')
+  @Public()
   @HttpCode(HttpStatus.OK)
-  async login(@Body() dto: LoginRequestDto): Promise<AuthResponseData> {
-    return this.authService.login(dto);
+  @RateLimit({
+    keyPrefix: 'auth_login',
+    limit: 20,
+    windowSeconds: 60,
+    message: '登录尝试过于频繁，请稍后再试',
+  })
+  async login(
+    @Body() dto: LoginRequestDto,
+    @Req() req?: any,
+  ): Promise<AuthResponseData> {
+    return this.authService.login(dto, req?.ip);
   }
 
   @Post('refresh')
+  @Public()
   @HttpCode(HttpStatus.OK)
+  @RateLimit({
+    keyPrefix: 'auth_refresh',
+    limit: 30,
+    windowSeconds: 60,
+  })
   async refresh(@Body() dto: RefreshTokenRequestDto): Promise<AuthTokens> {
     return this.authService.refresh(dto);
   }
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard)
   logout(@CurrentUser() user: any): Promise<{ success: boolean }> {
     return this.authService.logout(user);
   }
 
   @Get('me')
-  @UseGuards(JwtAuthGuard)
   async getMe(@CurrentUser('id') userId: string): Promise<UserProfile> {
     return this.authService.getMe(userId);
   }
 
   @Patch('profile')
-  @UseGuards(JwtAuthGuard)
   async updateProfile(
     @CurrentUser('id') userId: string,
     @Body() dto: UpdateProfileRequestDto,
@@ -62,13 +86,12 @@ export class AuthController {
   }
 
   @Post('password')
-  @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   async updatePassword(
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: any,
     @Body() dto: UpdatePasswordRequestDto,
   ): Promise<{ success: boolean; message: string }> {
-    return this.authService.updatePassword(userId, dto);
+    const userId = typeof user === 'string' ? user : user?.id || user?.userId;
+    return this.authService.updatePassword(userId, dto, user);
   }
 }
-

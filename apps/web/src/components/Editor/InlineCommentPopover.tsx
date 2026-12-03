@@ -40,6 +40,7 @@ export const InlineCommentCreator: React.FC<InlineCommentCreatorProps> = ({
       <button
         type="button"
         onClick={onClose}
+        aria-label="关闭划词批注"
         className="text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] p-0.5 rounded"
       >
         <X size={13} />
@@ -56,6 +57,7 @@ export const InlineCommentCreator: React.FC<InlineCommentCreatorProps> = ({
       value={text}
       onChange={(e) => onChangeText(e.target.value)}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
           e.preventDefault();
           onSubmit();
@@ -116,6 +118,15 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
 }) => (
   <div
     ref={cardRef}
+    role="dialog"
+    aria-label="划词批注详情"
+    tabIndex={-1}
+    onKeyDown={(e) => {
+      if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+        e.stopPropagation();
+        onClose();
+      }
+    }}
     onClick={(e) => e.stopPropagation()}
     style={{
       position: 'fixed',
@@ -123,7 +134,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
       left: `${position.left}px`,
       zIndex: 60,
     }}
-    className="nt-popover p-3.5 w-84 max-w-[90vw] animate-in fade-in zoom-in-95 duration-150 text-xs"
+    className="nt-popover p-3.5 w-[336px] max-w-[90vw] animate-in fade-in zoom-in-95 duration-150 text-xs"
   >
     {!comment ? (
       <div className="text-[var(--nt-subtle)] py-2 text-center">
@@ -136,8 +147,8 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-600 flex items-center justify-center font-bold text-[10px]">
-              {comment.authorName ? comment.authorName.slice(0, 1).toUpperCase() : 'U'}
+            <div className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold text-[10px]">
+              {(comment.authorName || comment.guestName || 'U').slice(0, 1).toUpperCase()}
             </div>
             <div className="font-semibold text-[var(--nt-ink)] text-xs">
               {comment.authorName || comment.guestName || '匿名作者'}
@@ -153,7 +164,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
           </div>
           <div className="flex items-center gap-1">
             {comment.isResolved && (
-              <span className="text-[10px] bg-emerald-500/15 text-emerald-600 px-1.5 py-0.5 rounded font-medium flex items-center gap-0.5">
+              <span className="text-[10px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded font-medium flex items-center gap-0.5">
                 <CheckCircle2 size={10} />
                 已解决
               </span>
@@ -161,6 +172,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
             <button
               type="button"
               onClick={onClose}
+              aria-label="关闭批注详情"
               className="text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] p-0.5 rounded"
             >
               <X size={13} />
@@ -212,6 +224,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
               />
               <button
                 type="button"
+                aria-label="发送回复"
                 onClick={() => onAddReply(comment.id)}
                 disabled={!replyText.trim()}
                 className="p-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white rounded transition-colors disabled:opacity-30"

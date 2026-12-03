@@ -613,7 +613,7 @@ describe('Document Move & Reorder Module (PATCH /api/v1/documents/:docId/move)',
       expect(res.body.message).toContain('父页面不属于该工作空间');
     });
 
-    it('8. Permission check: non-workspace member is blocked with 403 Forbidden', async () => {
+    it('8. Permission check: non-workspace member is blocked with 404 Not Found (anti-probe)', async () => {
       const { token: ownerToken } = await registerAndLogin('owner-perm1@test.com', UserRole.OWNER);
       const { token: outsiderToken } = await registerAndLogin('outsider-perm1@test.com');
 
@@ -634,7 +634,7 @@ describe('Document Move & Reorder Module (PATCH /api/v1/documents/:docId/move)',
           targetParentId: null,
         });
 
-      expect(res.status).toBe(HttpStatus.FORBIDDEN);
+      expect(res.status).toBe(HttpStatus.NOT_FOUND);
     });
 
     it('9. Permission check: workspace VIEWER moving document is blocked with 403 Forbidden', async () => {
@@ -1079,7 +1079,123 @@ describe('Document Move & Reorder Module (PATCH /api/v1/documents/:docId/move)',
       expect(res.body.message).toContain('父级页面不存在或已被删除');
     });
 
-    it('22. LexoRankService.validateCycle works symmetrically for both (docId, path) and (path, docId)', () => {
+    it('22. Moving a non-restricted child out of a restricted ancestor requires boundary ACL management and keeps the restriction', async () => {
+      const { token: ownerToken } = await registerAndLogin('owner-restricted-move@test.com', UserRole.OWNER);
+      const { token: editorToken, user: editor } = await registerAndLogin('editor-restricted-move@test.com');
+
+      const ws = (await request(app.getHttpServer())
+        .post('/api/v1/workspaces')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ name: 'Restricted Move WS', slug: 'restricted-move-ws' })).body.data;
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${ws.id}/members`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ email: editor.email, role: UserRole.EDITOR });
+
+      const boundary = (await request(app.getHttpServer())
+        .post('/api/v1/documents')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ workspaceId: ws.id, title: 'Boundary' })).body.data;
+
+      const child = (await request(app.getHttpServer())
+        .post('/api/v1/documents')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ workspaceId: ws.id, parentId: boundary.id, title: 'Child' })).body.data;
+
+      // Boundary is restricted with READ for editor; child grants EDIT directly.
+      mockDocuments.get(boundary.id).isRestricted = true;
+      mockAcls.set(`${boundary.id}_${editor.id}`, {
+        docId: boundary.id,
+        userId: editor.id,
+        permission: 'READ',
+      });
+      mockAcls.set(`${child.id}_${editor.id}`, {
+        docId: child.id,
+        userId: editor.id,
+        permission: 'EDIT',
+      });
+
+      const denied = await request(app.getHttpServer())
+        .patch(`/api/v1/documents/${child.id}/move`)
+        .set('Authorization', `Bearer ${editorToken}`)
+        .send({ targetParentId: null });
+
+      expect(denied.status).toBe(HttpStatus.FORBIDDEN);
+      expect(denied.body.message).toContain('受限');
+
+      // The boundary creator (OWNER) can migrate the node out; the child must remain restricted.
+      mockAcls.set(`${boundary.id}_${editor.id}`, {
+        docId: boundary.id,
+        userId: editor.id,
+        permission: 'EDIT',
+      });
+
+      const allowed = await request(app.getHttpServer())
+        .patch(`/api/v1/documents/${child.id}/move`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ targetParentId: null });
+
+      expect(allowed.status).toBe(HttpStatus.OK);
+      expect(allowed.body.data.isRestricted).toBe(true);
+      expect(mockDocuments.get(child.id).isRestricted).toBe(true);
+      expect(mockAcls.get(`${child.id}_${editor.id}`)?.permission).toBe('EDIT');
+    });
+
+    it('23. Moving an already restricted child out of an outer restricted boundary keeps its narrower ACL', async () => {
+      const { token: ownerToken } = await registerAndLogin('owner-nested-restricted@test.com', UserRole.OWNER);
+      const { token: editorToken, user: editor } = await registerAndLogin('editor-nested-restricted@test.com');
+      const { user: second } = await registerAndLogin('second-nested-restricted@test.com');
+
+      const ws = (await request(app.getHttpServer())
+        .post('/api/v1/workspaces')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ name: 'Nested Restricted WS', slug: 'nested-restricted-ws' })).body.data;
+
+      for (const [email, role] of [
+        [editor.email, UserRole.EDITOR],
+        [second.email, UserRole.EDITOR],
+      ] as const) {
+        await request(app.getHttpServer())
+          .post(`/api/v1/workspaces/${ws.id}/members`)
+          .set('Authorization', `Bearer ${ownerToken}`)
+          .send({ email, role });
+      }
+
+      const outer = (await request(app.getHttpServer())
+        .post('/api/v1/documents')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ workspaceId: ws.id, title: 'Outer' })).body.data;
+      const inner = (await request(app.getHttpServer())
+        .post('/api/v1/documents')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ workspaceId: ws.id, parentId: outer.id, title: 'Inner' })).body.data;
+
+      mockDocuments.get(outer.id).isRestricted = true;
+      mockAcls.set(`${outer.id}_${editor.id}`, {
+        docId: outer.id, userId: editor.id, permission: 'READ',
+      });
+      mockAcls.set(`${outer.id}_${second.id}`, {
+        docId: outer.id, userId: second.id, permission: 'READ',
+      });
+
+      mockDocuments.get(inner.id).isRestricted = true;
+      mockAcls.set(`${inner.id}_${editor.id}`, {
+        docId: inner.id, userId: editor.id, permission: 'READ',
+      });
+
+      const allowed = await request(app.getHttpServer())
+        .patch(`/api/v1/documents/${inner.id}/move`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ targetParentId: null });
+
+      expect(allowed.status).toBe(HttpStatus.OK);
+      expect(mockDocuments.get(inner.id).isRestricted).toBe(true);
+      expect(mockAcls.get(`${inner.id}_${editor.id}`)?.permission).toBe('READ');
+      expect(mockAcls.get(`${inner.id}_${second.id}`)).toBeUndefined();
+    });
+
+    it('24. LexoRankService.validateCycle works symmetrically for both (docId, path) and (path, docId)', () => {
       const lexoService = app.get(require('../../src/modules/tree/lexorank.service').LexoRankService);
       const docId = 'doc-123';
       const cyclicPath = '/parent-1/doc-123/child-456/';

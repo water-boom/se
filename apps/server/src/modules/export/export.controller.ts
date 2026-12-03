@@ -4,16 +4,12 @@ import {
   Param,
   Query,
   Res,
-  UseGuards,
-} from '@nestjs/common';
+  } from '@nestjs/common';
 import { Response } from 'express';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { ExportService } from './export.service';
 
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard, DocumentPermissionGuard)
 export class ExportController {
   constructor(private readonly exportService: ExportService) {}
 

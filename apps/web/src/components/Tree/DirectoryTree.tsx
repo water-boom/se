@@ -18,6 +18,7 @@ import {
 import { ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
 import { DocEmblemIcon } from '../Editor/emblems';
 import { toast } from 'sonner';
+import { copyTextToClipboard } from '../../lib/clipboard';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -333,7 +334,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
       <div key={node.id} className="relative select-none text-sm font-normal">
         {/* Drop indicator top */}
         {isOver && dropPosition === 'top' && (
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-[var(--nt-accent)] shadow-[0_0_8px_rgba(37,99,235,0.5)] rounded-full z-10 flex items-center justify-between pointer-events-none">
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-[var(--nt-accent)] shadow-[0_0_8px_var(--nt-accent-border)] rounded-full z-10 flex items-center justify-between pointer-events-none">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--nt-accent)] -ml-0.5" />
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--nt-accent)] -mr-0.5" />
           </div>
@@ -366,6 +367,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           {/* Collapse/Expand Toggle */}
           <button
             type="button"
+            aria-label={isExpanded ? '收起子页面' : '展开子页面'}
             onClick={(e) => toggleExpand(node.id, e)}
             className={`w-4 h-4 mr-0.5 flex shrink-0 items-center justify-center text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] rounded ${
               hasChildren ? 'visible' : 'invisible'
@@ -438,11 +440,12 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
           {/* Hover Quick Actions */}
           <div
-            className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-1 transition-opacity flex-shrink-0"
+            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-0.5 ml-1 transition-opacity flex-shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
+              aria-label="新建子页面"
               title="新建子页面"
               disabled={isCreatingDoc}
               onClick={(e) => {
@@ -459,6 +462,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
+                  aria-label="页面操作菜单"
                   title="操作菜单"
                   onClick={(e) => e.stopPropagation()}
                   className="p-0.5 hover:bg-hover rounded text-ink-subtle hover:text-ink"
@@ -483,9 +487,14 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                   <span>重命名 (F2)</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onSelect={() => {
-                    navigator.clipboard?.writeText?.(window.location.href);
-                    toast.success('已复制页面链接');
+                  onSelect={async () => {
+                    const url = `${window.location.origin}${window.location.pathname}?docId=${encodeURIComponent(node.id)}`;
+                    const copied = await copyTextToClipboard(url);
+                    if (copied) {
+                      toast.success('已复制页面链接');
+                    } else {
+                      toast.error('复制失败：请检查浏览器剪贴板权限或复制地址栏链接');
+                    }
                   }}
                 >
                   <Copy size={13} className="text-ink-subtle" />
@@ -541,7 +550,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
         {/* Drop indicator bottom */}
         {isOver && dropPosition === 'bottom' && (
-          <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--nt-accent)] shadow-[0_0_8px_rgba(37,99,235,0.5)] rounded-full z-10 flex items-center justify-between pointer-events-none">
+          <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--nt-accent)] shadow-[0_0_8px_var(--nt-accent-border)] rounded-full z-10 flex items-center justify-between pointer-events-none">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--nt-accent)] -ml-0.5" />
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--nt-accent)] -mr-0.5" />
           </div>

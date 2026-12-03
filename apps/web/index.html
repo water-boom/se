@@ -10,6 +10,7 @@
         if (savedScheme === 'light' || savedScheme === 'dark') {
           document.querySelector('meta[name="color-scheme"]').setAttribute('content', savedScheme);
           document.documentElement.setAttribute('data-theme', savedScheme);
+          document.documentElement.classList.toggle('dark', savedScheme === 'dark');
         }
       } catch (e) {}
     </script>

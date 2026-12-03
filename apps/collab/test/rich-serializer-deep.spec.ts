@@ -3,9 +3,8 @@ import * as Y from 'yjs';
 import {
   astToMarkdown,
   proseMirrorAstToYDoc,
-  xmlFragmentToNodes,
   yDocToProseMirrorAstAndMd,
-} from '../src/serializer';
+} from '../src/serializer.js';
 
 describe('Deep & Robustness Test Suite: Collab Serializer & CRDT Convergence', () => {
   describe('1. Defensive AST to Markdown Transpiler', () => {

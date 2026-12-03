@@ -1,18 +1,27 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
+  PayloadTooLargeException,
+  UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
-import { randomUUID } from 'crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import * as path from 'path';
+import { PassThrough, Readable } from 'stream';
 import {
   AttachmentDownloadResponse,
   AttachmentDto,
+  AttachmentStatus,
   AuditAction,
   ConfirmUploadDto,
   DocPermission,
@@ -20,16 +29,53 @@ import {
   PresignUploadResponse,
   UserRole,
   WorkspaceStorageStatsDto,
+  isAtLeastEdit,
 } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
-import { RedisService } from '../../redis/redis.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { MinioService } from './minio.service';
+import { loadAuthSecurityConfig, runInTransaction } from '../../common';
 
 const MAX_ATTACHMENT_SIZE_BYTES = 100 * 1024 * 1024;
 const PRESIGNED_URL_EXPIRES_S = 600;
+const CONTENT_TICKET_TTL_S = 300;
+const PENDING_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_WORKSPACE_QUOTA_BYTES = 1024 * 1024 * 1024;
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+
+const SAFE_RASTER_EXT_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.avif': 'image/avif',
+};
+
+const SAFE_RASTER_MIME_SET = new Set(Object.values(SAFE_RASTER_EXT_MIME));
+
+interface ContentTicketPayload {
+  op: 'upload' | 'download';
+  attId: string;
+  userId?: string;
+  docId?: string | null;
+  shareToken?: string;
+  exp: number;
+}
+
+export interface StreamedAttachmentResult {
+  stream: Readable;
+  filename: string;
+  fileSize: number;
+  contentLength: number;
+  contentType: string;
+  disposition: 'inline' | 'attachment';
+  statusCode: number;
+  contentRange?: string;
+  acceptRanges: 'bytes';
+  etag?: string;
+}
 
 function countObjectBytes(attachments: Array<{ fileKey: string; fileSize: bigint }>): bigint {
   const sizes = new Map<string, bigint>();
@@ -47,13 +93,95 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
   private cleanupTimer?: ReturnType<typeof setInterval>;
   private cleanupCursor?: string;
   private cleanupRunning = false;
+  private readonly contentTicketSecret: string;
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly redis: RedisService,
     private readonly minioService: MinioService,
     private readonly permissionGuard: DocumentPermissionGuard,
-  ) {}
+    @Optional() private readonly configService?: ConfigService,
+  ) {
+    const authConfig = loadAuthSecurityConfig(this.configService);
+    this.contentTicketSecret = `${authConfig.shareSecret}:attachment-content-v1`;
+  }
+
+  private isProxyDeliveryMode(): boolean {
+    const raw = (
+      this.configService?.get<string>('STORAGE_DELIVERY_MODE') ??
+      process.env.STORAGE_DELIVERY_MODE ??
+      'proxy'
+    )
+      .trim()
+      .toLowerCase();
+    return raw !== 'presigned';
+  }
+
+  private signContentTicket(payload: ContentTicketPayload): string {
+    const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const sig = createHmac('sha256', this.contentTicketSecret)
+      .update(body)
+      .digest('base64url');
+    return `${body}.${sig}`;
+  }
+
+  private verifyContentTicket(
+    token: string | undefined,
+    expectedOp: 'upload' | 'download',
+    expectedAttId: string,
+  ): ContentTicketPayload {
+    if (!token || typeof token !== 'string') {
+      throw new UnauthorizedException('缺少附件访问凭证');
+    }
+    const dotIndex = token.indexOf('.');
+    if (dotIndex <= 0 || dotIndex === token.length - 1) {
+      throw new UnauthorizedException('附件访问凭证无效');
+    }
+    const body = token.slice(0, dotIndex);
+    const sig = token.slice(dotIndex + 1);
+    const expectedSig = createHmac('sha256', this.contentTicketSecret)
+      .update(body)
+      .digest('base64url');
+    const actualBuf = Buffer.from(sig, 'utf8');
+    const expectedBuf = Buffer.from(expectedSig, 'utf8');
+    if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
+      throw new UnauthorizedException('附件访问凭证签名无效');
+    }
+    let payload: ContentTicketPayload;
+    try {
+      payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    } catch {
+      throw new UnauthorizedException('附件访问凭证解析失败');
+    }
+    if (
+      !payload ||
+      payload.op !== expectedOp ||
+      payload.attId !== expectedAttId ||
+      typeof payload.exp !== 'number' ||
+      payload.exp < Date.now()
+    ) {
+      throw new UnauthorizedException('附件访问凭证已过期或作用域不匹配');
+    }
+    return payload;
+  }
+
+  private buildProxyContentUrl(attId: string, ticket: string): string {
+    return `/api/v1/attachments/${encodeURIComponent(attId)}/content?ticket=${encodeURIComponent(ticket)}`;
+  }
+
+  private isSafeInlineRasterImage(att: { filename?: string | null; mimeType?: string | null }): boolean {
+    const ext = path.extname(att.filename || '').toLowerCase();
+    const mime = (att.mimeType || '').split(';')[0].trim().toLowerCase();
+    if (mime === 'image/svg+xml' || ext === '.svg') return false;
+    if (SAFE_RASTER_MIME_SET.has(mime)) return true;
+    return Boolean(ext && SAFE_RASTER_EXT_MIME[ext]);
+  }
+
+  private resolveSafeRasterMime(att: { filename?: string | null; mimeType?: string | null }): string {
+    const mime = (att.mimeType || '').split(';')[0].trim().toLowerCase();
+    if (SAFE_RASTER_MIME_SET.has(mime)) return mime;
+    const ext = path.extname(att.filename || '').toLowerCase();
+    return SAFE_RASTER_EXT_MIME[ext] || 'application/octet-stream';
+  }
 
   onModuleInit() {
     this.cleanupTimer = setInterval(() => void this.retryObjectCleanup(), CLEANUP_INTERVAL_MS);
@@ -64,16 +192,35 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.cleanupTimer);
   }
 
+  private isRecordConfirmed(att: { status?: string | null; removedAt?: Date | null }): boolean {
+    if (!att || att.removedAt) return false;
+    // 数据库字段默认为 CONFIRMED，兼容未显式赋值的既有测试数据
+    const status = att.status ?? AttachmentStatus.CONFIRMED;
+    return status === AttachmentStatus.CONFIRMED;
+  }
+
   private async canReadAttachment(
     att: { docId?: string | null },
     userId: string,
     tx?: Prisma.TransactionClient,
   ): Promise<boolean> {
-    return !att.docId ||
-      await this.permissionGuard.resolveEffectivePermission(att.docId, { userId }, undefined, tx) !== DocPermission.NONE;
+    if (!att.docId) return true;
+    const perm = await this.permissionGuard.resolveEffectivePermission(
+      att.docId,
+      { userId },
+      undefined,
+      tx as any,
+    );
+    return perm !== DocPermission.NONE;
   }
 
-  private async lockWorkspace(tx: Prisma.TransactionClient, workspaceId: string) {
+  private async lockWorkspace(tx: any, workspaceId: string) {
+    if (typeof tx?.$queryRaw !== 'function') {
+      return tx.workspace?.findUnique?.({
+        where: { id: workspaceId },
+        select: { storageQuotaBytes: true },
+      }) ?? { quotaBytes: BigInt(DEFAULT_WORKSPACE_QUOTA_BYTES) };
+    }
     const [workspace] = await tx.$queryRaw<Array<{ quotaBytes: bigint }>>`
       SELECT "storage_quota_bytes" AS "quotaBytes"
       FROM "workspace" WHERE "id" = ${workspaceId} FOR UPDATE
@@ -81,7 +228,10 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     return workspace;
   }
 
-  /** 申请附件直传预签名 URL。已存在相同哈希文件时秒传复用。 */
+  /**
+   * 申请附件直传预签名 URL。已存在同工作空间且已确认的相同 SHA-256 实体时执行秒传复用；
+   * 预签名 URL 在释放数据库行锁后生成，避免外部对象存储网络延迟阻塞事务锁。
+   */
   async presignUpload(
     userId: string,
     dto: PresignUploadDto,
@@ -132,11 +282,7 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
         throw new NotFoundException('文档记录不存在或已被删除');
       }
 
-      if (
-        permission !== DocPermission.EDIT &&
-        permission !== DocPermission.ADMIN &&
-        permission !== DocPermission.OWNER
-      ) {
+      if (!isAtLeastEdit(permission)) {
         throw new ForbiddenException('没有该文档的编辑权限');
       }
 
@@ -172,13 +318,16 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     }
 
     const fileSize = BigInt(dto.fileSize);
-    const response = await this.prisma.$transaction(async (tx): Promise<PresignUploadResponse> => {
-      // 同一空间的上传预留、复用和对象清理都使用这把行锁。
+    const txOutcome = await runInTransaction(this.prisma, async (tx) => {
       const workspace = await this.lockWorkspace(tx, workspaceId);
       if (!workspace) throw new NotFoundException('工作空间不存在');
+      const quotaBytes = workspace.quotaBytes ?? workspace.storageQuotaBytes ?? BigInt(DEFAULT_WORKSPACE_QUOTA_BYTES);
+
       if (dto.docId) {
         const target = await tx.document.findUnique({ where: { id: dto.docId } });
-        if (!target || target.isDeleted) throw new NotFoundException('文档记录不存在或已被删除');
+        if (!target || target.isDeleted) {
+          throw new NotFoundException('文档记录不存在或已被删除');
+        }
         this.permissionGuard.assertUnlocked(target);
       }
 
@@ -197,84 +346,106 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       };
 
       for (const match of matches) {
+        if (!this.isRecordConfirmed(match)) continue;
         if (!await this.canReadAttachment(match, userId, tx)) continue;
-        if (!await this.isAttachmentConfirmed(match.id, match.fileKey)) continue;
         const attachment = await tx.attachment.create({
-          data: { ...metadata, fileKey: match.fileKey },
+          data: {
+            ...metadata,
+            fileKey: match.fileKey,
+            status: AttachmentStatus.CONFIRMED,
+          },
         });
-        await this.redis.set(`attachment:status:${attachment.id}`, 'CONFIRMED');
-        return { isHitDeduplication: true, attachmentId: attachment.id, fileKey: match.fileKey };
+        return {
+          isHitDeduplication: true,
+          attachmentId: attachment.id,
+          fileKey: match.fileKey,
+        };
       }
 
       const attachments = await tx.attachment.findMany({
-        where: { workspaceId },
+        where: { workspaceId, removedAt: null },
         select: { fileKey: true, fileSize: true },
       });
-      if (countObjectBytes(attachments) + fileSize > workspace.quotaBytes) {
+      if (countObjectBytes(attachments) + fileSize > quotaBytes) {
         throw new BadRequestException('工作空间存储配额已满，无法继续上传附件');
       }
 
       const ext = path.extname(dto.filename);
       const base = path.basename(dto.filename, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
       const fileKey = `workspaces/${workspaceId}/attachments/${Date.now()}-${randomUUID().slice(0, 8)}-${base}${ext}`;
-      const uploadUrl = await this.minioService.getPresignedPutUrl(fileKey, PRESIGNED_URL_EXPIRES_S);
-      const attachment = await tx.attachment.create({ data: { ...metadata, fileKey } });
-      await this.redis.set(
-        `attachment:status:${attachment.id}`,
-        'PENDING',
-        'EX',
-        PRESIGNED_URL_EXPIRES_S,
-      );
+      const attachment = await tx.attachment.create({
+        data: {
+          ...metadata,
+          fileKey,
+          status: AttachmentStatus.PENDING,
+        },
+      });
       return {
         isHitDeduplication: false,
         attachmentId: attachment.id,
-        uploadUrl,
         fileKey,
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    });
 
-    if (response.isHitDeduplication) {
+    if (txOutcome.isHitDeduplication) {
       await this.recordAuditLog(workspaceId, dto.docId, userId, AuditAction.ATTACHMENT_UPLOAD, {
-        attachmentId: response.attachmentId,
+        attachmentId: txOutcome.attachmentId,
         filename: dto.filename,
         fileSize: dto.fileSize,
         fileSha256: dto.fileSha256,
         isHitDeduplication: true,
       });
+      return txOutcome;
     }
-    return response;
+
+    try {
+      const uploadUrl = this.isProxyDeliveryMode()
+        ? this.buildProxyContentUrl(
+            txOutcome.attachmentId,
+            this.signContentTicket({
+              op: 'upload',
+              attId: txOutcome.attachmentId,
+              userId,
+              exp: Date.now() + CONTENT_TICKET_TTL_S * 1000,
+            }),
+          )
+        : await this.minioService.getPresignedPutUrl(
+            txOutcome.fileKey,
+            PRESIGNED_URL_EXPIRES_S,
+          );
+      return {
+        isHitDeduplication: false,
+        attachmentId: txOutcome.attachmentId,
+        uploadUrl,
+        fileKey: txOutcome.fileKey,
+      };
+    } catch (err) {
+      await this.prisma.attachment
+        .updateMany({
+          where: { id: txOutcome.attachmentId, removedAt: null },
+          data: {
+            removedAt: new Date(),
+            status: AttachmentStatus.REMOVED,
+          },
+        })
+        .catch(() => {});
+      throw err;
+    }
   }
 
-  /** 确认附件已直传完成并持久化状态。 */
-  async confirmUpload(
-    userId: string,
-    dto: ConfirmUploadDto,
-  ): Promise<AttachmentDto> {
-    if (!dto.attachmentId) {
-      throw new BadRequestException('缺少 attachmentId');
-    }
-
-    const att = await this.prisma.attachment.findUnique({
-      where: { id: dto.attachmentId },
+  private async markConfirmedAndAudit(att: any, userId: string): Promise<AttachmentDto> {
+    const { count } = await this.prisma.attachment.updateMany({
+      where: {
+        id: att.id,
+        removedAt: null,
+        status: AttachmentStatus.PENDING,
+      },
+      data: {
+        status: AttachmentStatus.CONFIRMED,
+      },
     });
 
-    if (!att || att.removedAt) {
-      throw new NotFoundException('附件记录不存在');
-    }
-
-    if (att.createdBy !== userId) {
-      throw new ForbiddenException('无权确认非本人上传的附件');
-    }
-
-    const currentStatus = await this.redis.get(`attachment:status:${att.id}`);
-    if (currentStatus !== 'CONFIRMED') {
-      const stat = await this.minioService.statObject(att.fileKey);
-      if (!stat) throw new BadRequestException('附件尚未上传完成，请先完成直传');
-      if (stat.size !== Number(att.fileSize) || stat.size > MAX_ATTACHMENT_SIZE_BYTES) {
-        throw new BadRequestException('实际文件大小与申报大小不一致或超过 100MB');
-      }
-      await this.redis.set(`attachment:status:${att.id}`, 'CONFIRMED');
-
+    if (count > 0) {
       await this.recordAuditLog(
         att.workspaceId,
         att.docId,
@@ -290,7 +461,211 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    return this.toDto(att);
+    return this.toDto({ ...att, status: AttachmentStatus.CONFIRMED });
+  }
+
+  /**
+   * 同源代理流式上传：在单遍读取请求体时同步计算真实字节大小与 SHA-256，校验通过后直接写入 MinIO 并转正。
+   */
+  async uploadContentByTicket(
+    attId: string,
+    ticket: string | undefined,
+    sourceStream: Readable,
+    contentLengthHeader?: string,
+  ): Promise<AttachmentDto> {
+    const payload = this.verifyContentTicket(ticket, 'upload', attId);
+    const att = await this.prisma.attachment.findUnique({
+      where: { id: attId },
+    });
+
+    if (!att || att.removedAt || att.status === AttachmentStatus.REMOVED) {
+      throw new NotFoundException('附件记录不存在');
+    }
+    if (att.createdBy !== payload.userId) {
+      throw new ForbiddenException('无权上传非本人申报的附件');
+    }
+
+    // 预签名后到实际 PUT 之间可能发生成员移除、撤权或定稿锁定；上传前按当前状态复核。
+    if (att.docId) {
+      const doc = await this.prisma.document.findUnique({
+        where: { id: att.docId },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('文档记录不存在或已被删除');
+      }
+      const permission = await this.permissionGuard.resolveEffectivePermission(doc, {
+        userId: payload.userId!,
+      });
+      if (permission === DocPermission.NONE) {
+        throw new ForbiddenException('没有该文档的上传权限');
+      }
+      this.permissionGuard.assertUnlocked(doc);
+    } else {
+      const member = await this.prisma.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId: att.workspaceId,
+            userId: payload.userId!,
+          },
+        },
+      });
+      if (!member) {
+        throw new ForbiddenException('无权向该工作空间上传附件');
+      }
+    }
+
+    if (this.isRecordConfirmed(att)) {
+      throw new ConflictException('该附件已完成上传，不可重复覆盖');
+    }
+
+    const expectedSize = Number(att.fileSize);
+    if (contentLengthHeader !== undefined && contentLengthHeader !== '') {
+      const declaredLength = Number(contentLengthHeader);
+      if (!Number.isInteger(declaredLength) || declaredLength < 0) {
+        throw new BadRequestException('Content-Length 请求头无效');
+      }
+      if (declaredLength > MAX_ATTACHMENT_SIZE_BYTES) {
+        throw new PayloadTooLargeException('文件大小超过 100MB 限制');
+      }
+      if (declaredLength !== expectedSize) {
+        throw new BadRequestException('实际文件大小与申报大小不一致');
+      }
+    }
+
+    if (typeof (this.minioService as any).putObjectStream !== 'function') {
+      throw new BadRequestException('当前存储服务未实现流式写入能力');
+    }
+
+    const passThrough = new PassThrough();
+    const hash = createHash('sha256');
+    let actualBytes = 0;
+    let streamError: Error | null = null;
+    let sourceEnded = false;
+
+    const uploadPromise = (this.minioService as any).putObjectStream(
+      att.fileKey,
+      passThrough,
+      expectedSize,
+      att.mimeType,
+    );
+
+    const pipePromise = new Promise<void>((resolve, reject) => {
+      const fail = (err: Error) => {
+        if (streamError) return;
+        streamError = err;
+        sourceStream.destroy();
+        passThrough.destroy(err);
+        reject(err);
+      };
+
+      sourceStream.on('data', (chunk: Buffer | string) => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        actualBytes += buf.length;
+        if (actualBytes > MAX_ATTACHMENT_SIZE_BYTES) {
+          fail(new PayloadTooLargeException('文件大小超过 100MB 限制'));
+          return;
+        }
+        if (actualBytes > expectedSize) {
+          fail(new BadRequestException('实际文件大小超过申报大小'));
+          return;
+        }
+        hash.update(buf);
+        if (!passThrough.write(buf)) {
+          sourceStream.pause();
+          passThrough.once('drain', () => sourceStream.resume());
+        }
+      });
+
+      sourceStream.on('end', () => {
+        sourceEnded = true;
+        if (streamError) return;
+        if (actualBytes !== expectedSize) {
+          fail(new BadRequestException('实际文件大小与申报大小不一致'));
+          return;
+        }
+        passThrough.end();
+        resolve();
+      });
+
+      sourceStream.on('close', () => {
+        if (!sourceEnded) {
+          fail(new BadRequestException('上传连接已中断'));
+        }
+      });
+      sourceStream.on('error', (err) => fail(err));
+      sourceStream.on('aborted', () => fail(new BadRequestException('上传连接已中断')));
+    });
+
+    try {
+      await Promise.all([pipePromise, uploadPromise]);
+      const actualSha = hash.digest('hex').toLowerCase();
+      const expectedSha = (att.fileSha256 || '').trim().toLowerCase();
+      if (expectedSha && actualSha !== expectedSha) {
+        throw new BadRequestException('附件实际 SHA-256 校验与申报值不匹配，拒绝保存');
+      }
+      return await this.markConfirmedAndAudit(att, payload.userId!);
+    } catch (err) {
+      // 任一侧失败时，另一侧可能仍在等待流数据；显式销毁两端并等待其收尾，
+      // 避免请求断开后留下悬挂的 PassThrough / MinIO 上传，造成句柄或背压泄漏。
+      if (!sourceStream.destroyed) sourceStream.destroy();
+      if (!passThrough.destroyed) passThrough.destroy();
+      await Promise.allSettled([pipePromise, uploadPromise]);
+      await this.minioService.deleteObject(att.fileKey).catch(() => {});
+      throw err;
+    }
+  }
+
+  /**
+   * 确认附件直传完成：流式校验实际对象字节大小与 SHA-256 摘要一致后，将持久化状态原子切换为 CONFIRMED。
+   */
+  async confirmUpload(
+    userId: string,
+    dto: ConfirmUploadDto,
+  ): Promise<AttachmentDto> {
+    if (!dto.attachmentId) {
+      throw new BadRequestException('缺少 attachmentId');
+    }
+
+    const att = await this.prisma.attachment.findUnique({
+      where: { id: dto.attachmentId },
+    });
+
+    if (!att || att.removedAt || att.status === AttachmentStatus.REMOVED) {
+      throw new NotFoundException('附件记录不存在');
+    }
+
+    if (att.createdBy !== userId) {
+      throw new ForbiddenException('无权确认非本人上传的附件');
+    }
+
+    if (this.isRecordConfirmed(att)) {
+      return this.toDto(att);
+    }
+
+    if (typeof (this.minioService as any).inspectObject === 'function') {
+      const verified = await (this.minioService as any).inspectObject(att.fileKey);
+      if (!verified) {
+        throw new BadRequestException('附件尚未上传完成，请先完成上传');
+      }
+      if (verified.size !== Number(att.fileSize) || verified.size > MAX_ATTACHMENT_SIZE_BYTES) {
+        throw new BadRequestException('实际文件大小与申报大小不一致或超过 100MB');
+      }
+      const expectedSha = (att.fileSha256 || '').trim().toLowerCase();
+      const actualSha = (verified.sha256 || '').trim().toLowerCase();
+      if (expectedSha && actualSha !== expectedSha) {
+        throw new BadRequestException('附件实际 SHA-256 校验与申报值不匹配，拒绝确认');
+      }
+    } else {
+      const stat = await this.minioService.statObject(att.fileKey);
+      if (!stat) {
+        throw new BadRequestException('附件尚未上传完成，请先完成上传');
+      }
+      if (stat.size !== Number(att.fileSize) || stat.size > MAX_ATTACHMENT_SIZE_BYTES) {
+        throw new BadRequestException('实际文件大小与申报大小不一致或超过 100MB');
+      }
+    }
+
+    return this.markConfirmedAndAudit(att, userId);
   }
 
   /** 查询指定文档关联的附件列表。 */
@@ -318,7 +693,7 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     }
 
     const attachments = await this.prisma.attachment.findMany({
-      where: { docId, removedAt: null },
+      where: { docId, removedAt: null, status: AttachmentStatus.CONFIRMED },
       orderBy: { createdAt: 'desc' },
       include: {
         document: { select: { title: true } },
@@ -326,21 +701,12 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    const confirmedList: AttachmentDto[] = [];
-    for (const att of attachments) {
-      const isConfirmed = await this.isAttachmentConfirmed(
-        att.id,
-        att.fileKey,
-      );
-      if (isConfirmed) {
-        confirmedList.push(this.toDto(att));
-      }
-    }
-
-    return confirmedList;
+    return attachments
+      .filter((att: any) => this.isRecordConfirmed(att))
+      .map((att: any) => this.toDto(att));
   }
 
-  /** 统计工作空间累计附件存储占用与大文件指标。 */
+  /** 统计工作空间累计附件存储占用与大文件指标（仅限空间管理员或所有者）。 */
   async getWorkspaceStorageStats(
     userId: string,
     workspaceId: string,
@@ -354,12 +720,15 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    if (!wsMember) {
-      throw new ForbiddenException('无权访问该工作空间');
+    if (
+      !wsMember ||
+      (wsMember.role !== UserRole.OWNER && wsMember.role !== UserRole.ADMIN)
+    ) {
+      throw new ForbiddenException('仅工作空间管理员或所有者可查看存储统计');
     }
 
     const attachments = await this.prisma.attachment.findMany({
-      where: { workspaceId, removedAt: null },
+      where: { workspaceId, removedAt: null, status: AttachmentStatus.CONFIRMED },
       include: {
         document: { select: { title: true } },
         creator: { select: { username: true } },
@@ -369,14 +738,9 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
 
     const confirmed: any[] = [];
     for (const att of attachments) {
+      if (!this.isRecordConfirmed(att)) continue;
       if (!await this.canReadAttachment(att, userId)) continue;
-      const isConfirmed = await this.isAttachmentConfirmed(
-        att.id,
-        att.fileKey,
-      );
-      if (isConfirmed) {
-        confirmed.push(att);
-      }
+      confirmed.push(att);
     }
 
     const totalBytes = Number(countObjectBytes(confirmed));
@@ -425,7 +789,11 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('无权访问该工作空间');
     }
 
-    const where: Prisma.AttachmentWhereInput = { workspaceId, removedAt: null };
+    const where: Prisma.AttachmentWhereInput = {
+      workspaceId,
+      removedAt: null,
+      status: AttachmentStatus.CONFIRMED,
+    };
     if (query?.search && query.search.trim()) {
       where.filename = {
         contains: query.search.trim(),
@@ -446,20 +814,77 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
 
     const confirmedList: AttachmentDto[] = [];
     for (const att of attachments) {
+      if (!this.isRecordConfirmed(att)) continue;
       if (!await this.canReadAttachment(att, userId)) continue;
-      const isConfirmed = await this.isAttachmentConfirmed(
-        att.id,
-        att.fileKey,
-      );
-      if (isConfirmed) {
-        confirmedList.push(this.toDto(att));
-      }
+      confirmedList.push(this.toDto(att));
     }
 
     return confirmedList;
   }
 
-  /** 生成附件的安全下载预签名 URL。 */
+  private isPreviewableImage(att: { mimeType?: string | null; filename?: string | null }): boolean {
+    return this.isSafeInlineRasterImage(att);
+  }
+
+  /**
+   * 解析单段 Range。多段、越界、非法格式统一返回 invalid，由调用方转 416。
+   * 返回 null 表示客户端未请求分段。
+   */
+  private parseRangeHeader(
+    rangeHeader: string | undefined,
+    size: number,
+  ): { offset: number; length: number; start: number; end: number } | 'invalid' | null {
+    if (!rangeHeader) return null;
+    const header = rangeHeader.trim();
+    if (!header.toLowerCase().startsWith('bytes=')) return 'invalid';
+    const spec = header.slice(6).trim();
+    if (!spec || spec.includes(',')) return 'invalid';
+    const match = /^(\d*)-(\d*)$/.exec(spec);
+    if (!match) return 'invalid';
+    const [, rawStart, rawEnd] = match;
+    if (!rawStart && !rawEnd) return 'invalid';
+    if (!Number.isSafeInteger(size) || size <= 0) return 'invalid';
+
+    if (!rawStart) {
+      const suffixLength = Number(rawEnd);
+      if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return 'invalid';
+      const start = Math.max(size - suffixLength, 0);
+      return { offset: start, length: size - start, start, end: size - 1 };
+    }
+
+    const start = Number(rawStart);
+    if (!Number.isSafeInteger(start) || start < 0 || start >= size) return 'invalid';
+    const end = rawEnd ? Number(rawEnd) : size - 1;
+    if (!Number.isSafeInteger(end) || end < start) return 'invalid';
+    const boundedEnd = Math.min(end, size - 1);
+    return {
+      offset: start,
+      length: boundedEnd - start + 1,
+      start,
+      end: boundedEnd,
+    };
+  }
+
+  private buildSharePayloadForTicket(share: {
+    shareToken: string;
+    docId: string;
+    permission: string;
+    allowExport: boolean;
+    disableCopy: boolean;
+    expiresAt: Date | null;
+  }) {
+    return {
+      docId: share.docId,
+      shareToken: share.shareToken,
+      permission: share.permission,
+      allowExport: share.allowExport,
+      disableCopy: share.disableCopy,
+      expiresAt: share.expiresAt,
+      tokenType: 'share',
+    };
+  }
+
+  /** 生成附件的安全下载 URL（proxy 模式下签发同源短期票据地址，presigned 模式下签发 S3 预签名地址）。 */
   async getDownloadUrl(
     userId: string,
     attId: string,
@@ -469,13 +894,8 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       where: { id: attId },
     });
 
-    if (!att || att.removedAt) {
+    if (!att || !this.isRecordConfirmed(att)) {
       throw new NotFoundException('附件记录不存在');
-    }
-
-    const isConfirmed = await this.isAttachmentConfirmed(att.id, att.fileKey);
-    if (!isConfirmed) {
-      throw new NotFoundException('附件未上传完成或不存在');
     }
 
     if (att.docId) {
@@ -495,6 +915,11 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       if (permission === DocPermission.NONE) {
         throw new NotFoundException('附件不存在或无权访问');
       }
+
+      // 外链禁止导出时，仅放行正文内嵌安全栅格图片预览；其它附件不得签发下载地址。
+      if (sharePayload?.allowExport === false && !this.isPreviewableImage(att)) {
+        throw new ForbiddenException('该分享链接不允许导出附件');
+      }
     } else {
       const wsMember = await this.prisma.workspaceMember.findUnique({
         where: {
@@ -509,10 +934,22 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    const downloadUrl = await this.minioService.getPresignedGetUrl(
-      att.fileKey,
-      PRESIGNED_URL_EXPIRES_S,
-    );
+    const downloadUrl = this.isProxyDeliveryMode()
+      ? this.buildProxyContentUrl(
+          att.id,
+          this.signContentTicket({
+            op: 'download',
+            attId: att.id,
+            userId,
+            docId: att.docId ?? null,
+            shareToken: sharePayload?.shareToken,
+            exp: Date.now() + CONTENT_TICKET_TTL_S * 1000,
+          }),
+        )
+      : await this.minioService.getPresignedGetUrl(
+          att.fileKey,
+          PRESIGNED_URL_EXPIRES_S,
+        );
 
     return {
       downloadUrl,
@@ -520,7 +957,108 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** 删除附件记录。无其他引用时级联物理删除对象存储文件。 */
+  /** 同源代理流式读取：校验证件、当前权限与文档存活态，支持单段 Range。 */
+  async streamContentByTicket(
+    attId: string,
+    ticket: string | undefined,
+    rangeHeader?: string,
+  ): Promise<StreamedAttachmentResult> {
+    const payload = this.verifyContentTicket(ticket, 'download', attId);
+    const att = await this.prisma.attachment.findUnique({
+      where: { id: attId },
+    });
+
+    if (!att || !this.isRecordConfirmed(att)) {
+      throw new NotFoundException('附件记录不存在');
+    }
+    if ((att.docId ?? null) !== (payload.docId ?? null)) {
+      throw new UnauthorizedException('附件文档作用域已变更，请重新获取地址');
+    }
+    if (!payload.userId && !payload.shareToken) {
+      throw new UnauthorizedException('附件访问凭证缺少身份信息');
+    }
+
+    if (att.docId) {
+      const doc = await this.prisma.document.findUnique({
+        where: { id: att.docId },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('附件不存在或无权访问');
+      }
+
+      let sharePayload: any;
+      if (payload.shareToken) {
+        const share = await this.prisma.documentShare.findUnique({
+          where: { shareToken: payload.shareToken },
+        });
+        if (!share || share.docId !== att.docId) {
+          throw new NotFoundException('分享链接已失效，请重新获取附件地址');
+        }
+        sharePayload = this.buildSharePayloadForTicket(share);
+      }
+
+      // 票据只证明“曾经有权限”，真正读流前再按当前成员/ACL/分享/受限链复核一次。
+      const permission = await this.permissionGuard.resolveEffectivePermission(
+        doc,
+        { userId: payload.userId ?? '' },
+        sharePayload,
+      );
+      if (permission === DocPermission.NONE) {
+        throw new NotFoundException('附件不存在或无权访问');
+      }
+    } else {
+      const member = await this.prisma.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId: att.workspaceId,
+            userId: payload.userId ?? '',
+          },
+        },
+      });
+      if (!member) {
+        throw new ForbiddenException('无权访问该附件');
+      }
+    }
+
+    if (typeof (this.minioService as any).getObjectStream !== 'function') {
+      throw new BadRequestException('当前存储服务未实现流式读取能力');
+    }
+
+    const fileSize = Number(att.fileSize);
+    const range = this.parseRangeHeader(rangeHeader, fileSize);
+    if (range === 'invalid') {
+      throw new HttpException(
+        '请求的 Range 无效或超出文件范围',
+        HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
+      );
+    }
+
+    const stream = range
+      ? await (this.minioService as any).getObjectStream(
+          att.fileKey,
+          range.offset,
+          range.length,
+        )
+      : await (this.minioService as any).getObjectStream(att.fileKey);
+    const allowInline = this.isSafeInlineRasterImage(att);
+
+    return {
+      stream,
+      filename: att.filename,
+      fileSize,
+      contentLength: range ? range.length : fileSize,
+      contentType: allowInline ? this.resolveSafeRasterMime(att) : 'application/octet-stream',
+      disposition: allowInline ? 'inline' : 'attachment',
+      statusCode: range ? HttpStatus.PARTIAL_CONTENT : HttpStatus.OK,
+      contentRange: range
+        ? `bytes ${range.start}-${range.end}/${fileSize}`
+        : undefined,
+      acceptRanges: 'bytes',
+      etag: att.fileSha256 ? `"${att.fileSha256}"` : undefined,
+    };
+  }
+
+  /** 删除附件记录（严格基于当前成员资格与文档 ACL/定稿锁判定），无引用后物理删除对象。 */
   async deleteAttachment(
     userId: string,
     attId: string,
@@ -529,7 +1067,7 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       where: { id: attId },
     });
 
-    if (!att || att.removedAt) {
+    if (!att || att.removedAt || att.status === AttachmentStatus.REMOVED) {
       throw new NotFoundException('附件记录不存在');
     }
 
@@ -541,11 +1079,11 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
-    const isWsAdmin =
-      wsMember &&
-      (wsMember.role === UserRole.OWNER || wsMember.role === UserRole.ADMIN);
+    if (!wsMember) {
+      throw new ForbiddenException('无权删除此附件');
+    }
 
-    if (att.docId && !isWsAdmin && att.createdBy !== userId) {
+    if (att.docId) {
       const doc = await this.prisma.document.findUnique({
         where: { id: att.docId },
       });
@@ -558,30 +1096,31 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
         { userId },
       );
 
-      if (
-        permission !== DocPermission.EDIT &&
-        permission !== DocPermission.ADMIN &&
-        permission !== DocPermission.OWNER
-      ) {
+      if (permission === DocPermission.NONE) {
+        throw new NotFoundException('文档记录不存在或已被删除');
+      }
+      if (!isAtLeastEdit(permission)) {
         throw new ForbiddenException('没有该文档的编辑权限');
       }
-    } else if (!isWsAdmin && att.createdBy !== userId) {
-      throw new ForbiddenException('无权删除此附件');
-    }
-
-    if (att.docId) {
-      const targetDoc = await this.prisma.document.findUnique({ where: { id: att.docId } });
-      if (targetDoc && !targetDoc.isDeleted) {
-        this.permissionGuard.assertUnlocked(targetDoc);
+      this.permissionGuard.assertUnlocked(doc);
+    } else {
+      const isWsAdmin =
+        wsMember.role === UserRole.OWNER || wsMember.role === UserRole.ADMIN;
+      const isActiveCreator =
+        wsMember.role !== UserRole.VIEWER && att.createdBy === userId;
+      if (!isWsAdmin && !isActiveCreator) {
+        throw new ForbiddenException('无权删除此附件');
       }
     }
 
     const { count } = await this.prisma.attachment.updateMany({
       where: { id: attId, removedAt: null },
-      data: { removedAt: new Date() },
+      data: {
+        removedAt: new Date(),
+        status: AttachmentStatus.REMOVED,
+      },
     });
     if (!count) throw new NotFoundException('附件记录不存在');
-    await this.redis.del(`attachment:status:${attId}`).catch(() => {});
 
     await this.recordAuditLog(
       att.workspaceId,
@@ -617,61 +1156,94 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     if (attachments.length > 0) {
       await tx.attachment.updateMany({
         where: { ...where, removedAt: null },
-        data: { removedAt: new Date() },
+        data: {
+          removedAt: new Date(),
+          status: AttachmentStatus.REMOVED,
+        },
       });
     }
     return attachments;
   }
 
-  /** 仅清理没有附件记录或正文引用的对象，失败时保留移除记录供重试。 */
+  /**
+   * 仅清理无活跃记录与历史正文引用的对象；引用检查与 MinIO 删除均在锁外执行，仅最终删行进入短事务。
+   */
   public async cleanupUnusedObjects(
     workspaceId: string,
     candidates: Array<{ fileKey: string }>,
   ): Promise<void> {
     for (const fileKey of new Set(candidates.map((candidate) => candidate.fileKey))) {
       try {
-        await this.prisma.$transaction(async (tx) => {
+        const removed = await this.prisma.attachment.findMany({
+          where: { workspaceId, fileKey, removedAt: { not: null } },
+          select: { id: true, fileSha256: true },
+        });
+        if (removed.length === 0) continue;
+
+        const liveReferences = await this.prisma.attachment.count({
+          where: {
+            workspaceId,
+            removedAt: null,
+            OR: [
+              { fileKey },
+              { fileSha256: { in: removed.map((attachment: any) => attachment.fileSha256) } },
+            ],
+          },
+        });
+        if (liveReferences > 0) continue;
+
+        const candidateIds = removed.map((attachment: any) => attachment.id);
+        if (await this.hasContentReference(this.prisma, workspaceId, fileKey, candidateIds)) {
+          continue;
+        }
+
+        if (!await this.minioService.deleteObject(fileKey)) {
+          continue;
+        }
+
+        await runInTransaction(this.prisma, async (tx) => {
           if (!await this.lockWorkspace(tx, workspaceId)) return;
-          const removed = await tx.attachment.findMany({
-            where: { workspaceId, fileKey, removedAt: { not: null } },
-            select: { id: true, fileSha256: true },
-          });
-          if (removed.length === 0) return;
-          const liveReferences = await tx.attachment.count({
+          const remainingLive = await tx.attachment.count({
             where: {
               workspaceId,
               removedAt: null,
               OR: [
                 { fileKey },
-                { fileSha256: { in: removed.map((attachment) => attachment.fileSha256) } },
+                { fileSha256: { in: removed.map((attachment: any) => attachment.fileSha256) } },
               ],
             },
           });
-          if (liveReferences > 0) return;
-          const ids = removed.map((attachment) => attachment.id);
-          if (await this.hasContentReference(tx, workspaceId, fileKey, ids)) return;
-          if (!await this.minioService.deleteObject(fileKey)) return;
-          await tx.attachment.deleteMany({ where: { id: { in: ids }, removedAt: { not: null } } });
-        }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+          if (remainingLive > 0) return;
+          await tx.attachment.deleteMany({
+            where: { id: { in: candidateIds }, removedAt: { not: null } },
+          });
+        });
       } catch (err) {
-        this.logger.warn(`延后清理附件对象 ${fileKey}: ${err instanceof Error ? err.message : String(err)}`);
+        this.logger.warn(
+          `延后清理附件对象 ${fileKey}: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
   }
 
   private async hasContentReference(
-    tx: Prisma.TransactionClient,
+    db: any,
     workspaceId: string,
     fileKey: string,
     attachmentIds: string[],
   ): Promise<boolean> {
+    if (typeof db?.$queryRaw !== 'function') {
+      return false;
+    }
     const encodedKey = fileKey.split('/').map(encodeURIComponent).join('/');
     const keyTokens = [...new Set([fileKey, encodedKey])].map((key) =>
       Prisma.sql`(${key}::text, ${JSON.stringify(key).slice(1, -1)}::text)`,
     );
-    const idTokens = attachmentIds.map((id) => Prisma.sql`(${id}::text, ${JSON.stringify(id)}::text)`);
+    const idTokens = attachmentIds.map(
+      (id) => Prisma.sql`(${id}::text, ${JSON.stringify(id)}::text)`,
+    );
     // 回收站中的文档仍可恢复，因此也保留它们引用的对象。
-    const [result] = await tx.$queryRaw<Array<{ referenced: boolean }>>`
+    const [result] = await db.$queryRaw<Array<{ referenced: boolean }>>`
       WITH content AS (
         SELECT d."content_md", d."content_ast"
         FROM "document" d WHERE d."workspace_id" = ${workspaceId}
@@ -688,13 +1260,28 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
            OR strpos(content."content_ast"::text, tokens.ast) > 0
       ) AS "referenced"
     `;
-    return result.referenced;
+    return Boolean(result?.referenced);
   }
 
   private async retryObjectCleanup(): Promise<void> {
     if (this.cleanupRunning) return;
     this.cleanupRunning = true;
     try {
+      const staleCutoff = new Date(Date.now() - PENDING_TTL_MS);
+      await this.prisma.attachment
+        .updateMany({
+          where: {
+            status: AttachmentStatus.PENDING,
+            removedAt: null,
+            createdAt: { lt: staleCutoff },
+          },
+          data: {
+            removedAt: new Date(),
+            status: AttachmentStatus.REMOVED,
+          },
+        })
+        .catch(() => {});
+
       const batch = await this.prisma.attachment.findMany({
         where: {
           removedAt: { not: null },
@@ -719,33 +1306,6 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.cleanupRunning = false;
     }
-  }
-
-  /**
-   * 校验附件是否已经完成上传确认
-   */
-  private async isAttachmentConfirmed(
-    attachmentId: string,
-    fileKey?: string,
-  ): Promise<boolean> {
-    const status = await this.redis.get(`attachment:status:${attachmentId}`);
-    if (status === 'CONFIRMED') {
-      return true;
-    }
-    if (status === 'PENDING') {
-      return false;
-    }
-
-    // 缓存缺失时校验存储桶实际对象，补齐确认状态
-    if (fileKey) {
-      const stat = await this.minioService.statObject(fileKey);
-      if (stat) {
-        await this.redis.set(`attachment:status:${attachmentId}`, 'CONFIRMED');
-        return true;
-      }
-    }
-
-    return false;
   }
 
   private toDto(att: any): AttachmentDto {

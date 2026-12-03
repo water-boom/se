@@ -10,7 +10,7 @@
     "test:e2e": "node scripts/e2e-browser-walkthrough.mjs",
     "test:smoke": "node scripts/functional-smoke.mjs",
     "typecheck": "pnpm -r run typecheck",
-    "lint": "pnpm -r run lint",
+    "preflight": "node scripts/preflight.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\""
   },
   "devDependencies": {

@@ -6,22 +6,20 @@ import {
   Param,
   Post,
   Req,
-  UseGuards,
-} from '@nestjs/common';
+  } from '@nestjs/common';
 import { Request } from 'express';
 import {
   PublicShareMetadata,
   ShareAuthResponse,
   ShareItemDto,
 } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RateLimit } from '../../common/guards/rate-limit.guard';
 import { Public } from '../auth/public.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ShareService } from './share.service';
 import { CreateShareRequestDto, VerifySharePasswordRequestDto } from './share.dto';
 
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard)
 export class ShareController {
   constructor(private readonly shareService: ShareService) {}
 
@@ -60,17 +58,19 @@ export class ShareController {
 
   @Public()
   @Post('shares/:token/verify')
+  @RateLimit({
+    keyPrefix: 'share_verify',
+    limit: 30,
+    windowSeconds: 60,
+    message: '外链验证过于频繁，请稍后再试',
+  })
   async verifySharePassword(
     @Param('token') token: string,
     @Body() dto: VerifySharePasswordRequestDto,
     @Req() req: Request,
   ): Promise<ShareAuthResponse> {
-    const rawIp =
-      (req.headers['x-forwarded-for'] as string) ||
-      req.ip ||
-      req.socket.remoteAddress ||
-      '127.0.0.1';
-    const ip = rawIp.split(',')[0].trim();
+    // Rely on Express trust-proxy setting rather than raw user-controlled X-Forwarded-For headers.
+    const ip = String(req.ip || req.socket?.remoteAddress || '127.0.0.1').trim();
     return this.shareService.verifySharePassword(token, dto.password, ip);
   }
 }

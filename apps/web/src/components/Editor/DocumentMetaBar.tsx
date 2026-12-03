@@ -273,7 +273,9 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
               {lockState.isLocked
                 ? '已定稿归档'
                 : isConnected && isSynced
-                  ? '协同编辑中'
+                  ? isEditorReadOnly
+                    ? '只读浏览'
+                    : '协同编辑中'
                   : '草稿 / 本地缓存'}
             </span>
           </span>
@@ -302,6 +304,7 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                     type="button"
                     onClick={() => onDetachTag(tag.id)}
                     className="ml-0.5 text-ink-subtle hover:text-ink"
+                    aria-label={`移除标签 ${tag.name}`}
                     title="移除标签"
                   >
                     <X size={10} />
@@ -337,6 +340,11 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                           maxLength={50}
                           value={tagName}
                           onChange={(event) => { setTagName(event.target.value); setTagError(''); }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+                              event.preventDefault();
+                            }
+                          }}
                           className="nt-input h-8 min-w-0 flex-1 px-2 text-xs"
                         />
                         <Button size="sm" type="submit" disabled={!tagName.trim() || savingTag}>

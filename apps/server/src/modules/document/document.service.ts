@@ -8,11 +8,15 @@ import {
 import { randomUUID } from 'crypto';
 import {
   AclItemDto,
+  AuditAction,
   DocPermission,
   DocumentDetailResponse,
   DocumentTreeNode,
   SetAclDto,
   UserRole,
+  canManageDocumentAcls,
+  isAtLeastEdit,
+  resolveDocumentAccess,
 } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LexoRankService } from '../tree/lexorank.service';
@@ -20,9 +24,15 @@ import { DocumentPermissionGuard } from './document-permission.guard';
 import { publicDocumentAst } from '../../common/public-document-ast';
 import { SearchService } from '../search/search.service';
 import { RedisService } from '../../redis/redis.service';
+import { AuditService } from '../audit/audit.service';
 import { CreateDocumentRequestDto } from './dto/create-document.dto';
 import { UpdateDocumentTitleRequestDto } from './dto/update-document-title.dto';
 import { MoveDocumentRequestDto } from './dto/move-document.dto';
+import {
+  lockDocumentsForUpdate,
+  lockWorkspaceForUpdate,
+  runInTransaction,
+} from '../../common';
 
 @Injectable()
 export class DocumentService {
@@ -32,9 +42,10 @@ export class DocumentService {
     private readonly permissionGuard: DocumentPermissionGuard,
     @Optional() private readonly searchService?: SearchService,
     @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
-  /** 创建新文档并生成初始版本快照。 */
+  /** 创建新文档并生成初始版本快照（事务串行锁防并发重复 Rank）。 */
   async create(userId: string, dto: CreateDocumentRequestDto): Promise<DocumentDetailResponse> {
     const { workspaceId, parentId, title } = dto;
 
@@ -42,14 +53,15 @@ export class DocumentService {
 
     const docId = randomUUID();
     const targetParentId = parentId && parentId.trim() ? parentId.trim() : null;
-    const treePath = await this.resolveCreateTreePath(workspaceId, targetParentId, docId, userId);
-
     const docTitle = title && title.trim() ? title.trim() : '无标题';
     const contentAst = this.buildInitialContentAst(dto);
     const contentMd = '';
     const currentVersion = 1;
 
-    const createdDoc = await this.prisma.$transaction(async (tx) => {
+    const createdDoc = await runInTransaction(this.prisma, async (tx) => {
+      await lockWorkspaceForUpdate(tx, workspaceId);
+
+      const treePath = await this.resolveCreateTreePath(tx, workspaceId, targetParentId, docId, userId);
       const rank = await this.resolveInitialRank(tx, workspaceId, targetParentId);
 
       const doc = await tx.document.create({
@@ -103,6 +115,20 @@ export class DocumentService {
       { userId },
     );
 
+    await this.auditService
+      ?.recordLog({
+        workspaceId,
+        userId,
+        docId: createdDoc.id,
+        action: AuditAction.DOC_CREATE,
+        details: {
+          title: createdDoc.title,
+          parentId: targetParentId,
+          isRestricted: createdDoc.isRestricted,
+        },
+      })
+      ?.catch?.(() => {});
+
     this.searchService?.syncDocument(createdDoc.id).catch(() => {});
 
     return this.mapToDetailResponse(createdDoc, effectivePermission);
@@ -134,6 +160,7 @@ export class DocumentService {
   }
 
   private async resolveCreateTreePath(
+    tx: any,
     workspaceId: string,
     targetParentId: string | null,
     docId: string,
@@ -143,7 +170,7 @@ export class DocumentService {
       return `/${docId}/`;
     }
 
-    const parent = await this.prisma.document.findUnique({
+    const parent = await tx.document.findUnique({
       where: { id: targetParentId },
     });
     if (!parent || parent.isDeleted) {
@@ -153,7 +180,12 @@ export class DocumentService {
       throw new BadRequestException('父页面不属于该工作空间');
     }
 
-    const parentPerm = await this.permissionGuard.resolveEffectivePermission(parent, { userId });
+    const parentPerm = await this.permissionGuard.resolveEffectivePermission(
+      parent,
+      { userId },
+      undefined,
+      tx,
+    );
     if (parentPerm === DocPermission.NONE) {
       // 无权限时抛 NotFound，避免响应差异暴露文档 ID 存在性
       throw new NotFoundException('父级页面不存在或已被删除');
@@ -259,40 +291,37 @@ export class DocumentService {
     membershipRole: string,
     userId: string,
   ): Promise<any[]> {
-    // 空间所有者拥有全空间文档完全可见性
-    if (membershipRole === UserRole.OWNER) {
+    if (membershipRole === UserRole.OWNER || docs.length === 0) {
       return docs;
     }
 
     const restrictedDocs = docs.filter((d) => d.isRestricted);
-    if (restrictedDocs.length === 0) {
-      return docs;
-    }
+    const allDocIds = docs.map((d) => d.id);
+    const acls =
+      typeof this.prisma.documentAcl?.findMany === 'function'
+        ? await this.prisma.documentAcl.findMany({
+            where: {
+              docId: { in: allDocIds },
+              userId,
+            },
+          })
+        : [];
 
-    const restrictedDocIds = restrictedDocs.map((d) => d.id);
-    const acls = await this.prisma.documentAcl.findMany({
-      where: {
-        docId: { in: restrictedDocIds },
-        userId,
-      },
-    });
-    const allowedAclDocIds = new Set(acls.map((a: any) => a.docId));
-    const restrictedMap = new Map(restrictedDocs.map((d) => [d.id, d]));
+    const aclEntries = (acls || []).map((a: any) => ({
+      docId: a.docId,
+      userId: a.userId ?? userId,
+      permission: a.permission,
+    }));
 
     return docs.filter((doc) => {
-      const pathIds = doc.treePath ? doc.treePath.split('/').filter(Boolean) : [];
-      if (!pathIds.includes(doc.id)) {
-        pathIds.push(doc.id);
-      }
-      const reversePathIds = [...pathIds].reverse();
-      const nearestRestrictedId = reversePathIds.find((id) => restrictedMap.has(id));
-      if (nearestRestrictedId) {
-        const nearestRestricted = restrictedMap.get(nearestRestrictedId);
-        if (!allowedAclDocIds.has(nearestRestrictedId) && nearestRestricted?.createdBy !== userId) {
-          return false;
-        }
-      }
-      return true;
+      const access = resolveDocumentAccess({
+        doc,
+        ancestors: restrictedDocs,
+        workspaceMember: { role: membershipRole },
+        aclEntries,
+        userId,
+      });
+      return access.permission !== DocPermission.NONE;
     });
   }
 
@@ -343,7 +372,7 @@ export class DocumentService {
     return rootNodes;
   }
 
-  /** 获取单篇文档详情及有效权限。外链访问免登录。 */
+  /** 获取单篇文档详情及有效权限。外链访问免登录，内部无权统一 404 防探测。 */
   async findById(
     docId: string,
     userId: string,
@@ -361,129 +390,224 @@ export class DocumentService {
       throw new NotFoundException('文档不存在或已被删除');
     }
 
-    // 外链凭据允许访客免登录查阅
-    const isShareAccess = Boolean(sharePayload && sharePayload.docId === doc.id);
-    if (!isShareAccess) {
-            const membership = await this.prisma.workspaceMember.findUnique({
-        where: {
-          workspaceId_userId: {
-            workspaceId: doc.workspaceId,
-            userId,
-          },
-        },
-      });
-      if (!membership) {
-        throw new ForbiddenException('您不是该工作空间的成员，无权访问');
-      }
-    }
-
-        const permission = await this.permissionGuard.resolveEffectivePermission(
+    const permission = await this.permissionGuard.resolveEffectivePermission(
       doc,
       { userId },
       sharePayload,
     );
     if (permission === DocPermission.NONE) {
-      // 无权限时抛 NotFound，避免响应差异暴露文档 ID 存在性
+      // 无权限时统一抛 NotFound，避免响应差异暴露文档 ID 存在性
       throw new NotFoundException('文档不存在或已被删除');
     }
 
     return this.mapToDetailResponse(doc, permission);
   }
 
-  /** 更新文档标题。他人锁定中时抛 423。 */
+  /** 更新文档标题。他人锁定中或无编辑权限时拦截，无权访问统一 404。 */
   async updateTitle(
     docId: string,
     userId: string,
     dto: UpdateDocumentTitleRequestDto,
   ): Promise<DocumentDetailResponse> {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-      include: {
-        collabState: true,
-        locker: { select: { username: true } },
-        tags: { include: { tag: true } },
-      },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档不存在或已被删除');
-    }
-
-        const membership = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId: doc.workspaceId,
-          userId,
-        },
-      },
-    });
-    if (!membership) {
-      throw new ForbiddenException('您不是该工作空间的成员，无权访问');
-    }
-
-        const permission = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-    if (permission === DocPermission.NONE) {
-      // 无权限时抛 NotFound，避免响应差异暴露文档 ID 存在性
-      throw new NotFoundException('文档不存在或已被删除');
-    }
-    if (permission === DocPermission.READ) {
-      throw new ForbiddenException('只读权限无法修改文档标题');
-    }
-
-    this.permissionGuard.assertUnlocked(doc);
-
     const title = dto.title?.trim();
     if (!title) {
       throw new BadRequestException('文档标题不能为空');
     }
 
-    const updated = await this.prisma.document.update({
-      where: { id: docId },
-      data: {
-        title,
-      },
+    const result = await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
+
+      const doc = await tx.document.findUnique({
+        where: { id: docId },
+        include: {
+          collabState: true,
+          locker: { select: { username: true } },
+          tags: { include: { tag: true } },
+        },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('文档不存在或已被删除');
+      }
+
+      const permission = await this.permissionGuard.resolveEffectivePermission(
+        doc,
+        { userId },
+        undefined,
+        tx,
+      );
+      if (permission === DocPermission.NONE) {
+        throw new NotFoundException('文档不存在或已被删除');
+      }
+      if (!isAtLeastEdit(permission)) {
+        throw new ForbiddenException('只读权限无法修改文档标题');
+      }
+
+      this.permissionGuard.assertUnlocked(doc);
+
+      const updated = await tx.document.update({
+        where: { id: docId },
+        data: { title },
+        include: {
+          collabState: true,
+          locker: { select: { username: true } },
+          tags: { include: { tag: true } },
+        },
+      });
+      return { updated, permission, workspaceId: doc.workspaceId, oldTitle: doc.title };
     });
+
+    await this.auditService
+      ?.recordLog({
+        workspaceId: result.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.DOC_TITLE_UPDATE,
+        details: { oldTitle: result.oldTitle, newTitle: title },
+      })
+      ?.catch?.(() => {});
 
     this.searchService?.syncDocument(docId).catch(() => {});
 
-    return this.mapToDetailResponse(updated, permission);
+    return this.mapToDetailResponse(result.updated, result.permission);
   }
 
-  /** 跨级迁移文档位置，更新排序权重与子树物化路径。校验防环与锁定态。 */
+  /** 跨级迁移文档位置，在单事务锁内完成防环、定稿锁、重排与物化路径更新。 */
   async move(
     docId: string,
     userId: string,
     dto: MoveDocumentRequestDto,
   ): Promise<DocumentDetailResponse> {
-    const { doc, membership } = await this.assertDocumentAccessible(docId, userId);
+    const { doc, membershipRole } = await this.assertDocumentAccessible(docId, userId);
 
     const targetParentId =
       dto.targetParentId && dto.targetParentId.trim() ? dto.targetParentId.trim() : null;
 
-    const targetParent = await this.validateMoveTargetParent(
-      doc,
-      targetParentId,
-      userId,
-      membership.role,
-    );
+    const updatedDoc = await runInTransaction(this.prisma, async (tx) => {
+      await lockWorkspaceForUpdate(tx, doc.workspaceId);
+      await lockDocumentsForUpdate(tx, [docId, ...(targetParentId ? [targetParentId] : [])]);
 
-    const oldTreePath =
-      doc.treePath && doc.treePath.startsWith('/')
-        ? doc.treePath.endsWith('/')
-          ? doc.treePath
-          : `${doc.treePath}/`
-        : `/${docId}/`;
+      const freshDoc = await tx.document.findUnique({
+        where: { id: docId },
+        include: {
+          collabState: true,
+          locker: { select: { username: true } },
+          tags: { include: { tag: true } },
+        },
+      });
+      if (!freshDoc || freshDoc.isDeleted) {
+        throw new NotFoundException('文档不存在或已被删除');
+      }
 
-    await this.assertDocumentAndSubtreeUnlocked(doc, oldTreePath, userId);
+      const targetParent = await this.validateMoveTargetParent(
+        tx,
+        freshDoc,
+        targetParentId,
+        userId,
+        membershipRole,
+      );
 
-    const parentPath = targetParent
-      ? targetParent.treePath.endsWith('/')
-        ? targetParent.treePath
-        : `${targetParent.treePath}/`
-      : '/';
-    const newTreePath = targetParent ? `${parentPath}${docId}/` : `/${docId}/`;
+      const oldTreePath =
+        freshDoc.treePath && freshDoc.treePath.startsWith('/')
+          ? freshDoc.treePath.endsWith('/')
+            ? freshDoc.treePath
+            : `${freshDoc.treePath}/`
+          : `/${docId}/`;
 
-    const updatedDoc = await this.prisma.$transaction(async (tx) => {
-      return this.executeMoveTransaction(tx, doc, targetParentId, newTreePath, oldTreePath, dto);
+      // 锁定待迁移子树，避免移动过程中子孙节点被并发加锁
+      const subtreeRows = await tx.document.findMany({
+        where: {
+          workspaceId: freshDoc.workspaceId,
+          treePath: { startsWith: oldTreePath },
+        },
+        select: { id: true },
+      });
+      await lockDocumentsForUpdate(tx, [
+        docId,
+        ...(targetParentId ? [targetParentId] : []),
+        ...(subtreeRows || []).map((row: any) => row.id),
+      ]);
+
+      await this.assertDocumentAndSubtreeUnlocked(tx, freshDoc, oldTreePath);
+
+      const parentPath = targetParent
+        ? targetParent.treePath.endsWith('/')
+          ? targetParent.treePath
+          : `${targetParent.treePath}/`
+        : '/';
+      const newTreePath = targetParent ? `${parentPath}${docId}/` : `/${docId}/`;
+
+      // 若节点将脱离原受限祖先边界，必须由边界 ACL 管理者显式放行；
+      // 放行后节点自身转为受限并复制边界白名单，避免“移出即解密”。
+      const inheritance = await this.permissionGuard.findRestrictedInheritance(
+        freshDoc,
+        tx,
+      );
+      const boundaryPath = inheritance
+        ? inheritance.boundary.treePath.endsWith('/')
+          ? inheritance.boundary.treePath
+          : `${inheritance.boundary.treePath}/`
+        : null;
+      const targetInsideBoundary = Boolean(
+        inheritance &&
+          targetParent &&
+          boundaryPath &&
+          (targetParent.treePath.endsWith('/')
+            ? targetParent.treePath
+            : `${targetParent.treePath}/`
+          ).startsWith(boundaryPath),
+      );
+
+      let restrictionApplied = false;
+      // 已经是独立受限边界的节点保留自己的（更窄的）白名单；否则从外层边界
+      // 移出时会被外层白名单覆盖，可能意外放宽子文档权限。
+      if (inheritance && !targetInsideBoundary && !freshDoc.isRestricted) {
+        const boundaryPermission = await this.permissionGuard.resolveEffectivePermission(
+          inheritance.boundaryId,
+          { userId },
+          undefined,
+          tx,
+        );
+        if (
+          !canManageDocumentAcls(
+            boundaryPermission,
+            inheritance.boundary.createdBy,
+            userId,
+            false,
+          )
+        ) {
+          throw new ForbiddenException(
+            '仅受限边界的管理者可将文档移出该受限范围',
+          );
+        }
+        await this.permissionGuard.applyRestrictedInheritance(
+          tx,
+          freshDoc.id,
+          inheritance,
+          { replaceAcls: true },
+        );
+        restrictionApplied = true;
+      }
+
+      const moved = await this.executeMoveTransaction(
+        tx,
+        freshDoc,
+        targetParentId,
+        newTreePath,
+        oldTreePath,
+        dto,
+      );
+
+      // 节点转为受限后，原有外链不能再绕过新的边界
+      if (
+        (restrictionApplied || freshDoc.isRestricted) &&
+        typeof tx.documentShare?.deleteMany === 'function'
+      ) {
+        await tx.documentShare.deleteMany({
+          where: { docId: { in: moved.movedIds } },
+        });
+      }
+
+      return { ...moved, restrictionApplied };
     });
 
     const effectivePermission = await this.permissionGuard.resolveEffectivePermission(
@@ -491,7 +615,26 @@ export class DocumentService {
       { userId },
     );
 
+    await this.auditService
+      ?.recordLog({
+        workspaceId: doc.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.DOC_MOVE,
+        details: {
+          targetParentId,
+          movedIds: updatedDoc.movedIds,
+        },
+      })
+      ?.catch?.(() => {});
+
     this.searchService?.syncDocuments(updatedDoc.movedIds).catch(() => {});
+    this.redis
+      ?.publish(
+        'channel:doc:acl_changed',
+        JSON.stringify({ docId, affectedDocIds: updatedDoc.movedIds }),
+      )
+      ?.catch?.(() => {});
 
     return this.mapToDetailResponse(updatedDoc.current, effectivePermission);
   }
@@ -509,6 +652,14 @@ export class DocumentService {
       throw new NotFoundException('文档不存在或已被删除');
     }
 
+    const currentPerm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
+    if (currentPerm === DocPermission.NONE) {
+      throw new NotFoundException('文档不存在或已被删除');
+    }
+    if (!isAtLeastEdit(currentPerm)) {
+      throw new ForbiddenException('只读权限无法移动文档');
+    }
+
     const membership = await this.prisma.workspaceMember.findUnique({
       where: {
         workspaceId_userId: {
@@ -517,23 +668,12 @@ export class DocumentService {
         },
       },
     });
-    if (!membership) {
-      throw new ForbiddenException('您不是该工作空间的成员，无权访问');
-    }
 
-    const currentPerm = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-    if (currentPerm === DocPermission.NONE) {
-      // 无权限时抛 NotFound，避免响应差异暴露文档 ID 存在性
-      throw new NotFoundException('文档不存在或已被删除');
-    }
-    if (currentPerm === DocPermission.READ) {
-      throw new ForbiddenException('只读权限无法移动文档');
-    }
-
-    return { doc, membership };
+    return { doc, membershipRole: membership?.role || '' };
   }
 
   private async validateMoveTargetParent(
+    tx: any,
     doc: any,
     targetParentId: string | null,
     userId: string,
@@ -550,7 +690,7 @@ export class DocumentService {
       return null;
     }
 
-    const targetParent = await this.prisma.document.findUnique({
+    const targetParent = await tx.document.findUnique({
       where: { id: targetParentId },
     });
     if (!targetParent || targetParent.isDeleted) {
@@ -563,9 +703,12 @@ export class DocumentService {
 
     this.lexoRankService.validateCycle(doc.id, targetParent.treePath);
 
-    const targetParentPerm = await this.permissionGuard.resolveEffectivePermission(targetParent, {
-      userId,
-    });
+    const targetParentPerm = await this.permissionGuard.resolveEffectivePermission(
+      targetParent,
+      { userId },
+      undefined,
+      tx,
+    );
     if (targetParentPerm === DocPermission.NONE) {
       throw new NotFoundException('目标父级页面不存在或已被删除');
     }
@@ -576,10 +719,10 @@ export class DocumentService {
     return targetParent;
   }
 
-  private async assertDocumentAndSubtreeUnlocked(doc: any, oldTreePath: string, _userId: string) {
+  private async assertDocumentAndSubtreeUnlocked(tx: any, doc: any, oldTreePath: string) {
     this.permissionGuard.assertUnlocked(doc);
 
-    const subtreeDocs = await this.prisma.document.findMany({
+    const subtreeDocs = await tx.document.findMany({
       where: {
         workspaceId: doc.workspaceId,
         treePath: {
@@ -596,7 +739,7 @@ export class DocumentService {
       },
     });
 
-    if (subtreeDocs.some((d) => d.isLocked)) {
+    if (subtreeDocs.some((d: any) => d.isLocked)) {
       throw new ForbiddenException('当前文档或其子孙节点处于定稿锁定状态，禁止移动');
     }
   }
@@ -638,6 +781,11 @@ export class DocumentService {
         parentId: targetParentId,
         rank: newRank,
         treePath: newTreePath,
+      },
+      include: {
+        collabState: true,
+        locker: { select: { username: true } },
+        tags: { include: { tag: true } },
       },
     });
 
@@ -730,64 +878,83 @@ export class DocumentService {
     meta: { icon?: string | null; cover?: string | null },
     sharePayload?: any,
   ): Promise<DocumentDetailResponse> {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: docId },
-      include: {
-        collabState: true,
-        locker: { select: { username: true } },
-        tags: { include: { tag: true } },
-      },
-    });
-    if (!doc || doc.isDeleted) {
-      throw new NotFoundException('文档记录不存在或已被删除');
-    }
+    const result = await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
 
-    const permission = await this.permissionGuard.resolveEffectivePermission(
-      doc,
-      { userId },
-      sharePayload,
-    );
-
-    if (
-      permission !== DocPermission.EDIT &&
-      permission !== DocPermission.ADMIN &&
-      permission !== DocPermission.OWNER
-    ) {
-      throw new ForbiddenException('没有该文档的编辑权限');
-    }
-
-    this.permissionGuard.assertUnlocked(doc);
-
-    const cleanedAst =
-      doc.contentAst && typeof doc.contentAst === 'object'
-        ? { ...(doc.contentAst as Record<string, any>) }
-        : undefined;
-    if (cleanedAst?.meta) {
-      const nextLegacyMeta = { ...cleanedAst.meta };
-      if (meta.icon !== undefined) delete nextLegacyMeta.icon;
-      if (meta.cover !== undefined) delete nextLegacyMeta.cover;
-      if (Object.keys(nextLegacyMeta).length === 0) {
-        delete cleanedAst.meta;
-      } else {
-        cleanedAst.meta = nextLegacyMeta;
+      const doc = await tx.document.findUnique({
+        where: { id: docId },
+        include: {
+          collabState: true,
+          locker: { select: { username: true } },
+          tags: { include: { tag: true } },
+        },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('文档记录不存在或已被删除');
       }
-    }
 
-    const updatedDoc = await this.prisma.document.update({
-      where: { id: docId },
-      data: {
-        ...(meta.icon !== undefined && { icon: meta.icon || null }),
-        ...(meta.cover !== undefined && { cover: meta.cover || null }),
-        ...(cleanedAst && { contentAst: cleanedAst }),
-      },
-      include: {
-        collabState: true,
-        locker: { select: { username: true } },
-        tags: { include: { tag: true } },
-      },
+      const permission = await this.permissionGuard.resolveEffectivePermission(
+        doc,
+        { userId },
+        sharePayload,
+        tx,
+      );
+
+      if (permission === DocPermission.NONE) {
+        throw new NotFoundException('文档记录不存在或已被删除');
+      }
+      if (!isAtLeastEdit(permission)) {
+        throw new ForbiddenException('没有该文档的编辑权限');
+      }
+
+      this.permissionGuard.assertUnlocked(doc);
+
+      const cleanedAst =
+        doc.contentAst && typeof doc.contentAst === 'object'
+          ? { ...(doc.contentAst as Record<string, any>) }
+          : undefined;
+      if (cleanedAst?.meta) {
+        const nextLegacyMeta = { ...cleanedAst.meta };
+        if (meta.icon !== undefined) delete nextLegacyMeta.icon;
+        if (meta.cover !== undefined) delete nextLegacyMeta.cover;
+        if (Object.keys(nextLegacyMeta).length === 0) {
+          delete cleanedAst.meta;
+        } else {
+          cleanedAst.meta = nextLegacyMeta;
+        }
+      }
+
+      const updatedDoc = await tx.document.update({
+        where: { id: docId },
+        data: {
+          ...(meta.icon !== undefined && { icon: meta.icon || null }),
+          ...(meta.cover !== undefined && { cover: meta.cover || null }),
+          ...(cleanedAst && { contentAst: cleanedAst }),
+        },
+        include: {
+          collabState: true,
+          locker: { select: { username: true } },
+          tags: { include: { tag: true } },
+        },
+      });
+
+      return { updatedDoc, permission, workspaceId: doc.workspaceId };
     });
 
-    return this.mapToDetailResponse(updatedDoc, permission);
+    await this.auditService
+      ?.recordLog({
+        workspaceId: result.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.DOC_META_UPDATE,
+        details: {
+          icon: meta.icon,
+          cover: meta.cover !== undefined ? '[updated]' : undefined,
+        },
+      })
+      ?.catch?.(() => {});
+
+    return this.mapToDetailResponse(result.updatedDoc, result.permission);
   }
 
   async getAcls(
@@ -809,6 +976,9 @@ export class DocumentService {
     const permission = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
     if (permission === DocPermission.NONE) {
       throw new NotFoundException('文档记录不存在或已被删除');
+    }
+    if (!isAtLeastEdit(permission)) {
+      throw new ForbiddenException('只读成员无权查看文档权限白名单');
     }
 
     const acls = await this.prisma.documentAcl.findMany({
@@ -849,12 +1019,80 @@ export class DocumentService {
     }
 
     const permission = await this.permissionGuard.resolveEffectivePermission(doc, { userId });
-    if (permission !== DocPermission.OWNER && permission !== DocPermission.ADMIN &&
-        !(doc.createdBy === userId && permission === DocPermission.EDIT)) {
+    if (permission === DocPermission.NONE) {
+      throw new NotFoundException('文档记录不存在或已被删除');
+    }
+    if (!canManageDocumentAcls(permission, doc.createdBy, userId, false)) {
       throw new ForbiddenException('仅管理员或文档所有者可配置权限门控');
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    const normalizedWhitelist: Array<{ userId: string; permission: 'READ' | 'EDIT' }> = [];
+    const seenUsers = new Set<string>();
+    for (const entry of dto.whitelist || []) {
+      const targetUserId = entry.userId?.trim();
+      if (!targetUserId || seenUsers.has(targetUserId)) continue;
+      seenUsers.add(targetUserId);
+      normalizedWhitelist.push({
+        userId: targetUserId,
+        permission: entry.permission?.toUpperCase() === 'EDIT' ? 'EDIT' : 'READ',
+      });
+    }
+
+    if (normalizedWhitelist.length > 0) {
+      const targetIds = normalizedWhitelist.map((w) => w.userId);
+      let validUserIds = new Set<string>();
+      if (typeof (this.prisma.workspaceMember as any)?.findMany === 'function') {
+        const members = await (this.prisma.workspaceMember as any).findMany({
+          where: {
+            workspaceId: doc.workspaceId,
+            userId: { in: targetIds },
+          },
+          select: { userId: true },
+        });
+        validUserIds = new Set((members || []).map((m: any) => m.userId));
+      } else {
+        for (const targetId of targetIds) {
+          const member = await this.prisma.workspaceMember.findUnique({
+            where: {
+              workspaceId_userId: {
+                workspaceId: doc.workspaceId,
+                userId: targetId,
+              },
+            },
+          });
+          if (member) validUserIds.add(targetId);
+        }
+      }
+      const outsider = targetIds.find((id) => !validUserIds.has(id));
+      if (outsider) {
+        throw new BadRequestException('白名单中存在非当前工作空间成员的用户');
+      }
+    }
+
+    if (
+      dto.isRestricted &&
+      doc.createdBy === userId &&
+      permission === DocPermission.EDIT &&
+      !normalizedWhitelist.some((entry) => entry.userId === userId)
+    ) {
+      normalizedWhitelist.push({ userId, permission: 'EDIT' });
+    }
+
+    const normalizedTreePath =
+      doc.treePath && doc.treePath.endsWith('/') ? doc.treePath : `${doc.treePath}/`;
+
+    const syncDocIds = await runInTransaction(this.prisma, async (tx) => {
+      await lockDocumentsForUpdate(tx, [docId]);
+
+      const freshDoc = await tx.document.findUnique({
+        where: { id: docId },
+        select: { id: true, isDeleted: true, isLocked: true },
+      });
+      if (!freshDoc || freshDoc.isDeleted) {
+        throw new NotFoundException('文档记录不存在或已被删除');
+      }
+      this.permissionGuard.assertUnlocked(freshDoc);
+
       await tx.document.update({
         where: { id: docId },
         data: { isRestricted: dto.isRestricted },
@@ -864,43 +1102,58 @@ export class DocumentService {
         where: { docId },
       });
 
-      const whitelist = [...(dto.whitelist || [])];
-      if (dto.isRestricted && doc.createdBy === userId && permission === DocPermission.EDIT &&
-          !whitelist.some((entry) => entry.userId === userId)) {
-        whitelist.push({ userId, permission: 'EDIT' });
-      }
-      if (whitelist.length > 0) {
+      if (normalizedWhitelist.length > 0) {
         await tx.documentAcl.createMany({
-          data: whitelist.map((w) => ({
+          data: normalizedWhitelist.map((w) => ({
             docId,
             userId: w.userId,
             permission: w.permission,
           })),
         });
       }
-    });
 
-    const normalizedTreePath = doc.treePath && doc.treePath.endsWith('/')
-      ? doc.treePath
-      : `${doc.treePath}/`;
-
-    const treeDocs = await this.prisma.document.findMany({
-      where: {
-        workspaceId: doc.workspaceId,
-        treePath: {
-          startsWith: normalizedTreePath,
+      const treeDocs = await tx.document.findMany({
+        where: {
+          workspaceId: doc.workspaceId,
+          treePath: {
+            startsWith: normalizedTreePath,
+          },
+          isDeleted: false,
         },
-        isDeleted: false,
-      },
-      select: { id: true },
+        select: { id: true },
+      });
+      const affectedIds = (treeDocs || []).map((d: any) => d.id);
+      if (!affectedIds.includes(docId)) {
+        affectedIds.push(docId);
+      }
+
+      // 受限页面及其隔离子树禁用公开外链，开启受限时立即清除历史外链凭据
+      if (dto.isRestricted && typeof tx.documentShare?.deleteMany === 'function') {
+        await tx.documentShare.deleteMany({
+          where: { docId: { in: affectedIds } },
+        });
+      }
+
+      return affectedIds;
     });
-    const syncDocIds = treeDocs.map((d) => d.id);
-    if (!syncDocIds.includes(docId)) {
-      syncDocIds.push(docId);
-    }
+
+    await this.auditService
+      ?.recordLog({
+        workspaceId: doc.workspaceId,
+        userId,
+        docId,
+        action: AuditAction.ACL_CHANGE,
+        details: {
+          isRestricted: dto.isRestricted,
+          whitelistCount: normalizedWhitelist.length,
+        },
+      })
+      ?.catch?.(() => {});
 
     this.searchService?.syncDocuments(syncDocIds).catch(() => {});
-    this.redis?.publish('channel:doc:acl_changed', JSON.stringify({ docId, affectedDocIds: syncDocIds })).catch(() => {});
+    this.redis
+      ?.publish('channel:doc:acl_changed', JSON.stringify({ docId, affectedDocIds: syncDocIds }))
+      ?.catch?.(() => {});
 
     return this.getAcls(docId, userId);
   }

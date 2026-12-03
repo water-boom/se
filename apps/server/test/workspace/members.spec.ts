@@ -732,32 +732,49 @@ describe('Workspace Members Module (RBAC, Invitations, Role Updates & Eviction)'
     });
   });
 
-  describe('Edge Cases & Defense-in-Depth Verification', () => {
-    let secondOwnerUser: any;
-    let secondOwnerMemberId = '';
-    let tokenSecondOwner = '';
+  describe('Edge Cases & Strict Single-OWNER Invariant', () => {
+    let secondAdminId = '';
+    let secondAdminUser: any;
+    let tokenSecondAdmin = '';
 
     beforeAll(async () => {
-      // Register a second owner candidate
       const res = await authService.register({
-        email: 'second-owner@syncnote.local',
+        email: 'second-admin@syncnote.local',
         password: 'Password123!',
-        username: 'SecondOwner',
+        username: 'SecondAdmin',
       });
-      secondOwnerUser = res.user;
-      tokenSecondOwner = res.tokens.accessToken;
+      secondAdminUser = res.user;
+      tokenSecondAdmin = res.tokens.accessToken;
 
-      // Primary owner promotes second user directly to OWNER
       const inviteRes = await request(app.getHttpServer())
         .post(`/api/v1/workspaces/${workspaceId}/members`)
         .set('Authorization', `Bearer ${tokenOwner}`)
         .send({
-          email: 'second-owner@syncnote.local',
-          role: UserRole.OWNER,
+          email: 'second-admin@syncnote.local',
+          role: UserRole.ADMIN,
         })
         .expect(HttpStatus.CREATED);
 
-      secondOwnerMemberId = inviteRes.body.data.id;
+      secondAdminId = inviteRes.body.data.id;
+    });
+
+    it('strictly forbids inviting or promoting a second OWNER without transferOwner (403 Forbidden)', async () => {
+      await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${workspaceId}/members`)
+        .set('Authorization', `Bearer ${tokenOwner}`)
+        .send({
+          email: 'outsider@syncnote.local',
+          role: UserRole.OWNER,
+        })
+        .expect(HttpStatus.FORBIDDEN);
+
+      await request(app.getHttpServer())
+        .patch(`/api/v1/workspaces/${workspaceId}/members/${secondAdminId}`)
+        .set('Authorization', `Bearer ${tokenOwner}`)
+        .send({
+          role: UserRole.OWNER,
+        })
+        .expect(HttpStatus.FORBIDDEN);
     });
 
     it('rejects duplicate member invite even with different casing or trailing spaces (409 Conflict)', async () => {
@@ -765,7 +782,7 @@ describe('Workspace Members Module (RBAC, Invitations, Role Updates & Eviction)'
         .post(`/api/v1/workspaces/${workspaceId}/members`)
         .set('Authorization', `Bearer ${tokenOwner}`)
         .send({
-          email: '   SECOND-OWNER@syncnote.local   ',
+          email: '   SECOND-ADMIN@syncnote.local   ',
         })
         .expect(HttpStatus.CONFLICT);
 
@@ -773,58 +790,45 @@ describe('Workspace Members Module (RBAC, Invitations, Role Updates & Eviction)'
       expect(res.body.message).toContain('已是工作空间成员');
     });
 
-    it('second Owner CANNOT demote the Primary Owner (creator) (403 Forbidden)', async () => {
+    it('Admin CANNOT demote or remove the Owner (403 Forbidden)', async () => {
       const primaryOwnerMember = Array.from(mockMembers.values()).find(
         (m) => m.userId === userOwner.id && m.workspaceId === workspaceId,
       );
 
-      const res = await request(app.getHttpServer())
+      await request(app.getHttpServer())
         .patch(`/api/v1/workspaces/${workspaceId}/members/${primaryOwnerMember.id}`)
-        .set('Authorization', `Bearer ${tokenSecondOwner}`)
-        .send({
-          role: UserRole.ADMIN,
-        })
+        .set('Authorization', `Bearer ${tokenSecondAdmin}`)
+        .send({ role: UserRole.ADMIN })
         .expect(HttpStatus.FORBIDDEN);
 
-      expect(res.body.code).toBe(HttpStatus.FORBIDDEN);
-      expect(res.body.message).toContain('不可修改空间创建者');
-    });
-
-    it('second Owner CANNOT remove the Primary Owner (403 Forbidden)', async () => {
-      const primaryOwnerMember = Array.from(mockMembers.values()).find(
-        (m) => m.userId === userOwner.id && m.workspaceId === workspaceId,
-      );
-
-      const res = await request(app.getHttpServer())
+      await request(app.getHttpServer())
         .delete(`/api/v1/workspaces/${workspaceId}/members/${primaryOwnerMember.id}`)
-        .set('Authorization', `Bearer ${tokenSecondOwner}`)
+        .set('Authorization', `Bearer ${tokenSecondAdmin}`)
         .expect(HttpStatus.FORBIDDEN);
-
-      expect(res.body.code).toBe(HttpStatus.FORBIDDEN);
-      expect(res.body.message).toContain('不可移除空间所有者');
     });
 
-    it('Primary Owner self-demoting transfers primary ownership to the remaining Owner', async () => {
-      const primaryOwnerMember = Array.from(mockMembers.values()).find(
-        (m) => m.userId === userOwner.id && m.workspaceId === workspaceId,
-      );
-
+    it('Primary Owner transfers ownership atomically via transfer-owner and becomes ADMIN', async () => {
       const res = await request(app.getHttpServer())
-        .patch(`/api/v1/workspaces/${workspaceId}/members/${primaryOwnerMember.id}`)
+        .post(`/api/v1/workspaces/${workspaceId}/transfer-owner`)
         .set('Authorization', `Bearer ${tokenOwner}`)
-        .send({
-          role: UserRole.ADMIN,
-        })
+        .send({ targetUserId: secondAdminUser.id })
         .expect(HttpStatus.OK);
 
       expect(res.body.code).toBe(0);
-      expect(res.body.data.role).toBe(UserRole.ADMIN);
+      expect(res.body.data.newOwnerId).toBe(secondAdminUser.id);
 
-      // Verify workspace.ownerId has transitioned to secondOwnerUser.id
       const wsDetails = await mockPrismaService.workspace.findUnique({
         where: { id: workspaceId },
       });
-      expect(wsDetails.ownerId).toBe(secondOwnerUser.id);
+      expect(wsDetails.ownerId).toBe(secondAdminUser.id);
+
+      const listRes = await request(app.getHttpServer())
+        .get(`/api/v1/workspaces/${workspaceId}/members`)
+        .set('Authorization', `Bearer ${tokenSecondAdmin}`)
+        .expect(HttpStatus.OK);
+      const owners = listRes.body.data.filter((m: any) => m.role === UserRole.OWNER);
+      expect(owners).toHaveLength(1);
+      expect(owners[0].userId).toBe(secondAdminUser.id);
     });
 
     it('service-layer defense: rejects EDITOR from calling addMember directly', async () => {
@@ -837,7 +841,7 @@ describe('Workspace Members Module (RBAC, Invitations, Role Updates & Eviction)'
 
     it('service-layer defense: rejects EDITOR from calling updateMemberRole directly', async () => {
       await expect(
-        workspaceService.updateMemberRole(workspaceId, userCandidate.id, secondOwnerMemberId, {
+        workspaceService.updateMemberRole(workspaceId, userCandidate.id, secondAdminId, {
           role: UserRole.VIEWER,
         }),
       ).rejects.toThrow('权限不足');
@@ -845,7 +849,7 @@ describe('Workspace Members Module (RBAC, Invitations, Role Updates & Eviction)'
 
     it('service-layer defense: rejects EDITOR from calling removeMember directly', async () => {
       await expect(
-        workspaceService.removeMember(workspaceId, userCandidate.id, secondOwnerMemberId),
+        workspaceService.removeMember(workspaceId, userCandidate.id, secondAdminId),
       ).rejects.toThrow('权限不足');
     });
   });

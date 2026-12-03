@@ -25,6 +25,10 @@ export enum AuditAction {
   USER_REGISTER = 'USER_REGISTER',
   USER_LOGIN = 'USER_LOGIN',
   WORKSPACE_CREATE = 'WORKSPACE_CREATE',
+  WORKSPACE_DELETE = 'WORKSPACE_DELETE',
+  MEMBER_ADD = 'MEMBER_ADD',
+  MEMBER_ROLE_UPDATE = 'MEMBER_ROLE_UPDATE',
+  MEMBER_REMOVE = 'MEMBER_REMOVE',
   DOC_CREATE = 'DOC_CREATE',
   DOC_TITLE_UPDATE = 'DOC_TITLE_UPDATE',
   DOC_MOVE = 'DOC_MOVE',
@@ -194,6 +198,7 @@ export interface DocumentTreeNode {
   lockReason?: string | null;
   icon?: string | null;
   cover?: string | null;
+  createdBy?: string;
   tags?: TagDto[];
   children?: DocumentTreeNode[];
   createdAt: string;
@@ -272,7 +277,7 @@ export interface VersionDiffResult {
 
 export interface AuditLogDto {
   id: string;
-  workspaceId: string;
+  workspaceId: string | null;
   docId: string | null;
   docTitle?: string | null;
   userId: string | null;
@@ -490,4 +495,11 @@ export interface WsVersionRestoredEvent {
   type: 'VERSION_RESTORED_RESET';
   docId: string;
   newVersion: number;
+  collabRevision?: string;
+}
+
+export enum AttachmentStatus {
+  PENDING = 'PENDING',
+  CONFIRMED = 'CONFIRMED',
+  REMOVED = 'REMOVED',
 }

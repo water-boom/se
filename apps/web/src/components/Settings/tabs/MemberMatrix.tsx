@@ -13,6 +13,7 @@ import {
 import { UserRole, WorkspaceMemberDto } from '@syncnote/shared';
 import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
+import { ConfirmDialog } from '../../ui';
 
 export interface MemberMatrixProps {
   workspaceId?: string;
@@ -31,6 +32,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
   const [inviting, setInviting] = useState(false);
   const [transferringId, setTransferringId] = useState<string | null>(null);
   const [confirmTransferMember, setConfirmTransferMember] = useState<WorkspaceMemberDto | null>(null);
+  const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<{ id: string; name: string } | null>(null);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -43,6 +45,11 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
 
   const loadMembers = () => {
     if (!currentWsId) return;
+    if (kbStore.getIsDemoMode() || !apiClient.getToken()) {
+      setMembers(kbStore.getMembers(currentWsId));
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     apiClient
       .listMembers(currentWsId)
@@ -50,8 +57,11 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
         setMembers(list);
         kbStore.setMembers(currentWsId, list);
       })
-      .catch(() => {
+      .catch((err) => {
         setMembers(kbStore.getMembers(currentWsId));
+        if (apiClient.getToken()) {
+          setErrorMsg(`加载成员列表失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+        }
       })
       .finally(() => {
         setLoading(false);
@@ -107,18 +117,20 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
     }
   };
 
-  const handleRemove = async (memberId: string, memberName: string) => {
-    if (confirm(`确定要将成员 "${memberName}" 从当前工作空间移出吗？`)) {
-      setErrorMsg('');
-      try {
-        await kbStore.removeMember(memberId, currentWsId);
-        setMembers(kbStore.getMembers(currentWsId));
-        setSuccessMsg(`已将 ${memberName} 移出工作空间`);
-        setTimeout(() => setSuccessMsg(''), 3000);
-      } catch (err: any) {
-        setErrorMsg(err.message || '移出成员失败');
-        setMembers([...kbStore.getMembers(currentWsId)]);
-      }
+  const handleRemove = (memberId: string, memberName: string) => {
+    setConfirmRemoveTarget({ id: memberId, name: memberName });
+  };
+
+  const executeRemoveMember = async (memberId: string, memberName: string) => {
+    setErrorMsg('');
+    try {
+      await kbStore.removeMember(memberId, currentWsId);
+      setMembers(kbStore.getMembers(currentWsId));
+      setSuccessMsg(`已将 ${memberName} 移出工作空间`);
+      setTimeout(() => setSuccessMsg(''), 3000);
+    } catch (err: any) {
+      setErrorMsg(err.message || '移出成员失败');
+      setMembers([...kbStore.getMembers(currentWsId)]);
     }
   };
 
@@ -161,7 +173,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/30 text-rose-500 text-xs rounded-lg animate-in fade-in">
+        <div role="alert" className="flex items-center gap-2 px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs rounded-lg animate-in fade-in">
           <AlertCircle size={14} className="flex-shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -274,13 +286,13 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                     <div className="font-medium text-[var(--nt-ink)] flex items-center gap-2">
                       <span className="truncate">{m.username}</span>
                       {isMe && (
-                        <span className="px-1.5 py-0.2 bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] border border-[var(--nt-accent)]/30 rounded text-[10px] font-medium">
+                        <span className="px-1.5 py-0.2 bg-accent-soft text-accent border border-accent/30 rounded text-[10px] font-medium">
                           我
                         </span>
                       )}
                       {isOwner && (
-                        <span className="px-1.5 py-0.2 bg-amber-500/15 text-amber-500 border border-amber-500/30 rounded text-[10px] font-medium flex items-center gap-0.5">
-                          <Crown size={10} className="text-amber-500" />
+                        <span className="px-1.5 py-0.2 bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35 rounded text-[10px] font-medium flex items-center gap-0.5 shrink-0">
+                          <Crown size={10} className="shrink-0" />
                           <span>空间所有者</span>
                         </span>
                       )}
@@ -296,6 +308,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                     </span>
                   ) : canManageMembers ? (
                     <select
+                      aria-label={`设置 ${m.username || m.email} 的空间角色`}
                       value={m.role}
                       onChange={(e) =>
                         handleRoleChange(m.id, e.target.value as UserRole)
@@ -321,7 +334,7 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                       type="button"
                       onClick={() => setConfirmTransferMember(m)}
                       disabled={transferringId === m.userId}
-                      className="px-2 py-0.5 text-[11px] rounded border border-amber-500/40 text-amber-500 hover:bg-amber-500/10 transition-colors flex items-center gap-1"
+                      className="px-2 py-0.5 text-[11px] rounded border border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 transition-colors flex items-center gap-1"
                       title="将当前空间所有权转让给该成员"
                     >
                       <Crown size={11} />
@@ -333,7 +346,8 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
                     <button
                       type="button"
                       onClick={() => handleRemove(m.id, m.username || m.email)}
-                      className="p-1 hover:bg-rose-500/15 rounded text-[var(--nt-subtle)] hover:text-rose-500 transition-colors"
+                      className="p-1 hover:bg-rose-500/15 rounded text-[var(--nt-subtle)] hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                      aria-label={`移出成员 ${m.username || m.email}`}
                       title="移出工作空间"
                     >
                       <Trash2 size={13} />
@@ -347,8 +361,8 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
 
         {confirmTransferMember && (
           <div className="mt-3 p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs space-y-2">
-            <div className="font-semibold text-amber-500 flex items-center gap-1.5">
-              <Crown size={14} className="text-amber-500" />
+            <div className="font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+              <Crown size={14} className="shrink-0" />
               <span>确认转让空间所有权给 {confirmTransferMember.username}？</span>
             </div>
             <p className="text-[11px] text-[var(--nt-ink)] leading-relaxed">
@@ -374,6 +388,21 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmRemoveTarget)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRemoveTarget(null);
+        }}
+        title="移出空间成员"
+        description={`确定要将成员 "${confirmRemoveTarget?.name || ''}" 从当前工作空间移出吗？移出后其活跃协同连接将被断开。`}
+        confirmText="确认移出"
+        onConfirm={async () => {
+          if (confirmRemoveTarget) {
+            await executeRemoveMember(confirmRemoveTarget.id, confirmRemoveTarget.name);
+          }
+        }}
+      />
     </div>
   );
 };

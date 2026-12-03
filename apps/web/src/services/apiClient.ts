@@ -1,7 +1,10 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
+import { formatApiErrorMessage } from '../lib/errorMessage';
+import { resolveApiAssetUrl, resolveApiBaseUrl } from '../config/endpoints';
 import {
   AuthResponseData,
+  AuthTokens,
   UserProfile,
   WorkspaceSummary,
   WorkspaceMemberDto,
@@ -32,14 +35,30 @@ import {
   CreateDocumentDto,
 } from '@syncnote/shared';
 
-export const API_BASE_URL =
-  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL) ||
-  'http://localhost:3000/api/v1';
+export const API_BASE_URL = resolveApiBaseUrl();
 
 export const STORAGE_ACCESS_TOKEN_KEY = 'syncnote_access_token';
+export const STORAGE_REFRESH_TOKEN_KEY = 'syncnote_refresh_token';
 
 export class ApiRequestError extends Error {
-  constructor(message: string, public readonly status: number) { super(message); }
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+  }
+}
+
+function parseRetryAfterHeader(raw: string | null | undefined): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  const parsedMs = Date.parse(trimmed);
+  if (!Number.isNaN(parsedMs)) {
+    return Math.max(1, Math.ceil((parsedMs - Date.now()) / 1000));
+  }
+  return undefined;
 }
 
 /** 流式计算 SHA-256，支持无 Web Crypto 的局域网 HTTP 页面。 */
@@ -60,16 +79,23 @@ export async function computeFileSha256(file: Blob): Promise<string> {
 
 export class ApiClient {
   private token: string | null = null;
+  private refreshToken: string | null = null;
   private currentUser: UserProfile | null = null;
+  private refreshInFlight: Promise<boolean> | null = null;
 
   constructor() {
     if (typeof window !== 'undefined' && window.localStorage) {
       this.token = localStorage.getItem(STORAGE_ACCESS_TOKEN_KEY);
+      this.refreshToken = localStorage.getItem(STORAGE_REFRESH_TOKEN_KEY);
     }
   }
 
   getToken(): string {
     return this.token || '';
+  }
+
+  getRefreshToken(): string {
+    return this.refreshToken || '';
   }
 
   setToken(token: string | null) {
@@ -84,13 +110,62 @@ export class ApiClient {
     }
   }
 
+  setTokens(tokens: Partial<AuthTokens> | null) {
+    this.setToken(tokens?.accessToken ?? null);
+    this.refreshToken = tokens?.refreshToken ?? null;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (this.refreshToken) {
+        localStorage.setItem(STORAGE_REFRESH_TOKEN_KEY, this.refreshToken);
+      } else {
+        localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
+      }
+    }
+  }
+
   getCurrentUser(): UserProfile | null {
     return this.currentUser;
+  }
+
+  private async tryRefreshSession(): Promise<boolean> {
+    if (!this.refreshToken) return false;
+    if (this.refreshInFlight) return this.refreshInFlight;
+
+    this.refreshInFlight = (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: this.refreshToken }),
+        });
+        if (!res.ok) {
+          this.clearSession();
+          return false;
+        }
+        const json = await res.json();
+        const data = json && typeof json === 'object' && 'data' in json ? json.data : json;
+        if (!data?.tokens?.accessToken) {
+          this.clearSession();
+          return false;
+        }
+        this.setTokens(data.tokens);
+        if (data.user) {
+          this.currentUser = data.user;
+        }
+        return true;
+      } catch {
+        return false;
+      } finally {
+        this.refreshInFlight = null;
+      }
+    })();
+
+    return this.refreshInFlight;
   }
 
   private async request<T>(
     endpoint: string,
     options: RequestInit = {},
+    retried = false,
   ): Promise<T> {
     const url = `${API_BASE_URL}${endpoint}`;
     const headers: Record<string, string> = {
@@ -107,15 +182,33 @@ export class ApiClient {
       headers,
     });
 
+    const skipRefresh =
+      endpoint === '/auth/login' ||
+      endpoint === '/auth/register' ||
+      endpoint === '/auth/refresh' ||
+      endpoint === '/auth/logout';
+
+    if (response.status === 401 && !retried && !skipRefresh && this.refreshToken) {
+      const refreshed = await this.tryRefreshSession();
+      if (refreshed) {
+        return this.request<T>(endpoint, options, true);
+      }
+    }
+
     if (!response.ok) {
-      let errMessage = `HTTP error ${response.status}`;
+      let rawMessage: unknown = undefined;
       try {
         const errJson = await response.json();
-        errMessage = errJson.message || errJson.error || errMessage;
+        rawMessage = errJson?.message ?? errJson?.error;
       } catch {
-        // use default message
+        // non-JSON or empty error response body
       }
-      throw new ApiRequestError(errMessage, response.status);
+      const retryAfterSeconds = parseRetryAfterHeader(response.headers?.get?.('retry-after'));
+      const errMessage = formatApiErrorMessage(
+        { status: response.status, message: rawMessage, retryAfterSeconds },
+        `HTTP error ${response.status}`,
+      );
+      throw new ApiRequestError(errMessage, response.status, retryAfterSeconds);
     }
 
     const contentType = response.headers.get('content-type');
@@ -131,7 +224,7 @@ export class ApiClient {
     return (await response.text()) as unknown as T;
   }
 
-    async ensureAuth(): Promise<{ user: UserProfile; token: string }> {
+  async ensureAuth(): Promise<{ user: UserProfile; token: string }> {
     if (!this.token) throw new ApiRequestError('请先登录', 401);
     if (this.currentUser) return { user: this.currentUser, token: this.token };
     try {
@@ -139,7 +232,7 @@ export class ApiClient {
       this.currentUser = user;
       return { user, token: this.token };
     } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 401) this.setToken(null);
+      if (error instanceof ApiRequestError && error.status === 401) this.clearSession();
       throw error;
     }
   }
@@ -164,7 +257,7 @@ export class ApiClient {
     const res = await this.request<AuthResponseData>('/auth/login', {
       method: 'POST', body: JSON.stringify({ email, password }),
     });
-    this.setToken(res.tokens.accessToken);
+    this.setTokens(res.tokens);
     this.currentUser = res.user;
     return res.user;
   }
@@ -173,19 +266,28 @@ export class ApiClient {
     const res = await this.request<AuthResponseData>('/auth/register', {
       method: 'POST', body: JSON.stringify({ email, username, password }),
     });
-    this.setToken(res.tokens.accessToken);
+    this.setTokens(res.tokens);
     this.currentUser = res.user;
     return res.user;
   }
 
   clearSession(): void {
-    this.setToken(null);
+    this.setTokens(null);
     this.currentUser = null;
   }
 
   async logout(): Promise<void> {
-    await this.request<{ success: boolean }>('/auth/logout', { method: 'POST' });
-    this.clearSession();
+    try {
+      if (this.token) {
+        await this.request<{ success: boolean }>('/auth/logout', { method: 'POST' });
+      }
+    } catch (err) {
+      if (!(err instanceof ApiRequestError && err.status === 401)) {
+        throw err;
+      }
+    } finally {
+      this.clearSession();
+    }
   }
 
     async listWorkspaces(): Promise<WorkspaceSummary[]> {
@@ -295,7 +397,11 @@ export class ApiClient {
     });
   }
 
-    async setDocumentAcls(docId: string, data: SetAclDto): Promise<{ isRestricted: boolean; whitelist: AclItemDto[] }> {
+  async getDocumentAcls(docId: string): Promise<{ isRestricted: boolean; whitelist: AclItemDto[] }> {
+    return this.request(`/documents/${docId}/acls`);
+  }
+
+  async setDocumentAcls(docId: string, data: SetAclDto): Promise<{ isRestricted: boolean; whitelist: AclItemDto[] }> {
     return this.request(`/documents/${docId}/acls`, { method: 'POST', body: JSON.stringify(data) });
   }
 
@@ -373,8 +479,8 @@ export class ApiClient {
     });
   }
 
-  async reorderFavorites(wsId: string, dto: ReorderFavoritesDto): Promise<FavoriteItemDto[]> {
-    return this.request<FavoriteItemDto[]>(`/workspaces/${wsId}/favorites/reorder`, {
+  async reorderFavorites(wsId: string, dto: ReorderFavoritesDto): Promise<FavoriteItemDto> {
+    return this.request<FavoriteItemDto>(`/workspaces/${wsId}/favorites/reorder`, {
       method: 'PATCH',
       body: JSON.stringify(dto),
     });
@@ -492,9 +598,24 @@ export class ApiClient {
     }
     const res = await fetch(url, { headers });
     if (!res.ok) {
-      if (res.status === 401) throw new Error('登录已失效，请重新登录');
-      if (res.status === 403) throw new Error('没有导出该文档的权限');
-      throw new Error(`服务器返回错误（${res.status}）`);
+      if (res.status === 401) throw new ApiRequestError('登录已失效，请重新登录', 401);
+      if (res.status === 403) throw new ApiRequestError('没有导出该文档的权限', 403);
+      let rawMessage: unknown = undefined;
+      try {
+        const errJson = await res.json();
+        rawMessage = errJson?.message ?? errJson?.error;
+      } catch {
+        // fallback cleanly for binary/proxy error payloads
+      }
+      const retryAfterSeconds = parseRetryAfterHeader(res.headers?.get?.('retry-after'));
+      throw new ApiRequestError(
+        formatApiErrorMessage(
+          { status: res.status, message: rawMessage, retryAfterSeconds },
+          `服务器返回错误（${res.status}）`,
+        ),
+        res.status,
+        retryAfterSeconds,
+      );
     }
     return await res.blob();
   }
@@ -554,7 +675,11 @@ export class ApiClient {
   }
 
   async getAttachmentDownloadUrl(attId: string): Promise<{ downloadUrl: string; filename: string }> {
-    return this.request<{ downloadUrl: string; filename: string }>(`/attachments/${attId}/download`);
+    const res = await this.request<{ downloadUrl: string; filename: string }>(`/attachments/${attId}/download`);
+    return {
+      downloadUrl: resolveApiAssetUrl(res.downloadUrl, API_BASE_URL),
+      filename: res.filename,
+    };
   }
 
   async presignUpload(dto: PresignUploadDto): Promise<PresignUploadResponse> {
@@ -600,10 +725,11 @@ export class ApiClient {
     }
 
     if (!presignRes.uploadUrl) {
-      throw new Error('未获取到有效预签名上传地址');
+      throw new Error('未获取到有效上传地址');
     }
 
-    const uploadRes = await fetch(presignRes.uploadUrl, {
+    const uploadTarget = resolveApiAssetUrl(presignRes.uploadUrl, API_BASE_URL);
+    const uploadRes = await fetch(uploadTarget, {
       method: 'PUT',
       body: file,
       headers: {
@@ -612,7 +738,17 @@ export class ApiClient {
     });
 
     if (!uploadRes.ok) {
-      throw new Error(`直传对象存储失败: HTTP ${uploadRes.status}`);
+      let detail = '';
+      try {
+        const errJson = await uploadRes.json();
+        detail = formatApiErrorMessage(
+          { status: uploadRes.status, message: errJson?.message ?? errJson?.error },
+          '',
+        );
+      } catch {
+        detail = '';
+      }
+      throw new Error(detail || `上传附件失败: HTTP ${uploadRes.status}`);
     }
 
     const attachment = await this.confirmUpload({

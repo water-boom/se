@@ -4,12 +4,9 @@ import StarterKit from '@tiptap/starter-kit';
 import TiptapImage from '@tiptap/extension-image';
 import {
   CalloutExtension,
-  CALLOUT_DEFAULT_ICONS,
-  CALLOUT_STYLE_THEMES,
 } from '../src/components/Editor/extensions/CalloutExtension';
 import {
   CodeBlockExtension,
-  lowlight,
 } from '../src/components/Editor/extensions/CodeBlockExtension';
 import { FormulaExtension } from '../src/components/Editor/FormulaExtension';
 import { markdownToHtml } from '../src/components/Editor/CollabEditor';
@@ -18,10 +15,9 @@ import {
   proseMirrorAstToYDoc,
   yDocToProseMirrorAstAndMd,
 } from '../../collab/src/serializer';
-import * as Y from 'yjs';
 
 describe('Deep Stress & Edge Case Test Suite: Rich Editor & Block Serialization', () => {
-  const schema = getSchema([
+  getSchema([
     StarterKit.configure({ codeBlock: false }),
     CalloutExtension,
     CodeBlockExtension,
@@ -191,8 +187,10 @@ describe('Deep Stress & Edge Case Test Suite: Rich Editor & Block Serialization'
       const md = `![${altText}](${presignedUrl} "System Overview")`;
 
       const html = markdownToHtml(md);
-      expect(html).toContain(`<img src="${presignedUrl}"`);
+      const escapedUrl = presignedUrl.replace(/&/g, '&amp;');
+      expect(html).toContain(`<img src="${escapedUrl}"`);
       expect(html).toContain(`alt="${altText}"`);
+      expect(html).toContain('title="System Overview"');
     });
 
     it('roundtrips image nodes between ProseMirror AST and Markdown accurately', () => {

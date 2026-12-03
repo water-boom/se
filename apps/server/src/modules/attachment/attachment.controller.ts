@@ -4,26 +4,31 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
+  Put,
   Query,
   Req,
-  UseGuards,
+  Res,
+  StreamableFile,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { Readable } from 'stream';
 import {
   AttachmentDownloadResponse,
   AttachmentDto,
-  ConfirmUploadDto,
-  PresignUploadDto,
   PresignUploadResponse,
   WorkspaceStorageStatsDto,
 } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Public } from '../auth/public.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AttachmentService } from './attachment.service';
+import { ConfirmUploadRequestDto, PresignUploadRequestDto } from './dto/upload.dto';
 
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard)
 export class AttachmentController {
   constructor(private readonly attachmentService: AttachmentService) {}
 
@@ -34,7 +39,7 @@ export class AttachmentController {
   @Post('attachments/presign-upload')
   async presignUpload(
     @CurrentUser() user: any,
-    @Body() dto: PresignUploadDto,
+    @Body() dto: PresignUploadRequestDto,
   ): Promise<PresignUploadResponse> {
     if (user?.isShareGuest) {
       throw new ForbiddenException('外链访客无权上传附件');
@@ -50,7 +55,7 @@ export class AttachmentController {
   @Post('attachments/confirm')
   async confirmUpload(
     @CurrentUser() user: any,
-    @Body() dto: ConfirmUploadDto,
+    @Body() dto: ConfirmUploadRequestDto,
   ): Promise<AttachmentDto> {
     if (user?.isShareGuest) {
       throw new ForbiddenException('外链访客无权上传附件');
@@ -124,6 +129,68 @@ export class AttachmentController {
       attId,
       user?.sharePayload,
     );
+  }
+
+  /**
+   * PUT /api/v1/attachments/:attId/content?ticket=...
+   * 同源代理流式上传二进制内容（带短期签名票据校验）
+   */
+  @Put('attachments/:attId/content')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  async uploadContent(
+    @Param('attId') attId: string,
+    @Query('ticket') ticket: string,
+    @Req() req: Request,
+  ): Promise<AttachmentDto> {
+    const rawLength = req.headers?.['content-length'];
+    const headerStr = Array.isArray(rawLength) ? rawLength[0] : rawLength;
+    const sourceStream = Buffer.isBuffer((req as any).body)
+      ? Readable.from((req as any).body)
+      : req;
+    return this.attachmentService.uploadContentByTicket(attId, ticket, sourceStream, headerStr);
+  }
+
+  /**
+   * GET /api/v1/attachments/:attId/content?ticket=...
+   * 同源代理安全读取附件内容（带防 XSS 响应头）
+   */
+  @Get('attachments/:attId/content')
+  @Public()
+  async getContent(
+    @Param('attId') attId: string,
+    @Query('ticket') ticket: string,
+    @Headers('range') range: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const result = await this.attachmentService.streamContentByTicket(
+      attId,
+      ticket,
+      range,
+    );
+    const asciiFallback = result.filename.replace(/[^\x20-\x7e]|["\\]/g, '_') || 'attachment';
+    const encodedUtf8 = encodeURIComponent(result.filename).replace(
+      /['()*]/g,
+      (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase(),
+    );
+    res.status(result.statusCode);
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Content-Length', String(result.contentLength));
+    res.setHeader('Accept-Ranges', result.acceptRanges);
+    if (result.contentRange) {
+      res.setHeader('Content-Range', result.contentRange);
+    }
+    res.setHeader(
+      'Content-Disposition',
+      `${result.disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (result.etag) {
+      res.setHeader('ETag', result.etag);
+    }
+    return new StreamableFile(result.stream);
   }
 
   /**

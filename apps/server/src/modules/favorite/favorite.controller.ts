@@ -6,16 +6,13 @@ import {
   Param,
   Patch,
   Post,
-  UseGuards,
-} from '@nestjs/common';
+  } from '@nestjs/common';
 import { FavoriteItemDto } from '@syncnote/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { FavoriteService } from './favorite.service';
 import { ReorderFavoritesRequestDto } from './dto/reorder-favorites.dto';
 
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard)
 export class FavoriteController {
   constructor(private readonly favoriteService: FavoriteService) {}
 

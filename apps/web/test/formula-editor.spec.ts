@@ -15,7 +15,7 @@ describe('formula rendering in the editor', () => {
   }
 
   function decorations(text: string, cursor: number, marks: any[] = [], cursorTo = cursor) {
-    return plugin.props.decorations!.call(plugin, stateWith(text, cursor, marks, cursorTo))!.find();
+    return (plugin.props.decorations!.call(plugin, stateWith(text, cursor, marks, cursorTo)) as any)!.find();
   }
 
   function pressKey(text: string, cursor: number, key: string, shiftKey = false) {
@@ -90,11 +90,11 @@ describe('formula rendering in the editor', () => {
 
   it('reveals all sources while an IME composition is active', () => {
     let state = stateWith('A $x^2$ B', 1);
-    expect(plugin.props.decorations!.call(plugin, state)!.find()).toHaveLength(2);
+    expect((plugin.props.decorations!.call(plugin, state) as any)!.find()).toHaveLength(2);
     state = state.apply(state.tr.setMeta('formula-composing', true));
-    expect(plugin.props.decorations!.call(plugin, state)!.find()).toHaveLength(0);
+    expect((plugin.props.decorations!.call(plugin, state) as any)!.find()).toHaveLength(0);
     state = state.apply(state.tr.setMeta('formula-composing', false));
-    expect(plugin.props.decorations!.call(plugin, state)!.find()).toHaveLength(2);
+    expect((plugin.props.decorations!.call(plugin, state) as any)!.find()).toHaveLength(2);
   });
 
   it('renders when the editor loses focus even if its selection stays inside', () => {
@@ -117,7 +117,7 @@ describe('formula rendering in the editor', () => {
       schema.text('mc^2$'),
     ])]);
     const state = EditorState.create({ doc, selection: TextSelection.create(doc, 9), plugins: [plugin] });
-    expect(plugin.props.decorations!.call(plugin, state)!.find()).toHaveLength(2);
+    expect((plugin.props.decorations!.call(plugin, state) as any)!.find()).toHaveLength(2);
     let transaction: any = null;
     const view = { state, dispatch: (tr: any) => { transaction = tr; } };
     expect(plugin.props.handleKeyDown!.call(plugin, view as any, { key: 'Backspace' } as any)).toBe(true);
@@ -131,6 +131,6 @@ describe('formula rendering in the editor', () => {
       schema.text('^2$'),
     ])]);
     const state = EditorState.create({ doc, selection: TextSelection.create(doc, 9), plugins: [plugin] });
-    expect(plugin.props.decorations!.call(plugin, state)!.find()).toHaveLength(0);
+    expect((plugin.props.decorations!.call(plugin, state) as any)!.find()).toHaveLength(0);
   });
 });
