@@ -10,6 +10,7 @@ import {
   FolderPlus,
   PanelLeftClose,
   LayoutDashboard,
+  LayoutTemplate,
   Filter,
   LogOut,
   X,
@@ -68,6 +69,7 @@ export interface LeftSidebarProps {
   onSelectTagFilter: (tagId: string) => void;
   onSelectDoc: (docId: string) => void;
   onAddDoc: (parentId: string | null, isRestricted?: boolean) => void;
+  onOpenTemplates?: (parentId?: string | null) => void;
   onMoveDoc: (
     docId: string,
     targetParentId: string | null,
@@ -110,6 +112,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onSelectTagFilter,
   onSelectDoc,
   onAddDoc,
+  onOpenTemplates,
   onMoveDoc,
   onRenameDoc,
   onDeleteDoc,
@@ -269,6 +272,23 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               </DropdownMenu>
 
               <div className="flex items-center gap-0.5 shrink-0">
+                {onOpenTemplates && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => onOpenTemplates(null)}
+                        disabled={isCreatingDoc}
+                        aria-label="从模板新建知识页面"
+                      >
+                        <LayoutTemplate size={14} />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>从团队模板新建</TooltipContent>
+                  </Tooltip>
+                )}
+
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -276,12 +296,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       size="icon"
                       onClick={() => onAddDoc(null)}
                       disabled={isCreatingDoc}
-                      aria-label="新建空白文稿"
+                      aria-label="新建空白知识页"
                     >
                       <Plus size={14} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>新建空白文稿</TooltipContent>
+                  <TooltipContent>新建空白知识页</TooltipContent>
                 </Tooltip>
 
                 <Tooltip>
@@ -317,7 +337,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   size={13.5}
                   className={!selectedDocId ? 'text-accent' : 'text-ink-subtle'}
                 />
-                <span>工作台概览</span>
+                <span>知识库门户</span>
               </button>
 
               <button
@@ -363,7 +383,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                               size={13}
                               className={isFavActive ? 'text-accent shrink-0' : 'text-ink-subtle shrink-0'}
                             />
-                            <span className="min-w-0 flex-1 truncate">{fav.title || '无标题文稿'}</span>
+                            <span className="min-w-0 flex-1 truncate">{fav.title || '无标题知识页'}</span>
                           </button>
                         );
                       })}

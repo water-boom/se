@@ -19,7 +19,7 @@ export interface GeometricEmblemOption {
 }
 
 export const GEOMETRIC_EMBLEMS: GeometricEmblemOption[] = [
-  { id: 'folio', value: 'emblem:folio', label: '手稿' },
+  { id: 'folio', value: 'emblem:folio', label: '知识页' },
   { id: 'compass', value: 'emblem:compass', label: '指南' },
   { id: 'layers', value: 'emblem:layers', label: '架构' },
   { id: 'matrix', value: 'emblem:matrix', label: '矩阵' },

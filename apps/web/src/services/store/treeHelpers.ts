@@ -47,6 +47,26 @@ export function collectAllDocsFromTree(nodes: ExtendedDocNode[]): ExtendedDocNod
   return result;
 }
 
+export function countDescendantsInTree(node: ExtendedDocNode): number {
+  return (node.children || []).reduce(
+    (sum, child) => sum + 1 + countDescendantsInTree(child),
+    0,
+  );
+}
+
+export function getAdjacentDocsInTree(
+  nodes: ExtendedDocNode[],
+  docId: string,
+): { prev: ExtendedDocNode | null; next: ExtendedDocNode | null } {
+  const flat = collectAllDocsFromTree(nodes);
+  const idx = flat.findIndex((doc) => doc.id === docId);
+  if (idx === -1) return { prev: null, next: null };
+  return {
+    prev: idx > 0 ? flat[idx - 1] : null,
+    next: idx < flat.length - 1 ? flat[idx + 1] : null,
+  };
+}
+
 export function removeDocFromTree(nodes: ExtendedDocNode[], docId: string): boolean {
   const idx = nodes.findIndex((n) => n.id === docId);
   if (idx !== -1) {

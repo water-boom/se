@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Image as ImageIcon, Tag as TagIcon, Plus, X, Lock, Unlock } from 'lucide-react';
+import { Image as ImageIcon, Tag as TagIcon, Plus, X, Lock, Unlock, Paperclip, History, Clock, ShieldAlert } from 'lucide-react';
 import { TagItem, LockState } from '../../services/knowledgeBaseStore';
 import { COVER_PLATE_OPTIONS } from './coverPlates';
 import { GEOMETRIC_EMBLEMS, DocEmblemIcon } from './emblems';
@@ -19,6 +19,12 @@ export interface DocumentMetaBarProps {
   workspaceTags: TagItem[];
   attachedTagIds: string[];
   ownerName?: string;
+  workspaceName?: string;
+  isRestricted?: boolean;
+  canViewHistory?: boolean;
+  onOpenAttachments?: () => void;
+  onOpenVersions?: () => void;
+  onOpenAudit?: () => void;
   showEmojiPicker?: boolean;
   showCoverPicker?: boolean;
   onToggleEmojiPicker?: (e: React.MouseEvent) => void;
@@ -51,6 +57,12 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   workspaceTags,
   attachedTagIds,
   ownerName = '当前协作者',
+  workspaceName,
+  isRestricted = false,
+  canViewHistory = false,
+  onOpenAttachments,
+  onOpenVersions,
+  onOpenAudit,
   onSelectEmoji,
   onSelectCover,
   onTitleChange,
@@ -182,10 +194,24 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
             )}
           </Popover>
 
-          <div className="font-mono-tabular flex items-center gap-2 text-[11.5px] uppercase tracking-wider text-ink-subtle">
-            <span>§ FOLIO</span>
-            <span>·</span>
-            <span>协同手稿</span>
+          <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-ink-subtle">
+            <span className="font-medium text-ink-muted">
+              {workspaceName || '团队知识库'}
+            </span>
+            <span aria-hidden="true">·</span>
+            {lockState.isLocked ? (
+              <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-medium text-accent">
+                <Lock size={10} />
+                <span>权威定稿章节</span>
+              </span>
+            ) : isRestricted ? (
+              <span className="inline-flex items-center gap-1 rounded bg-subtle px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">
+                <ShieldAlert size={10} />
+                <span>受限访问章节</span>
+              </span>
+            ) : (
+              <span>团队共享章节</span>
+            )}
           </div>
         </div>
 
@@ -247,13 +273,13 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
             onTitleEnter();
           }
         }}
-        placeholder="无标题文稿"
+        placeholder="无标题知识页"
         className="font-serif-editorial mb-5 block w-full resize-none overflow-hidden border-none bg-transparent p-0 text-[clamp(26px,3.2vw,36px)] font-semibold leading-[1.24] tracking-[-0.02em] text-ink outline-none placeholder:text-ink-subtle/45 focus:ring-0 [field-sizing:content]"
       />
 
-      {/* Editorial 2x2 Colophon Metadata Strip */}
+      {/* Knowledge Base Colophon Metadata & Governance Shortcuts */}
       <section
-        aria-label="文稿题记元数据"
+        aria-label="章节属性与治理入口"
         className="grid select-none grid-cols-1 gap-x-7 gap-y-2.5 border-y border-line py-3.5 text-xs sm:grid-cols-2"
       >
         <div className="flex min-h-[24px] items-center gap-3.5">
@@ -389,6 +415,44 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
             {charCount.toLocaleString()} 字 · 约 {estimatedMins} 分钟阅读
           </span>
         </div>
+
+        {(onOpenAttachments || (canViewHistory && (onOpenVersions || onOpenAudit))) && (
+          <div className="flex min-h-[24px] flex-wrap items-center gap-2 sm:col-span-2 pt-0.5">
+            <span className="w-11 shrink-0 text-[11.5px] text-ink-subtle">资产</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onOpenAttachments && (
+                <button
+                  type="button"
+                  onClick={onOpenAttachments}
+                  className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-muted transition-colors hover:border-accent-border hover:text-ink"
+                >
+                  <Paperclip size={11} />
+                  <span>文档附件资产</span>
+                </button>
+              )}
+              {canViewHistory && onOpenVersions && (
+                <button
+                  type="button"
+                  onClick={onOpenVersions}
+                  className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-muted transition-colors hover:border-accent-border hover:text-ink"
+                >
+                  <History size={11} />
+                  <span>历史快照与对比</span>
+                </button>
+              )}
+              {canViewHistory && onOpenAudit && (
+                <button
+                  type="button"
+                  onClick={onOpenAudit}
+                  className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-muted transition-colors hover:border-accent-border hover:text-ink"
+                >
+                  <Clock size={11} />
+                  <span>修改记录轨迹</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

@@ -11,13 +11,20 @@
 
 1. **文档导出格式口径**：[`ExportService`](../apps/server/src/modules/export/export.service.ts#L109-L160) 目前已实现服务端 `markdown|html|pdf|docx` 四格式导出，而 [01_需求规格说明书.md](./01_需求规格说明书.md#L157) 与 [02_系统设计与重构规范.md](./02_系统设计与重构规范.md#L168) 写的是“REST 导 `md|html` + 浏览器打印级 PDF”。需确定是**保留服务端四格式并同步更新文档**，还是**按文档收口**（前端 `@media print` 样式建议均补充）。
 2. **空间信息修改权限**：[`WorkspaceService.update`](../apps/server/src/modules/workspace/workspace.service.ts#L147) 目前限制仅 `OWNER` 可修改空间信息，而 [02_系统设计与重构规范.md](./02_系统设计与重构规范.md#L140) 标注为 `ADMIN`+。需确定是**放宽至 `ADMIN`+**，还是**维持仅 `OWNER` 并更新设计表**。
+3. **团队知识库增量范围裁定**：
+   - **第一阶段（仅客户端交互重构，立即可做）**：启用门户首页默认落地、挂载 `SubpageGallery`、阅读/编辑态切换、上下篇导航、去“手稿”文案、显性化附件/锁/版本入口、预置模板创建与本地二次检索筛选。
+   - **第二阶段（需改 Schema/API，按验收重心取舍并先同步 `docs/01` 与 `docs/02`）**：
+     - 候选 A：目录级外链发布（帮助中心模式，`includeChildren` + 子树导航）；
+     - 候选 B：空间共享文件资料库一级入口 & 空间级自定义模板持久化；
+     - 候选 C：Meilisearch 多维过滤与跨空间检索、文档核验有效期、轻量阅读统计与动态水印；
+   - **明确裁剪边界（不纳入本轮）**：双向链接图谱、草稿-审批-发布双态隔离流、部门组织架构树、PDF/图片 OCR、站内 Embedding/RAG 问答（AI 维持 `packages/mcp-server` 只读协议接入）。
 
 ### 跨模块技术约定
 
-| 模块域                                   | 涵盖路径                                                                                                                                              | 对外/跨模块契约说明                                                                                                                                                    |
-| :--------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **一、服务端、协同引擎与基础设施**       | `packages/shared/`、`packages/mcp-server/`、`apps/collab/`、`apps/server/`、`scripts/preflight.mjs`、`docker-compose.yml`、`.github/workflows/ci.yml` | 先行在 `packages/shared` 导出 `isExpiringAttachmentUrl`、AST→MD 提取函数与 Base-36 LexoRank helper；`AuditController` 约定使用 `startAt` / `endAt`（ISO-8601）查询参数 |
-| **二、Web 客户端、外链页面与端到端交互** | `apps/web/`、`scripts/e2e-browser-walkthrough.mjs`                                                                                                    | 复用 `@syncnote/shared` 导出的纯函数（不另起重复实现）；审计时间筛选对接 `startAt` / `endAt`                                                                           |
+| 模块域                                   | 涵盖路径                                                                                                                                              | 对外/跨模块契约说明                                                                                                                                                                                                                                                                          |
+| :--------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **一、服务端、协同引擎与基础设施**       | `packages/shared/`、`packages/mcp-server/`、`apps/collab/`、`apps/server/`、`scripts/preflight.mjs`、`docker-compose.yml`、`.github/workflows/ci.yml` | 先行在 `packages/shared` 导出 `isExpiringAttachmentUrl`、AST→MD 提取函数与 Base-36 LexoRank helper；`AuditController` 约定使用 `startAt` / `endAt`（ISO-8601）查询参数；`S-P0-4` 支撑模板正文入库；第二阶段知识库扩展（`S-KB-*`）实施前需先冻结 Schema、外链子树、多维搜索参数与共享文件契约 |
+| **二、Web 客户端、外链页面与端到端交互** | `apps/web/`、`scripts/e2e-browser-walkthrough.mjs`                                                                                                    | 复用 `@syncnote/shared` 导出的纯函数（不另起重复实现）；审计时间筛选对接 `startAt` / `endAt`；第一阶段知识库重构（`W-KB-1` ~ `W-KB-4`）直接基于现有接口落地；第二阶段联调项（`W-KB-5`）待 `docs/02` 与后端 `S-KB-*` 契约冻结后接入                                                           |
 
 ---
 
@@ -88,6 +95,23 @@
 - [ ] **S-P2-2 `[交付]` 补全 CI 容器集成测试与生产预检**
   - 更新 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml#L35-L54)：增加 `NODE_ENV=production` 示例配置校验步骤，以及带 PostgreSQL / Redis / MinIO / Meilisearch 服务容器的 `pnpm test:smoke` Job。
 
+### P2 · 团队知识库增量扩展（按第 0 节裁定后实施，契约先行）
+
+- [ ] **S-KB-1 `[功能]` `[安全]` 目录级外链发布支持（帮助中心模式）**
+  - **问题定位**：[`ShareController`](../apps/server/src/modules/share/share.controller.ts#L26-L33) 与 [`DocumentShare`](../apps/server/prisma/schema.prisma#L160-L175) 仅支持单个 `docId` 外链，无法将父目录及其下级章节整体发布为可导航站点。
+  - **改动要求**：在 `docs/02` 冻结契约后，为分享模型增加目录发布范围标记（如 `includeChildren`）；新增基于合法 `ShareAccessToken` 的受控子树与子文档只读拉取接口，严格过滤 `isRestricted` 与 `isDeleted` 节点，严禁泄漏无权兄弟或祖先节点（遵循 `BR-02`）。
+
+- [ ] **S-KB-2 `[功能]` 全文检索多维过滤与跨空间检索**
+  - **问题定位**：[`MeiliSearchService`](../apps/server/src/modules/search/meilisearch.service.ts#L52-L60) 仅配置 `workspaceId`、`isDeleted`、`isRestricted`、`allowedUserIds` 为可过滤字段，[`SearchQueryRequestDto`](../apps/server/src/modules/search/dto/search-query.dto.ts#L5-L13) 仅接收 `q` 与 `limit`。
+  - **改动要求**：索引文档同步写入 `tagIds`、`isLocked`、`createdBy`、`updatedAt` 并更新 `filterableAttributes`；[`SearchController`](../apps/server/src/modules/search/search.controller.ts#L14-L21) 支持按标签、定稿状态、作者与更新时间筛选，并按需提供跨已授权工作空间检索接口（同步更新 `@syncnote/shared`）。
+
+- [ ] **S-KB-3 `[功能]` 空间共享文件资料库 & 空间模板存储支撑**
+  - **问题定位**：[`Attachment`](../apps/server/prisma/schema.prisma#L200-L222) `docId` 虽可为空，但缺乏面向团队资料共享的场景筛选与独立资料上传流程；空间自定义模板尚无服务端持久化能力。
+  - **改动要求**：完善空间级共享文件查询（支持未挂靠文档的直接上传、类型与上传人筛选，保持 `BR-07` 硬配额与 SHA-256 去重校验）；若纳入自定义模板，新增空间模板存储表或模板标记接口（衔接 [`CreateDocumentRequestDto`](../apps/server/src/modules/document/dto/create-document.dto.ts#L22-L24)）。
+
+- [ ] **S-KB-4 `[功能]` `[安全]` 轻量知识治理扩展（有效期复审 / 阅读统计 / 动态水印）**
+  - **改动要求**（按第 0 节选型按需启用）：`Document` 扩展 `reviewAt`（复审过期提醒时间）与 `viewCount`（轻量防刷浏览计数）；`Workspace` / `DocumentShare` 增加动态水印配置开关，变更同步写入 `docs/01`、`docs/02` 与 Prisma 迁移。
+
 ---
 
 ## 2. Web 客户端、外链页面与交互体验
@@ -117,14 +141,37 @@
     3. [`apiClient.ts`](../apps/web/src/services/apiClient.ts) 与 [`publicShare.ts`](../apps/web/src/services/publicShare.ts) 各自维护一套 `fetch`、响应解包与错误映射；[`attachmentUrlCache.ts`](../apps/web/src/services/attachmentUrlCache.ts#L12-L24) 需与 `@syncnote/shared` 统一实现。
   - **改动要求**：增加离线只读/重连提示横幅；失败时回滚乐观 UI 并展示 `toast` 错误提示；抽取共享 `httpTransport` 供登录端与外链端复用；待 `@syncnote/shared`（`S-P1-1`）导出就绪后替换 `isExpiringAttachmentUrl` 与无冒号 LexoRank 生成器（清除离线种子中的冒号格式）。
 
-### P2 · 功能细项补齐、前端解耦（`ADR-06`）与跨平台 E2E
+### P1+ · 知识库形态显性化重构（第一阶段 · 纯客户端落地）
+
+- [x] **W-KB-1 `[功能]` `[多端]` 启用门户首页默认落地并升级团队知识库概览**
+  - **问题定位**：[`App.tsx`](../apps/web/src/App.tsx#L183-L188) 默认选中第一篇文档（`list[0]?.id`）直接进入编辑器画布，绕过 [`WorkspaceDashboard.tsx`](../apps/web/src/components/Dashboard/WorkspaceDashboard.tsx)；首页定位偏向个人“静谧文稿”，缺少团队知识分类、权威定稿专区、模板入口与共享存储直达。
+  - **改动要求**：无 `docId` 路由参数时默认呈现 [`WorkspaceDashboard.tsx`](../apps/web/src/components/Dashboard/WorkspaceDashboard.tsx)；首页新增**已定稿权威知识专区**（聚合 `isLocked` 文档与定稿状态）、**根目录章节卡片**（展示直接子页面预览与文档数）、**标签专题聚合入口**、**模板快速新建栏**以及**文件存储/外链共享直达入口**；将 Hero 文案与按钮从“新建文稿/手稿”调整为团队知识库语义。
+
+- [x] **W-KB-2 `[功能]` `[多端]` 文档页升级为“知识库章节阅读优先”体验**
+  - **问题定位**：
+    1. 已实现的 [`SubpageGallery.tsx`](../apps/web/src/components/Editor/SubpageGallery.tsx) 未接入 [`CollabEditor.tsx`](../apps/web/src/components/Editor/CollabEditor.tsx)，父级章节页看不到下级页面卡片。
+    2. [`CollabEditor.tsx`](../apps/web/src/components/Editor/CollabEditor.tsx#L333-L338) 对 `EDITOR+` 在未锁定时默认直接可编辑，缺少防误触“阅读态 / 编辑态”切换；右侧检查器默认折叠（`isOutlineOpen = false`，[第 193 行](../apps/web/src/components/Editor/CollabEditor.tsx#L193)）；底部缺少“上一篇 / 下一篇”导航；[`DocumentMetaBar.tsx`](../apps/web/src/components/Editor/DocumentMetaBar.tsx#L185-L189) 仍展示 `§ FOLIO · 协同手稿`。
+  - **改动要求**：
+    1. 在 [`CollabEditor.tsx`](../apps/web/src/components/Editor/CollabEditor.tsx) 正文下方挂载 `SubpageGallery`，并在页面底部补齐按目录树顺序的**上一篇 / 下一篇**连续翻页栏；
+    2. 为具备写权限的内部成员增加显式的**“阅读模式 / 编辑模式”切换**（降低查阅误触），大屏优化右侧大纲显性引导；
+    3. 将 `§ FOLIO · 协同手稿`、侧栏 [`LeftSidebar.tsx`](../apps/web/src/components/Sidebar/LeftSidebar.tsx#L279-L284) 的“新建空白文稿”等文案统一升级为知识库页面/章节语义，并将文档附件、定稿锁状态与修改记录从折叠菜单适度前移。
+
+- [x] **W-KB-3 `[功能]` 团队预置模板中心与结构化建页入口**
+  - **问题定位**：后端 [`CreateDocumentRequestDto`](../apps/server/src/modules/document/dto/create-document.dto.ts#L22-L24) 已接收 `initialAst`，但前端新建入口只能生成空白页（承接 `W-P2-4` 模板要求）。
+  - **改动要求**：提供内置模板选择入口（空白页、团队规范/SOP、技术方案设计、需求规格 PRD、事故复盘、会议纪要），选中后生成结构化 `initialAst` 创建文档（配合 `S-P0-4` 保障搜索与导出不丢正文），保留一键空白创建快捷路径。
+
+- [x] **W-KB-4 `[功能]` 全局检索面板路径语境与筛选增强**
+  - **问题定位**：[`SearchModal.tsx`](../apps/web/src/components/Modals/SearchModal.tsx#L48-L136) 仅展示标题与片段，未呈现所属目录路径、定稿状态徽章及过滤栏。
+  - **改动要求**：搜索结果卡片显示祖先面包屑路径、定稿锁定徽章与标签；弹窗增加“仅看已定稿”、“按标签筛选”快速筛选条（一期基于已加载树完成前端过滤，二期无缝对接 `S-KB-2` 服务端多维筛选）。
+
+### P2 · 功能细项补齐、知识库二期联调、前端解耦（`ADR-06`）与跨平台 E2E
 
 - [ ] **W-P2-1 `[功能]` 空间设置标签管理 & 角色可见性裁剪（FR-02 / FR-12 / FR-14）**
   - [`SettingsModal.tsx`](../apps/web/src/components/Settings/SettingsModal.tsx#L149-L165) 补充“标签管理”页签（接入 `PATCH/DELETE /tags/:tagId`），并按角色隐藏无权页签。
   - [`TrashModal.tsx`](../apps/web/src/components/Modals/TrashModal.tsx#L116-L180) 按角色隐藏“清空回收站 / 永久删除”（仅 `ADMIN`+）与“恢复”（`EDITOR`+）。
 
 - [ ] **W-P2-2 `[功能]` 个人收藏拖拽排序（FR-12）**
-  - 在 [`LeftSidebar.tsx`](../apps/web/src/components/Sidebar/LeftSidebar.tsx#L294-L316) 为星标文稿接入拖拽排序并持久化 LexoRank 顺序。
+  - 在 [`LeftSidebar.tsx`](../apps/web/src/components/Sidebar/LeftSidebar.tsx#L340-L372) 为星标文稿接入拖拽排序并持久化 LexoRank 顺序。
 
 - [ ] **W-P2-3 `[功能]` 版本任意对比与全局审计时间筛选（FR-08 / FR-09）**
   - [`VersionDrawer.tsx`](../apps/web/src/components/Modals/VersionDrawer.tsx#L115) 支持任选两版或历史版对比当前 working 正文做 Diff。
@@ -132,13 +179,18 @@
 
 - [ ] **W-P2-4 `[功能]` 编辑器与创建/打印细节（FR-03 / FR-04 / FR-15）**
   - [`FormattingToolbar.tsx`](../apps/web/src/components/Editor/FormattingToolbar.tsx#L1-L20) 与浮动气泡栏补充下划线按钮。
-  - 新建文档增加初始模板选择入口。
+  - 新建文档模板入口见 `W-KB-3`。
   - 补齐锁定备注/原因输入 UI、锁定态下禁用 `ShareModal`/`VersionDrawer` 写操作按钮并支持管理员 `forceUnlock`。
   - 在 [`index.css`](../apps/web/src/index.css) 补充 `@media print` 浏览器打印排版样式（配合第 0 节导出口径结论）。
 
 - [ ] **W-P2-5 `[封装]` 收敛右抽屉单一状态机与拆分巨型前端模块（`ADR-06`）**
   - 将 [`RightDrawerHost.tsx`](../apps/web/src/components/Drawers/RightDrawerHost.tsx#L32-L67) 的 `drawerStore` 与 [`CollabEditor.tsx`](../apps/web/src/components/Editor/CollabEditor.tsx) 本地的 `isOutlineOpen` / `inspectorTab` 合并为单一互斥抽屉状态机。
-  - 逐步将 [`knowledgeBaseStore.ts`](../apps/web/src/services/knowledgeBaseStore.ts)（1619 行）拆分为 `authStore` / `workspaceStore` / `treeStore` / `documentStore`，并将 `CollabEditor.tsx`（1615 行）与 `DocumentOutline.tsx`（1429 行）中的协同连接、评论业务、检查器子视图拆成独立模块并补充核心组件单测。
+  - 逐步将 [`knowledgeBaseStore.ts`](../apps/web/src/services/knowledgeBaseStore.ts)（1619 行）拆分为 `authStore` / `workspaceStore` / `treeStore` / `documentStore`，并将 `CollabEditor.tsx`（1647 行）与 `DocumentOutline.tsx` 中的协同连接、评论业务、检查器子视图拆成独立模块并补充核心组件单测。
+
+- [ ] **W-KB-5 `[功能]` `[多端]` 团队知识库二期联调（依第 0 节选型与 `S-KB-1` ~ `S-KB-4` 契约冻结后实施）**
+  - **目录级外链阅读站点**：[`ShareModal.tsx`](../apps/web/src/components/Modals/ShareModal.tsx) 支持勾选“发布含子页面的目录树”，[`PublicSharePage.tsx`](../apps/web/src/components/PublicSharePage.tsx) 渲染左侧章节树与上/下篇切换。
+  - **空间共享文件资料库视图**：新增空间级共享文件中心入口（复用并扩展 [`StorageQuotaView.tsx`](../apps/web/src/components/Settings/tabs/StorageQuotaView.tsx)），支持按文件类型过滤、直接上传、预览与外链拷贝。
+  - **治理状态与防泄密展示**：按 `S-KB-4` 结论接入页面动态水印层、复审到期状态标识及阅读热度展示，并补充跨空间检索筛选联调（对接 `S-KB-2`）。
 
 - [ ] **W-P2-6 `[交付]` `[多端]` 改造跨平台 E2E 回归脚本**
   - 改造 [`scripts/e2e-browser-walkthrough.mjs`](../scripts/e2e-browser-walkthrough.mjs#L189-L290)：去掉 `d:\draft\se` 与本机 Chrome 硬编码路径，替换失效的 `.sn-auth-demo` / `aside.sn-sidebar` 等旧选择器，覆盖桌面端与移动端窄屏真实交互断言（非注入 mock DOM）。
@@ -148,7 +200,7 @@
 ## 3. 联合验收与仓库清理
 
 - [ ] **M-1 `[交付]` 统一文档口径**
-  - 对齐 [02_系统设计与重构规范.md](./02_系统设计与重构规范.md#L136-L176) 中 `/health` 根路径（非 `/api/v1/health`）、`channel:doc:reset` 频道名、导出格式与空间更新权限，以及 [README.md](../README.md) 的包清单（补充 `packages/mcp-server` 并修复代码块格式）。
+  - 对齐 [02_系统设计与重构规范.md](./02_系统设计与重构规范.md#L136-L176) 中 `/health` 根路径（非 `/api/v1/health`）、`channel:doc:reset` 频道名、导出格式与空间更新权限，以及 [README.md](../README.md) 的包清单（补充 `packages/mcp-server` 并修复代码块格式）；若启用第二阶段知识库扩展（`S-KB-*` / `W-KB-5`），同步更新 [01_需求规格说明书.md](./01_需求规格说明书.md) 与 [02_系统设计与重构规范.md](./02_系统设计与重构规范.md)。
 - [ ] **M-2 `[交付]` 清理根目录临时文件**
   - 清理或归档仓库根目录未提交临时产物：`.audit/poc-i3.spec.ts`、`.playwright-cli/`、`c1.png`–`c12.png`、`crop_*.png`、`tmp.md`（若保留 `.playwright-cli/` 类本地缓存需补充进 [`.gitignore`](../.gitignore)）。
 - [ ] **M-3 `[交付]` 全量门禁验收**

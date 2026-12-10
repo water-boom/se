@@ -21,6 +21,7 @@ import {
   collectAllDocsFromTree,
   findDocInTree,
   findDocsByIdsInTree,
+  getAdjacentDocsInTree,
   getBreadcrumbTrailFromTree,
   mapRawDocNodes,
   removeDocFromTree,
@@ -73,6 +74,13 @@ export interface LockState {
   lockedByName: string | null;
   lockedAt: string | null;
   lockReason: string | null;
+}
+
+export interface CreateDocOptions {
+  initialAst?: Record<string, any>;
+  icon?: string | null;
+  cover?: string | null;
+  contentMd?: string;
 }
 
 export interface TagItem {
@@ -586,13 +594,18 @@ export class KnowledgeBaseStore {
     return getBreadcrumbTrailFromTree(this.tree, docId);
   }
 
+  public getAdjacentDocs(docId: string): { prev: ExtendedDocNode | null; next: ExtendedDocNode | null } {
+    return getAdjacentDocsInTree(this.tree, docId);
+  }
+
   public async createDoc(
     arg1?: string | null,
     arg2?: string,
     isRestricted = false,
+    options?: CreateDocOptions,
   ): Promise<ExtendedDocNode> {
     let parentId: string | null = null;
-    let title = '新建无标题页面';
+    let title = '未命名知识页';
 
     if (arg1 !== undefined && arg1 !== null) {
       if (arg2 !== undefined) {
@@ -616,8 +629,11 @@ export class KnowledgeBaseStore {
       created = await apiClient.createDocument({
         workspaceId: wsId,
         parentId,
-        title: title || '新建无标题页面',
+        title: title || '未命名知识页',
         ...(isRestricted ? { isRestricted: true } : {}),
+        ...(options?.initialAst ? { initialAst: options.initialAst } : {}),
+        ...(options?.icon !== undefined ? { icon: options.icon } : {}),
+        ...(options?.cover !== undefined ? { cover: options.cover } : {}),
       });
     } catch (err: any) {
       if (!this.canUseOfflineFallback(err)) {
@@ -628,9 +644,12 @@ export class KnowledgeBaseStore {
         id: newId,
         parentId: parentId || null,
         workspaceId: wsId,
-        title: title || '新建无标题页面',
+        title: title || '未命名知识页',
         treePath: parentId ? `/${parentId}/${newId}/` : `/${newId}/`,
         rank: `0|${Date.now()}:`,
+        ...(options?.icon !== undefined ? { icon: options.icon } : {}),
+        ...(options?.cover !== undefined ? { cover: options.cover } : {}),
+        ...(options?.contentMd ? { contentMd: options.contentMd } : {}),
         isRestricted: Boolean(isRestricted),
         isLocked: false,
         lockedBy: null,
@@ -640,6 +659,10 @@ export class KnowledgeBaseStore {
       };
     }
 
+    const resolvedIcon = created.icon !== undefined ? created.icon : options?.icon;
+    const resolvedCover = created.cover !== undefined ? created.cover : options?.cover;
+    const resolvedContentMd = created.contentMd || options?.contentMd;
+
     const newNode: ExtendedDocNode = {
       id: created.id,
       parentId: created.parentId,
@@ -647,6 +670,9 @@ export class KnowledgeBaseStore {
       title: created.title,
       treePath: created.treePath,
       rank: created.rank,
+      ...(resolvedIcon !== undefined ? { icon: resolvedIcon } : {}),
+      ...(resolvedCover !== undefined ? { cover: resolvedCover } : {}),
+      ...(resolvedContentMd ? { contentMd: resolvedContentMd } : {}),
       isRestricted: created.isRestricted,
       isLocked: created.isLocked,
       lockedBy: created.lockedBy,

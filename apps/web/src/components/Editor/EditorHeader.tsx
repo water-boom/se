@@ -17,6 +17,8 @@ import {
   Pilcrow,
   Focus,
   Search,
+  Eye,
+  Pencil,
 } from 'lucide-react';
 import { BreadcrumbItem, LockState } from '../../services/knowledgeBaseStore';
 import { CollabUser } from './CollabEditor';
@@ -63,6 +65,9 @@ export interface EditorHeaderProps {
   canUnlock: boolean;
   canViewHistory: boolean;
   isEditorReadOnly: boolean;
+  canSwitchReadMode?: boolean;
+  isViewOnlyMode?: boolean;
+  onToggleViewOnlyMode?: (readOnly: boolean) => void;
   isFavorite: boolean;
   commentCount?: number;
   lockPopoverOpen: boolean;
@@ -122,6 +127,9 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   canUnlock,
   canViewHistory,
   isEditorReadOnly,
+  canSwitchReadMode = false,
+  isViewOnlyMode = false,
+  onToggleViewOnlyMode,
   isFavorite,
   lockPopoverOpen,
   onToggleSidebar,
@@ -197,7 +205,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                           className="shrink-0 text-ink-muted"
                         />
                         <span className="truncate max-w-[180px] sm:max-w-[260px] md:max-w-[340px]">
-                          {localTitle || item.title || '无标题文稿'}
+                          {localTitle || item.title || '无标题知识页'}
                         </span>
                       </div>
                     ) : (
@@ -224,7 +232,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                 >
                   <DocEmblemIcon icon={docEmoji} size={13} className="shrink-0 text-ink-muted" />
                   <span className="truncate max-w-xs sm:max-w-md">
-                    {localTitle || '无标题文稿'}
+                    {localTitle || '无标题知识页'}
                   </span>
                 </div>
               </li>
@@ -300,6 +308,44 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
           </span>
         </div>
 
+        {/* Reader / Editor Mode Toggle for writable collaborators */}
+        {canSwitchReadMode && onToggleViewOnlyMode && (
+          <div
+            role="group"
+            aria-label="文档读写模式"
+            className="hidden sm:inline-flex items-center rounded-md border border-line bg-subtle p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={isViewOnlyMode}
+              onClick={() => onToggleViewOnlyMode(true)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors',
+                isViewOnlyMode
+                  ? 'bg-surface text-ink shadow-ambient'
+                  : 'text-ink-muted hover:text-ink',
+              )}
+            >
+              <Eye size={11} />
+              <span>阅读</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={!isViewOnlyMode}
+              onClick={() => onToggleViewOnlyMode(false)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors',
+                !isViewOnlyMode
+                  ? 'bg-surface text-ink shadow-ambient'
+                  : 'text-ink-muted hover:text-ink',
+              )}
+            >
+              <Pencil size={11} />
+              <span>编辑</span>
+            </button>
+          </div>
+        )}
+
         {/* Governance Lock Action (Explicit, non-buried) */}
         {isLocked ? (
           <Tooltip>
@@ -367,6 +413,24 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
               </PopoverContent>
             </Popover>
           )
+        )}
+
+        {onOpenAttachments && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onOpenAttachments}
+                className="hidden lg:inline-flex h-7 gap-1 px-2 text-ink-muted"
+                aria-label="文档附件资产"
+              >
+                <Paperclip size={12.5} />
+                <span>附件</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>查看与下载当前文档附件</TooltipContent>
+          </Tooltip>
         )}
 
         {/* Primary Share Action */}

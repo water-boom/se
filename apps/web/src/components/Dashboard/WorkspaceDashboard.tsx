@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   BookOpen,
   Users,
-  Star,
+  ShieldCheck,
   HardDrive,
   Plus,
   Settings,
@@ -13,24 +13,31 @@ import {
   PanelLeftOpen,
   Sun,
   Moon,
+  Lock,
+  LayoutTemplate,
+  Tag as TagIcon,
+  ScrollText,
+  Trash2,
+  Star,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
+import { kbStore, ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
+import { countDescendantsInTree } from '../../services/store/treeHelpers';
 import { apiClient } from '../../services/apiClient';
+import { KB_TEMPLATES, KbTemplate } from '../../config/kbTemplates';
 import { SettingsTab } from '../Settings/SettingsModal';
 import { DocEmblemIcon } from '../Editor/emblems';
 import { useTheme } from '../../stores/themeStore';
 import { Button, Card, Badge, ScrollArea, Tooltip, TooltipTrigger, TooltipContent } from '../ui';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 
-function countDescendants(node: ExtendedDocNode): number {
-  return (node.children || []).reduce((sum, child) => sum + 1 + countDescendants(child), 0);
-}
-
 export interface WorkspaceDashboardProps {
   onSelectDoc: (docId: string) => void;
   onOpenSettings?: (tab?: SettingsTab) => void;
   onOpenSearch?: () => void;
+  onOpenTemplates?: () => void;
+  onOpenTrash?: () => void;
+  onCreateFromTemplate?: (template: KbTemplate) => void;
   onToggleSidebar?: () => void;
   isSidebarOpen?: boolean;
 }
@@ -39,6 +46,9 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   onSelectDoc,
   onOpenSettings,
   onOpenSearch,
+  onOpenTemplates,
+  onOpenTrash,
+  onCreateFromTemplate,
   onToggleSidebar,
   isSidebarOpen = true,
 }) => {
@@ -46,10 +56,18 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const currentUser = apiClient.getCurrentUser();
   const { resolved: resolvedTheme, toggle: toggleTheme } = useTheme();
 
-  const [allDocs, setAllDocs] = useState<ExtendedDocNode[]>([]);
-  const [rootDocs, setRootDocs] = useState<ExtendedDocNode[]>([]);
-  const [favorites, setFavorites] = useState<ExtendedDocNode[]>([]);
-  const [membersCount, setMembersCount] = useState<number>(1);
+  const [allDocs, setAllDocs] = useState<ExtendedDocNode[]>(() => [...kbStore.getAllDocs()]);
+  const [rootDocs, setRootDocs] = useState<ExtendedDocNode[]>(() => [...kbStore.getTree()]);
+  const [favorites, setFavorites] = useState<ExtendedDocNode[]>(() => [...kbStore.getFavorites()]);
+  const [tags, setTags] = useState<TagItem[]>(() => [...kbStore.getTags()]);
+  const [selectedTagId, setSelectedTagId] = useState<string>('');
+  const [onlyLockedDirectory, setOnlyLockedDirectory] = useState(false);
+  const [membersCount, setMembersCount] = useState<number>(() => {
+    const ws = kbStore.getActiveWorkspace();
+    if (!ws) return 1;
+    const members = kbStore.getMembers(ws.id);
+    return members.length > 0 ? members.length : 1;
+  });
   const [storageUsed, setStorageUsed] = useState<string>('0 MB');
   const [storagePercentage, setStoragePercentage] = useState<number>(0);
   const [isCreatingRoot, setIsCreatingRoot] = useState(false);
@@ -62,11 +80,10 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   };
 
   const syncDashboardData = () => {
-    const tree = kbStore.getTree();
-    setRootDocs([...tree]);
-    const flattened = kbStore.getAllDocs();
-    setAllDocs([...flattened]);
+    setRootDocs([...kbStore.getTree()]);
+    setAllDocs([...kbStore.getAllDocs()]);
     setFavorites([...kbStore.getFavorites()]);
+    setTags([...kbStore.getTags()]);
 
     const ws = kbStore.getActiveWorkspace();
     if (ws) {
@@ -83,6 +100,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     const unsub = kbStore.subscribe(syncDashboardData);
     setStorageUsed('0 MB');
     setStoragePercentage(0);
+    setSelectedTagId('');
+    setOnlyLockedDirectory(false);
 
     if (activeWorkspace?.id && apiClient.getToken() && !kbStore.getIsDemoMode()) {
       kbStore
@@ -106,12 +125,33 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     if (isCreatingRoot) return;
     setIsCreatingRoot(true);
     try {
-      const newDoc = await kbStore.createDoc('未命名知识库');
+      const newDoc = await kbStore.createDoc(null, '未命名知识页');
       if (newDoc?.id) {
         onSelectDoc(newDoc.id);
       }
     } catch (err) {
-      toast.error(`新建知识库失败：${formatApiErrorMessage(err, '请稍后重试')}`);
+      toast.error(`新建知识页失败：${formatApiErrorMessage(err, '请稍后重试')}`);
+    } finally {
+      setIsCreatingRoot(false);
+    }
+  };
+
+  const handleQuickTemplate = async (template: KbTemplate) => {
+    if (onCreateFromTemplate) {
+      onCreateFromTemplate(template);
+      return;
+    }
+    if (isCreatingRoot) return;
+    setIsCreatingRoot(true);
+    try {
+      const created = await kbStore.createDoc(null, template.defaultTitle, false, {
+        initialAst: template.initialAst,
+        icon: template.icon,
+        contentMd: template.contentMd,
+      });
+      if (created?.id) onSelectDoc(created.id);
+    } catch (err) {
+      toast.error(`创建模板页面失败：${formatApiErrorMessage(err, '请稍后重试')}`);
     } finally {
       setIsCreatingRoot(false);
     }
@@ -122,7 +162,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     try {
       await kbStore.toggleFavorite(docId);
     } catch (err) {
-      toast.error(`收藏操作失败：${formatApiErrorMessage(err, '请稍后重试')}`);
+      toast.error(`更新收藏失败：${formatApiErrorMessage(err, '请稍后重试')}`);
     }
   };
 
@@ -143,6 +183,18 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     }
   };
 
+  const lockedDocs = useMemo(
+    () =>
+      allDocs
+        .filter((d) => d.isLocked)
+        .sort(
+          (a, b) =>
+            new Date(b.lockedAt || b.updatedAt).getTime() -
+            new Date(a.lockedAt || a.updatedAt).getTime(),
+        ),
+    [allDocs],
+  );
+
   const recentDocs = useMemo(
     () =>
       [...allDocs]
@@ -162,35 +214,60 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       });
   }, [favorites]);
 
+  const tagCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const doc of allDocs) {
+      for (const tid of doc.tags || []) {
+        map.set(tid, (map.get(tid) || 0) + 1);
+      }
+    }
+    return map;
+  }, [allDocs]);
+
+  const displayedCatalogDocs = useMemo(() => {
+    if (!selectedTagId && !onlyLockedDirectory) return rootDocs;
+    return allDocs.filter((doc) => {
+      if (selectedTagId && !(doc.tags || []).includes(selectedTagId)) return false;
+      if (onlyLockedDirectory && !doc.isLocked) return false;
+      return true;
+    });
+  }, [allDocs, rootDocs, selectedTagId, onlyLockedDirectory]);
+
+  const structuredTemplates = useMemo(
+    () => KB_TEMPLATES.filter((t) => t.id !== 'blank'),
+    [],
+  );
+
   const metrics = [
     {
-      label: '文稿总量',
+      label: '知识页面总量',
       value: allDocs.length,
       unit: '篇',
       icon: BookOpen,
-      hint: '团队沉淀的结构化知识',
+      hint: `${rootDocs.length} 个一级知识目录`,
     },
     {
-      label: '协作成员',
+      label: '已定稿权威知识',
+      value: lockedDocs.length,
+      unit: '篇',
+      icon: ShieldCheck,
+      hint: lockedDocs.length > 0 ? '点击筛选查看已定稿文档' : '定稿锁定后集中呈现于此',
+      action: () => setOnlyLockedDirectory((prev) => !prev),
+    },
+    {
+      label: '协作成员与角色',
       value: membersCount,
       unit: '人',
       icon: Users,
-      hint: '点击管理成员与权限矩阵',
+      hint: '点击管理空间成员与权限矩阵',
       action: () => onOpenSettings?.('members'),
     },
     {
-      label: '星标收藏',
-      value: favoriteDocs.length,
-      unit: '篇',
-      icon: Star,
-      hint: '高频查阅文稿',
-    },
-    {
-      label: '附件配额',
+      label: '共享附件与配额',
       value: storageUsed,
       unit: '',
       icon: HardDrive,
-      hint: `已占用空间限额 ${storagePercentage.toFixed(1)}%`,
+      hint: `已用配额 ${storagePercentage.toFixed(1)}% · 查看空间资产`,
       action: () => onOpenSettings?.('storage'),
     },
   ];
@@ -208,14 +285,23 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, ' ')
       .replace(/^\s*[-*+]\s+/gm, ' ')
-      .replace(/[#*`>_~]/g, '')
+      .replace(/[#*`>_~|]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 76) || '点击打开此知识库，继续编写与团队协同。';
+      .slice(0, 76) || '点击进入章节正文，支持下级页面索引、多人协同与定稿锁治理。';
+
+  const breadcrumbSummary = (docId: string) => {
+    const trail = kbStore.getBreadcrumbTrail(docId);
+    if (trail.length <= 1) return activeWorkspace?.name || '空间根目录';
+    return trail
+      .slice(0, -1)
+      .map((item) => item.title)
+      .join(' / ');
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-canvas text-ink">
-      {/* Chromeless Top Bar */}
+      {/* Portal Top Bar */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-line bg-[var(--nt-topbar)] px-5 sm:px-8 backdrop-blur-md">
         <div className="flex items-center gap-2 text-xs text-ink-muted">
           {!isSidebarOpen && onToggleSidebar && (
@@ -232,12 +318,23 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             </Button>
           )}
           <span>{activeWorkspace?.name || 'Noter 工作空间'}</span>
-          <span className="opacity-40">/</span>
-          <span className="font-medium text-ink">工作台概览</span>
+          <span className="opacity-40" aria-hidden="true">/</span>
+          <span className="font-medium text-ink">团队知识库门户</span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="hidden sm:inline text-xs text-ink-subtle">{dateLabel}</span>
+        <div className="flex items-center gap-1.5">
+          <span className="hidden md:inline mr-2 text-xs text-ink-subtle">{dateLabel}</span>
+          {onOpenSettings && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="hidden sm:inline-flex h-7 gap-1.5 px-2.5 text-xs text-ink-muted"
+              onClick={() => onOpenSettings('storage')}
+            >
+              <HardDrive size={13} />
+              <span>文件存储</span>
+            </Button>
+          )}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -268,33 +365,38 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       </header>
 
       <ScrollArea className="flex-1 min-h-0">
-        <div className="mx-auto w-full max-w-[1160px] space-y-7 px-6 py-7 sm:px-10">
-          {/* Editorial Welcome Stage */}
+        <div className="mx-auto w-full max-w-[1180px] space-y-7 px-6 py-7 sm:px-10">
+          {/* Knowledge Base Portal Hero */}
           <Card className="grid grid-cols-1 items-center gap-6 overflow-hidden border-line bg-surface p-7 sm:p-8 lg:grid-cols-[minmax(0,1fr)_240px]">
             <div>
               <div className="mb-2.5 flex items-center gap-2 text-xs font-medium text-accent">
                 <span className="h-2 w-2 rounded-full bg-accent ring-4 ring-accent-soft" />
                 <span>
-                  {getGreeting()}，{currentUser?.username || '协作者'}
+                  {getGreeting()}，{currentUser?.username || '协作者'} · {activeWorkspace?.name || '团队空间'}
                 </span>
               </div>
-              <h1 className="font-serif-editorial text-[clamp(24px,2.5vw,33px)] font-semibold leading-[1.34] tracking-[-0.02em] text-ink">
-                让好想法，
-                <br />
-                成为团队的<span className="text-accent">共同知识。</span>
+              <h1 className="font-serif-editorial text-[clamp(24px,2.5vw,32px)] font-semibold leading-[1.34] tracking-[-0.02em] text-ink">
+                组织沉淀、目录导航与
+                <span className="text-accent">定稿级团队知识库。</span>
               </h1>
               <p className="mt-2.5 text-[13px] leading-relaxed text-ink-muted">
-                从一篇静谧文稿开始。记录灵感、沉淀架构，在纸墨之间与团队持续协同。
+                按结构化目录浏览团队规范与方案，通过定稿治理锁标识权威版本，在空间内安全共享附件资产并按需外链发布。
               </p>
               <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                {onOpenTemplates && (
+                  <Button variant="default" size="lg" onClick={onOpenTemplates}>
+                    <LayoutTemplate size={15} />
+                    <span>按模板创建页面</span>
+                  </Button>
+                )}
                 <Button
-                  variant="default"
+                  variant={onOpenTemplates ? 'outline' : 'default'}
                   size="lg"
                   disabled={isCreatingRoot}
                   onClick={handleCreateRootDoc}
                 >
                   <Plus size={15} />
-                  <span>{isCreatingRoot ? '正在创建…' : '新建文稿'}</span>
+                  <span>{isCreatingRoot ? '正在创建…' : '新建空白知识页'}</span>
                 </Button>
                 {onOpenSearch && (
                   <Button variant="outline" size="lg" onClick={onOpenSearch}>
@@ -302,11 +404,23 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                     <span>全局检索</span>
                   </Button>
                 )}
+                {onOpenSettings && (
+                  <Button
+                    variant="ghost"
+                    size="lg"
+                    onClick={() => onOpenSettings('storage')}
+                    className="text-ink-muted"
+                  >
+                    <HardDrive size={14} />
+                    <span>附件与存储</span>
+                  </Button>
+                )}
               </div>
             </div>
 
             <div className="hidden lg:flex h-[176px] w-[240px] items-center justify-center pointer-events-none select-none">
               <svg
+                aria-hidden="true"
                 className="h-full w-full"
                 viewBox="0 0 260 190"
                 fill="none"
@@ -334,7 +448,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           </Card>
 
           {/* Metrics Row */}
-          <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4" aria-label="工作空间统计">
+          <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4" aria-label="知识库统计概览">
             {metrics.map(({ label, value, unit, icon: Icon, hint, action }) => {
               const content = (
                 <>
@@ -366,7 +480,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   key={label}
                   type="button"
                   onClick={action}
-                  className="group rounded-lg border border-line bg-surface p-4 text-left shadow-ambient transition-all hover:-translate-y-0.5 hover:border-accent-border"
+                  className="group rounded-lg border border-line bg-surface p-4 text-left shadow-ambient transition-all hover:-translate-y-0.5 hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   {content}
                 </button>
@@ -374,12 +488,127 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             })}
           </section>
 
+          {/* Quick KB Templates */}
+          <section className="space-y-3" aria-label="团队知识模板">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <LayoutTemplate size={15} className="text-accent" aria-hidden="true" />
+                <h2 className="text-[15px] font-semibold tracking-tight text-ink">团队标准模板</h2>
+                <Badge variant="neutral" className="text-[11px]">规范化沉淀</Badge>
+              </div>
+              {onOpenTemplates && (
+                <button
+                  type="button"
+                  onClick={onOpenTemplates}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                >
+                  <span>打开模板中心</span>
+                  <ChevronRight size={13} />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {structuredTemplates.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  disabled={isCreatingRoot}
+                  onClick={() => void handleQuickTemplate(tpl)}
+                  className="group flex flex-col justify-between rounded-lg border border-line bg-surface p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <div>
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-md bg-subtle text-ink-muted transition-colors group-hover:bg-accent-soft group-hover:text-accent">
+                        <DocEmblemIcon icon={tpl.icon} size={14} />
+                      </span>
+                      <span className="text-[10.5px] font-medium text-ink-subtle">{tpl.category}</span>
+                    </div>
+                    <strong className="block truncate text-[13px] font-semibold text-ink">
+                      {tpl.name}
+                    </strong>
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-ink-muted">
+                      {tpl.description}
+                    </p>
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-1 text-[11px] font-medium text-accent opacity-80 group-hover:opacity-100">
+                    <Plus size={11} />
+                    <span>一键应用</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* Verified / Locked Authoritative Knowledge */}
+          <section className="space-y-3" aria-label="已定稿权威知识">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck size={15} className="text-accent" aria-hidden="true" />
+                <h2 className="text-[15px] font-semibold tracking-tight text-ink">权威定稿知识</h2>
+                <Badge variant="accent" className="font-mono-tabular">
+                  {lockedDocs.length}
+                </Badge>
+              </div>
+              <span className="text-[11.5px] text-ink-subtle">只读保护 · 作为团队核验参考基准</span>
+            </div>
+
+            {lockedDocs.length > 0 ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {lockedDocs.slice(0, 6).map((doc) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => onSelectDoc(doc.id)}
+                    className="group flex flex-col justify-between rounded-lg border border-accent-border/70 bg-surface p-4 text-left shadow-ambient transition-all hover:-translate-y-0.5 hover:border-accent"
+                  >
+                    <div>
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent">
+                          <Lock size={10.5} />
+                          <span>已定稿只读</span>
+                        </span>
+                        <span className="truncate text-[11px] text-ink-subtle">
+                          {breadcrumbSummary(doc.id)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <DocEmblemIcon icon={doc.icon} size={15} className="shrink-0 text-accent" />
+                        <strong className="truncate text-[13.5px] font-semibold text-ink">
+                          {doc.title || '无标题知识页'}
+                        </strong>
+                      </div>
+                      {doc.lockReason && (
+                        <p className="mt-1.5 line-clamp-1 text-[11.5px] text-ink-muted">
+                          说明：{doc.lockReason}
+                        </p>
+                      )}
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-line pt-2 text-[11px] text-ink-subtle">
+                      <span>{formatRelativeTime(doc.lockedAt || doc.updatedAt)}定稿</span>
+                      <span className="inline-flex items-center gap-0.5 text-accent">
+                        查阅 <ChevronRight size={12} />
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <Card className="flex flex-wrap items-center justify-between gap-3 border-dashed bg-surface/60 px-4 py-3 text-xs text-ink-muted">
+                <span>
+                  当前空间暂无已定稿文档。对于团队制度、接口契约或正式规范，可在文档顶栏点击「定稿」冻结为全员只读参考版本。
+                </span>
+              </Card>
+            )}
+          </section>
+
           {/* Starred Section */}
           {favoriteDocs.length > 0 && (
             <section className="space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-[15px] font-semibold tracking-tight text-ink">星标文稿</h2>
+                  <Star size={15} className="text-accent" aria-hidden="true" />
+                  <h2 className="text-[15px] font-semibold tracking-tight text-ink">常用星标</h2>
                   <Badge variant="accent" className="font-mono-tabular">
                     {favoriteDocs.length}
                   </Badge>
@@ -401,11 +630,14 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                         <DocEmblemIcon icon={doc.icon} size={17} />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <strong className="block truncate text-[13px] font-semibold text-ink">
-                          {doc.title || '无标题文稿'}
-                        </strong>
-                        <span className="mt-0.5 block text-[11px] text-ink-subtle">
-                          {formatRelativeTime(doc.updatedAt)}更新
+                        <span className="flex items-center gap-1.5">
+                          <strong className="truncate text-[13px] font-semibold text-ink">
+                            {doc.title || '无标题知识页'}
+                          </strong>
+                          {doc.isLocked && <Lock size={11} className="shrink-0 text-accent" />}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11px] text-ink-subtle">
+                          {breadcrumbSummary(doc.id)} · {formatRelativeTime(doc.updatedAt)}更新
                         </span>
                       </span>
                     </button>
@@ -413,7 +645,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       type="button"
                       onClick={(event) => handleToggleFavorite(event, doc.id)}
                       title="取消星标"
-                      aria-label={`取消星标 ${doc.title || '无标题文稿'}`}
+                      aria-label={`取消星标 ${doc.title || '无标题知识页'}`}
                       className="mr-2 rounded-md p-1.5 text-accent transition-colors hover:bg-hover"
                     >
                       <Star size={14} fill="currentColor" />
@@ -424,121 +656,326 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             </section>
           )}
 
-          {/* Library + Recent Stream */}
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_290px]">
+          {/* Directory Catalog + Governance & Recent Rail */}
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
             <section className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-[15px] font-semibold tracking-tight text-ink">我的知识库</h2>
+                  <FolderTree size={15} className="text-ink-muted" aria-hidden="true" />
+                  <h2 className="text-[15px] font-semibold tracking-tight text-ink">
+                    {selectedTagId || onlyLockedDirectory ? '筛选结果目录' : '知识目录体系'}
+                  </h2>
                   <Badge variant="neutral" className="font-mono-tabular">
-                    {rootDocs.length}
+                    {displayedCatalogDocs.length}
                   </Badge>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleCreateRootDoc}
-                  disabled={isCreatingRoot}
-                >
-                  <Plus size={13} />
-                  <span>新建</span>
-                </Button>
-              </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                {rootDocs.map((root) => (
-                  <button
-                    key={root.id}
-                    type="button"
-                    onClick={() => onSelectDoc(root.id)}
-                    className="group flex flex-col justify-between rounded-lg border border-line bg-surface p-4 text-left shadow-ambient transition-all hover:-translate-y-0.5 hover:border-accent-border"
-                  >
-                    <div>
-                      <div className="mb-3 flex items-center justify-between">
-                        <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-subtle text-ink transition-colors group-hover:border-accent-border group-hover:text-accent">
-                          <DocEmblemIcon icon={root.icon} size={17} />
-                        </span>
-                        <ChevronRight
-                          size={15}
-                          className="text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
-                        />
-                      </div>
-                      <h3 className="truncate text-sm font-semibold text-ink">
-                        {root.title || '无标题知识库'}
-                      </h3>
-                      <p className="mt-1.5 line-clamp-2 h-9 text-xs leading-relaxed text-ink-muted">
-                        {excerpt(root)}
-                      </p>
-                    </div>
-                    <div className="font-mono-tabular mt-3 flex items-center justify-between border-t border-line pt-2.5 text-[11px] text-ink-subtle">
-                      <span>{countDescendants(root)} 篇子文稿</span>
-                      <span>{formatRelativeTime(root.updatedAt)}</span>
-                    </div>
-                  </button>
-                ))}
-
-                <button
-                  type="button"
-                  onClick={handleCreateRootDoc}
-                  disabled={isCreatingRoot}
-                  className="flex min-h-[156px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface/60 p-4 text-center transition-colors hover:border-accent hover:bg-accent/10"
-                >
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-accent text-accent">
-                    <Plus size={16} />
-                  </span>
-                  <strong className="text-[13px] font-semibold text-ink">为下一个想法留一页</strong>
-                  <span className="text-[11px] text-ink-subtle">创建空白知识库</span>
-                </button>
-              </div>
-            </section>
-
-            {/* Recent Edits Sidebar */}
-            <aside className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[15px] font-semibold tracking-tight text-ink">最近编辑</h2>
-                <Clock size={14} className="text-ink-subtle" />
-              </div>
-
-              <Card className="divide-y divide-line overflow-hidden">
-                {recentDocs.length > 0 ? (
-                  recentDocs.map((doc) => (
-                    <button
-                      key={doc.id}
-                      type="button"
-                      onClick={() => onSelectDoc(doc.id)}
-                      className="group flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-hover"
+                <div className="flex items-center gap-2">
+                  {(selectedTagId || onlyLockedDirectory) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setSelectedTagId('');
+                        setOnlyLockedDirectory(false);
+                      }}
                     >
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-subtle text-ink-muted group-hover:text-accent">
-                        <DocEmblemIcon icon={doc.icon} size={14} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <strong className="block truncate text-xs font-medium text-ink">
-                          {doc.title || '无标题文稿'}
-                        </strong>
-                        <small className="block text-[11px] text-ink-subtle">
-                          {formatRelativeTime(doc.updatedAt)}更新
-                        </small>
-                      </span>
-                      <ChevronRight size={13} className="shrink-0 text-ink-subtle group-hover:text-ink" />
-                    </button>
-                  ))
-                ) : (
-                  <div className="px-4 py-8 text-center text-xs text-ink-muted">
-                    <BookOpen size={22} className="mx-auto mb-2 text-ink-subtle" strokeWidth={1.3} />
-                    <p>这里会记住你的创作足迹</p>
-                  </div>
-                )}
-              </Card>
-
-              <div className="flex items-center gap-2.5 rounded-lg border border-line bg-sidebar px-3.5 py-3">
-                <FolderTree size={16} className="shrink-0 text-accent" />
-                <div className="min-w-0">
-                  <strong className="block truncate text-xs font-semibold text-ink">
-                    {activeWorkspace?.name || 'Noter 工作空间'}
-                  </strong>
-                  <p className="text-[11px] text-ink-subtle">静谧协作，沉淀长期知识资产</p>
+                      重置筛选
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCreateRootDoc}
+                    disabled={isCreatingRoot}
+                  >
+                    <Plus size={13} />
+                    <span>新建目录页</span>
+                  </Button>
                 </div>
               </div>
+
+              {/* Tag & Status Filter Bar */}
+              {(tags.length > 0 || lockedDocs.length > 0) && (
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="知识目录筛选">
+                  <button
+                    type="button"
+                    aria-pressed={!selectedTagId && !onlyLockedDirectory}
+                    onClick={() => {
+                      setSelectedTagId('');
+                      setOnlyLockedDirectory(false);
+                    }}
+                    className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                      !selectedTagId && !onlyLockedDirectory
+                        ? 'border-accent-border bg-accent-soft text-accent'
+                        : 'border-line bg-surface text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    全部一级目录 ({rootDocs.length})
+                  </button>
+
+                  {lockedDocs.length > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={onlyLockedDirectory}
+                      onClick={() => setOnlyLockedDirectory((prev) => !prev)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                        onlyLockedDirectory
+                          ? 'border-accent-border bg-accent-soft text-accent'
+                          : 'border-line bg-surface text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <Lock size={10.5} />
+                      <span>仅已定稿 ({lockedDocs.length})</span>
+                    </button>
+                  )}
+
+                  {tags.map((tag) => {
+                    const active = selectedTagId === tag.id;
+                    const count = tagCounts.get(tag.id) || 0;
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSelectedTagId(active ? '' : tag.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                          active
+                            ? 'border-accent-border bg-accent-soft text-accent'
+                            : 'border-line bg-surface text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: tag.color }}
+                        />
+                        <span>{tag.name}</span>
+                        <span className="font-mono-tabular text-[10.5px] opacity-75">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                {displayedCatalogDocs.map((node) => {
+                  const directChildren = node.children || [];
+                  const totalDescendants = countDescendantsInTree(node);
+                  return (
+                    <div
+                      key={node.id}
+                      className="group flex flex-col justify-between rounded-lg border border-line bg-surface p-4 text-left shadow-ambient transition-all hover:border-accent-border"
+                    >
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => onSelectDoc(node.id)}
+                          className="block w-full text-left focus-visible:outline-none"
+                        >
+                          <div className="mb-3 flex items-center justify-between gap-2">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-subtle text-ink transition-colors group-hover:border-accent-border group-hover:text-accent">
+                              <DocEmblemIcon icon={node.icon} size={17} />
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {node.isLocked && (
+                                <Badge variant="accent" className="gap-1 text-[10px]">
+                                  <Lock size={10} />
+                                  <span>定稿</span>
+                                </Badge>
+                              )}
+                              {node.isRestricted && (
+                                <Badge variant="neutral" className="text-[10px]">受限</Badge>
+                              )}
+                              <ChevronRight
+                                size={15}
+                                className="text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
+                              />
+                            </div>
+                          </div>
+                          <h3 className="truncate text-sm font-semibold text-ink group-hover:text-accent">
+                            {node.title || '无标题知识页'}
+                          </h3>
+                          <p className="mt-1.5 line-clamp-2 h-9 text-xs leading-relaxed text-ink-muted">
+                            {excerpt(node)}
+                          </p>
+                        </button>
+
+                        {directChildren.length > 0 && (
+                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                            {directChildren.slice(0, 3).map((child) => (
+                              <button
+                                key={child.id}
+                                type="button"
+                                onClick={() => onSelectDoc(child.id)}
+                                className="inline-flex max-w-[150px] items-center gap-1 rounded border border-line bg-canvas px-2 py-0.5 text-[11px] text-ink-muted transition-colors hover:border-accent-border hover:text-ink"
+                              >
+                                <DocEmblemIcon icon={child.icon} size={11} className="shrink-0" />
+                                <span className="truncate">{child.title || '无标题子章节'}</span>
+                              </button>
+                            ))}
+                            {directChildren.length > 3 && (
+                              <span className="px-1 py-0.5 text-[11px] text-ink-subtle">
+                                +{directChildren.length - 3} 节
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="font-mono-tabular mt-3 flex items-center justify-between border-t border-line pt-2.5 text-[11px] text-ink-subtle">
+                        <span>{totalDescendants} 篇下级章节</span>
+                        <span>{formatRelativeTime(node.updatedAt)}更新</span>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {!selectedTagId && !onlyLockedDirectory && (
+                  <button
+                    type="button"
+                    onClick={onOpenTemplates || handleCreateRootDoc}
+                    disabled={isCreatingRoot}
+                    className="flex min-h-[164px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface/60 p-4 text-center transition-colors hover:border-accent hover:bg-accent/10"
+                  >
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-accent text-accent">
+                      <Plus size={16} />
+                    </span>
+                    <strong className="text-[13px] font-semibold text-ink">沉淀新的知识专栏</strong>
+                    <span className="text-[11px] text-ink-subtle">
+                      {onOpenTemplates ? '选择团队标准模板或空白结构' : '创建空白知识目录页'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {displayedCatalogDocs.length === 0 && (selectedTagId || onlyLockedDirectory) && (
+                <Card className="px-5 py-8 text-center text-xs text-ink-muted">
+                  当前筛选条件下暂无匹配的知识页面。
+                </Card>
+              )}
+            </section>
+
+            {/* Right Sidebar: Governance Shortcuts, Tag Overview & Recent */}
+            <aside className="space-y-4">
+              {/* Quick Knowledge Governance & Storage */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[15px] font-semibold tracking-tight text-ink">资源与治理中心</h2>
+                  <ShieldCheck size={14} className="text-ink-subtle" />
+                </div>
+                <Card className="divide-y divide-line overflow-hidden">
+                  {onOpenSettings && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSettings('storage')}
+                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-hover"
+                      >
+                        <span className="flex items-center gap-2.5 font-medium text-ink">
+                          <HardDrive size={14} className="text-accent" />
+                          <span>空间附件与存储配额</span>
+                        </span>
+                        <span className="font-mono-tabular text-[11px] text-ink-subtle">
+                          {storageUsed}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSettings('members')}
+                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-hover"
+                      >
+                        <span className="flex items-center gap-2.5 font-medium text-ink">
+                          <Users size={14} className="text-ink-muted" />
+                          <span>成员与三层权限矩阵</span>
+                        </span>
+                        <span className="font-mono-tabular text-[11px] text-ink-subtle">
+                          {membersCount} 人
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSettings('audit')}
+                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-hover"
+                      >
+                        <span className="flex items-center gap-2.5 font-medium text-ink">
+                          <ScrollText size={14} className="text-ink-muted" />
+                          <span>团队操作审计日志</span>
+                        </span>
+                        <ChevronRight size={13} className="text-ink-subtle" />
+                      </button>
+                    </>
+                  )}
+                  {onOpenTrash && (
+                    <button
+                      type="button"
+                      onClick={onOpenTrash}
+                      className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-hover"
+                    >
+                      <span className="flex items-center gap-2.5 font-medium text-ink">
+                        <Trash2 size={14} className="text-ink-muted" />
+                        <span>知识库回收站</span>
+                      </span>
+                      <ChevronRight size={13} className="text-ink-subtle" />
+                    </button>
+                  )}
+                </Card>
+              </div>
+
+              {/* Recent Updates */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[15px] font-semibold tracking-tight text-ink">最近更新动态</h2>
+                  <Clock size={14} className="text-ink-subtle" />
+                </div>
+
+                <Card className="divide-y divide-line overflow-hidden">
+                  {recentDocs.length > 0 ? (
+                    recentDocs.map((doc) => (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        onClick={() => onSelectDoc(doc.id)}
+                        className="group flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-hover"
+                      >
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-subtle text-ink-muted group-hover:text-accent">
+                          <DocEmblemIcon icon={doc.icon} size={14} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1">
+                            <strong className="truncate text-xs font-medium text-ink">
+                              {doc.title || '无标题知识页'}
+                            </strong>
+                            {doc.isLocked && <Lock size={10.5} className="shrink-0 text-accent" />}
+                          </span>
+                          <small className="block truncate text-[11px] text-ink-subtle">
+                            {breadcrumbSummary(doc.id)} · {formatRelativeTime(doc.updatedAt)}更新
+                          </small>
+                        </span>
+                        <ChevronRight size={13} className="shrink-0 text-ink-subtle group-hover:text-ink" />
+                      </button>
+                    ))
+                  ) : (
+                    <div className="px-4 py-8 text-center text-xs text-ink-muted">
+                      <BookOpen size={22} className="mx-auto mb-2 text-ink-subtle" strokeWidth={1.3} />
+                      <p>团队尚未创建知识页面，请先从模板或空白页开始</p>
+                    </div>
+                  )}
+                </Card>
+              </div>
+
+              {tags.length > 0 && (
+                <div className="flex items-start gap-2.5 rounded-lg border border-line bg-sidebar px-3.5 py-3">
+                  <TagIcon size={15} className="mt-0.5 shrink-0 text-accent" />
+                  <div className="min-w-0">
+                    <strong className="block truncate text-xs font-semibold text-ink">
+                      {tags.length} 个团队知识标签
+                    </strong>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-ink-subtle">
+                      使用顶部标签栏与 Ctrl+K 检索可跨目录定位同类规范与复盘文档。
+                    </p>
+                  </div>
+                </div>
+              )}
             </aside>
           </div>
         </div>

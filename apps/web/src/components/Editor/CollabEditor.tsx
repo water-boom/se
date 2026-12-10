@@ -6,7 +6,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import MarkdownIt from 'markdown-it';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import { Code, Plus } from 'lucide-react';
+import { Code, Plus, ChevronLeft, ChevronRight, Eye, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CommentDto,
@@ -18,13 +18,14 @@ import {
   isDocAdmin,
   normalizeDocPermission,
 } from '@syncnote/shared';
-import { kbStore, LockState, BreadcrumbItem, TagItem } from '../../services/knowledgeBaseStore';
+import { kbStore, ExtendedDocNode, LockState, BreadcrumbItem, TagItem } from '../../services/knowledgeBaseStore';
 import { apiClient, ApiRequestError } from '../../services/apiClient';
 import { CalloutType } from './extensions/CalloutExtension';
 import { buildContentExtensions } from './extensions';
 import { DocumentOutline, InspectorTab } from '../Outline/DocumentOutline';
 import { markdownToHtml } from './markdownToHtml';
 import { DocumentMetaBar } from './DocumentMetaBar';
+import { SubpageGallery } from './SubpageGallery';
 import { SlashMenu, type SlashAnchor, type SlashCommandItem } from './SlashMenu';
 import { BubbleToolbar } from './BubbleToolbar';
 import { BlockDragHandle } from './BlockDragHandle';
@@ -83,6 +84,7 @@ export interface CollabEditorProps {
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
   onOpenSearch?: () => void;
+  onOpenTemplates?: (parentId?: string | null) => void;
 }
 
 const defaultWsUrl = resolveCollabWsUrl();
@@ -118,6 +120,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onSelectDoc,
   onNavigateHome,
   onOpenSearch,
+  onOpenTemplates,
 }) => {
   const [internalYdoc, setInternalYdoc] = useState(() => externalDoc || new Y.Doc());
   const [serverReadOnly, setServerReadOnly] = useState(false);
@@ -152,6 +155,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [attachedTagIds, setAttachedTagIds] = useState<string[]>(
     () => kbStore.findDoc(docId)?.tags || [],
   );
+  const [isRestrictedDoc, setIsRestrictedDoc] = useState<boolean>(
+    () => Boolean(kbStore.findDoc(docId)?.isRestricted),
+  );
+  const [adjacentDocs, setAdjacentDocs] = useState<{
+    prev: ExtendedDocNode | null;
+    next: ExtendedDocNode | null;
+  }>(() => kbStore.getAdjacentDocs(docId));
+  const [isViewOnlyMode, setIsViewOnlyMode] = useState(false);
 
   const resolveDocOwnerName = useCallback(() => {
     const doc = kbStore.findDoc(docId);
@@ -169,9 +180,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   useEffect(() => {
     const syncStore = () => {
+      const currentNode = kbStore.findDoc(docId);
       setBreadcrumbs(kbStore.getBreadcrumbTrail(docId));
       setWorkspaceTags([...kbStore.getTags()]);
-      setAttachedTagIds([...(kbStore.findDoc(docId)?.tags || [])]);
+      setAttachedTagIds([...(currentNode?.tags || [])]);
+      setIsRestrictedDoc(Boolean(currentNode?.isRestricted));
+      setAdjacentDocs(kbStore.getAdjacentDocs(docId));
       setDocOwnerName(resolveDocOwnerName());
     };
     syncStore();
@@ -190,7 +204,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
   const [subSlashIndex, setSubSlashIndex] = useState<number | null>(null);
   const [isPlainEmptyParagraph, setIsPlainEmptyParagraph] = useState(true);
-  const [isOutlineOpen, setIsOutlineOpen] = useState(false);
+  const [isOutlineOpen, setIsOutlineOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : false,
+  );
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('outline');
 
   useEffect(() => {
@@ -329,12 +345,20 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       currentUserRole === UserRole.OWNER ||
       currentUserRole === UserRole.ADMIN);
 
-  // 定稿治理锁：锁定后全员只读（包括加锁本人），解锁后恢复协作编辑
+  const canSwitchReadMode =
+    !forceReadOnly &&
+    !serverReadOnly &&
+    isAtLeastEdit(effectivePerm) &&
+    !isLocked &&
+    (token ? isSynced : true);
+
+  // 定稿治理锁、权限受限或主动开启阅读模式时进入只读态
   const isEditorReadOnly =
     forceReadOnly ||
     serverReadOnly ||
     !isAtLeastEdit(effectivePerm) ||
     isLocked ||
+    isViewOnlyMode ||
     (token ? !isSynced : false);
 
   const isEditorReadOnlyRef = useRef(isEditorReadOnly);
@@ -1284,6 +1308,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         canUnlock={canUnlock}
         canViewHistory={canViewHistory}
         isEditorReadOnly={isEditorReadOnly}
+        canSwitchReadMode={canSwitchReadMode}
+        isViewOnlyMode={isViewOnlyMode}
+        onToggleViewOnlyMode={setIsViewOnlyMode}
         isFavorite={isFavorite}
         lockPopoverOpen={lockPopoverOpen}
         onToggleSidebar={onToggleSidebar}
@@ -1390,6 +1417,26 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               isFullWidth ? 'max-w-[1040px]' : 'max-w-[740px]'
             }`}
           >
+            {isViewOnlyMode && canSwitchReadMode && (
+              <div
+                role="status"
+                className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-subtle px-3.5 py-2 text-xs text-ink-muted"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Eye size={13} className="text-accent" aria-hidden="true" />
+                  <span>当前处于防误触阅读模式，可专注查阅与批注讨论。</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsViewOnlyMode(false)}
+                  className="inline-flex items-center gap-1 rounded border border-line-strong bg-surface px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:border-accent-border hover:text-accent"
+                >
+                  <Pencil size={11} />
+                  <span>进入编辑</span>
+                </button>
+              </div>
+            )}
+
             <DocumentMetaBar
               docEmoji={docEmoji}
               coverGradient={coverGradient}
@@ -1403,6 +1450,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               workspaceTags={workspaceTags}
               attachedTagIds={attachedTagIds}
               ownerName={docOwnerName}
+              workspaceName={workspaceName}
+              isRestricted={isRestrictedDoc}
+              canViewHistory={canViewHistory}
+              onOpenAttachments={onOpenAttachments}
+              onOpenVersions={onOpenVersions ? () => onOpenVersions() : undefined}
+              onOpenAudit={onOpenAudit}
               onSelectEmoji={handleEmojiSelect}
               onSelectCover={handleCoverSelect}
               onTitleChange={handleTitleChange}
@@ -1501,6 +1554,60 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 </button>
               )}
             </div>
+
+            <SubpageGallery
+              docId={docId}
+              onSelectDoc={onSelectDoc}
+              onOpenTemplates={onOpenTemplates ? () => onOpenTemplates(docId) : undefined}
+              readOnly={isEditorReadOnly}
+            />
+
+            {(adjacentDocs.prev || adjacentDocs.next) && onSelectDoc && (
+              <nav
+                aria-label="章节翻页"
+                className="mt-8 grid select-none grid-cols-1 gap-3 border-t border-line pt-5 sm:grid-cols-2"
+              >
+                {adjacentDocs.prev ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDoc(adjacentDocs.prev!.id)}
+                    className="group flex items-center gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-accent-border hover:bg-hover"
+                  >
+                    <ChevronLeft
+                      size={15}
+                      className="shrink-0 text-ink-subtle transition-transform group-hover:-translate-x-0.5 group-hover:text-accent"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[10.5px] text-ink-subtle">上一章节</span>
+                      <strong className="block truncate text-xs font-medium text-ink">
+                        {adjacentDocs.prev.title || '无标题知识页'}
+                      </strong>
+                    </span>
+                  </button>
+                ) : (
+                  <div className="hidden sm:block" aria-hidden="true" />
+                )}
+
+                {adjacentDocs.next && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDoc(adjacentDocs.next!.id)}
+                    className="group flex items-center justify-end gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-right transition-colors hover:border-accent-border hover:bg-hover"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-[10.5px] text-ink-subtle">下一章节</span>
+                      <strong className="block truncate text-xs font-medium text-ink">
+                        {adjacentDocs.next.title || '无标题知识页'}
+                      </strong>
+                    </span>
+                    <ChevronRight
+                      size={15}
+                      className="shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
+                    />
+                  </button>
+                )}
+              </nav>
+            )}
           </div>
         </div>
 

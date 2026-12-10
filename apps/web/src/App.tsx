@@ -4,12 +4,14 @@ import { Toaster, toast } from 'sonner';
 import { CollabEditor, CollabUser } from './components/Editor/CollabEditor';
 import { SearchModal } from './components/Modals/SearchModal';
 import { ShareModal } from './components/Modals/ShareModal';
+import { TemplatePickerModal } from './components/Modals/TemplatePickerModal';
 import { RightDrawerHost } from './components/Drawers/RightDrawerHost';
 import { TrashModal } from './components/Modals/TrashModal';
 import { SettingsModal, SettingsTab } from './components/Settings/SettingsModal';
 import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
-import { kbStore, ExtendedDocNode } from './services/knowledgeBaseStore';
+import { kbStore, ExtendedDocNode, CreateDocOptions } from './services/knowledgeBaseStore';
+import { KbTemplate } from './config/kbTemplates';
 import { useDrawerStore } from './stores/drawerStore';
 import { apiClient, ApiRequestError } from './services/apiClient';
 import { formatApiErrorMessage } from './lib/errorMessage';
@@ -183,8 +185,11 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [selectedDocId, setSelectedDocId] = useState<string>(() => {
     if (initialViewParam === 'dashboard') return '';
     if (initialDocParam) return initialDocParam;
-    const list = kbStore.getTree();
-    return list[0]?.id || '';
+    if (initialViewParam === 'editor') {
+      const list = kbStore.getTree();
+      return list[0]?.id || '';
+    }
+    return '';
   });
 
   const [activeWorkspace, setActiveWorkspace] = useState(() => kbStore.getActiveWorkspace());
@@ -213,6 +218,10 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [newWsPromptOpen, setNewWsPromptOpen] = useState(false);
   const [newWsName, setNewWsName] = useState('');
   const [newWsSlug, setNewWsSlug] = useState('');
+  const [templateModalState, setTemplateModalState] = useState<{
+    open: boolean;
+    parentId: string | null;
+  }>({ open: false, parentId: null });
 
   const [storeError, setStoreError] = useState<string | null>(() => kbStore.getLastError());
 
@@ -255,8 +264,10 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         setSelectedDocId('');
       } else if (docParam) {
         setSelectedDocId(docParam);
-      } else if (currentTree.length > 0 && (!selectedDocId || !kbStore.findDoc(selectedDocId))) {
+      } else if (viewParam === 'editor' && currentTree.length > 0 && (!selectedDocId || !kbStore.findDoc(selectedDocId))) {
         setSelectedDocId(currentTree[0].id);
+      } else if (selectedDocId && !kbStore.findDoc(selectedDocId)) {
+        setSelectedDocId('');
       }
 
       if (modalParam === 'settings') {
@@ -300,7 +311,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     setActiveWorkspace(kbStore.getActiveWorkspace());
     const newTree = kbStore.getTree();
     setTreeData(newTree);
-    setSelectedDocId(newTree[0]?.id || '');
+    setSelectedTagFilter('');
+    setSelectedDocId('');
     setWsDropdownOpen(false);
     refreshTree();
   };
@@ -313,7 +325,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       const ws = await kbStore.createWorkspace(newWsName.trim(), newWsSlug.trim());
       setAllWorkspaces([...kbStore.getWorkspaces()]);
       setActiveWorkspace(ws);
-      setSelectedDocId(kbStore.getTree()[0]?.id || '');
+      setSelectedTagFilter('');
+      setSelectedDocId('');
       setNewWsName('');
       setNewWsSlug('');
       setNewWsPromptOpen(false);
@@ -326,15 +339,21 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     }
   };
 
-  const handleAddDoc = async (parentId: string | null = null, isRestricted: boolean = false) => {
+  const handleAddDoc = async (
+    parentId: string | null = null,
+    isRestricted: boolean = false,
+    titleOverride?: string,
+    options?: CreateDocOptions,
+  ) => {
     if (creatingDocRef.current) return;
     creatingDocRef.current = true;
     setIsCreatingDoc(true);
     try {
       const doc = await kbStore.createDoc(
         parentId,
-        parentId ? '新建子文稿' : isRestricted ? '未命名私人草稿' : '未命名文稿',
+        titleOverride || (parentId ? '新建子章节' : isRestricted ? '未命名受限页面' : '未命名知识页'),
         isRestricted,
+        options,
       );
       if (kbStore.getActiveWorkspace()?.id === doc.workspaceId) {
         refreshTree();
@@ -342,12 +361,25 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           setSelectedDocId(doc.id);
         }
       }
+      setTemplateModalState({ open: false, parentId: null });
     } catch (error) {
       toast.error(`创建页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
     } finally {
       creatingDocRef.current = false;
       setIsCreatingDoc(false);
     }
+  };
+
+  const handleCreateFromTemplate = async (
+    template: KbTemplate,
+    customTitle?: string,
+    parentId: string | null = null,
+  ) => {
+    await handleAddDoc(parentId, false, customTitle || template.defaultTitle, {
+      initialAst: template.initialAst,
+      icon: template.icon,
+      contentMd: template.contentMd,
+    });
   };
 
   const handleToggleRestricted = async (docId: string) => {
@@ -389,7 +421,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     try {
       await kbStore.deleteDoc(docId);
       refreshTree();
-      if (!kbStore.findDoc(selectedDocId)) setSelectedDocId(kbStore.getTree()[0]?.id || '');
+      if (!kbStore.findDoc(selectedDocId)) setSelectedDocId('');
       toast.success('已移入回收站');
     } catch (error) {
       toast.error(`删除页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
@@ -585,6 +617,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onSelectTagFilter={setSelectedTagFilter}
         onSelectDoc={navigateToDoc}
         onAddDoc={(parentId, isRestricted) => handleAddDoc(parentId, isRestricted)}
+        onOpenTemplates={(parentId = null) => setTemplateModalState({ open: true, parentId })}
         onMoveDoc={handleMoveDoc}
         onRenameDoc={handleRenameDoc}
         onDeleteDoc={handleDeleteDoc}
@@ -668,6 +701,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
             onSelectDoc={navigateToDoc}
             onNavigateHome={() => navigateToDoc('')}
+            onOpenTemplates={(parentId = null) => setTemplateModalState({ open: true, parentId })}
           />
         ) : (
           <WorkspaceDashboard
@@ -677,6 +711,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
               setSettingsOpen(true);
             }}
             onOpenSearch={() => setSearchOpen(true)}
+            onOpenTemplates={() => setTemplateModalState({ open: true, parentId: null })}
+            onOpenTrash={() => setTrashOpen(true)}
+            onCreateFromTemplate={(tpl) => void handleCreateFromTemplate(tpl, undefined, null)}
             onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
             isSidebarOpen={isSidebarOpen}
           />
@@ -689,10 +726,25 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onSelectDoc={navigateToDoc}
         onNavigateHome={() => navigateToDoc('')}
         onCreateDoc={() => void handleAddDoc(null)}
+        onOpenTemplates={() => setTemplateModalState({ open: true, parentId: null })}
         onOpenSettings={() => {
           setSettingsTab('general');
           setSettingsOpen(true);
         }}
+      />
+
+      <TemplatePickerModal
+        isOpen={templateModalState.open}
+        parentTitle={
+          templateModalState.parentId
+            ? kbStore.findDoc(templateModalState.parentId)?.title || '当前章节'
+            : null
+        }
+        isCreating={isCreatingDoc}
+        onClose={() => setTemplateModalState({ open: false, parentId: null })}
+        onSelectTemplate={(tpl, customTitle) =>
+          void handleCreateFromTemplate(tpl, customTitle, templateModalState.parentId)
+        }
       />
 
       <ShareModal
@@ -739,7 +791,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           setAllWorkspaces([...kbStore.getWorkspaces()]);
           const newTree = kbStore.getTree();
           setTreeData(newTree);
-          setSelectedDocId(newTree[0]?.id || '');
+          setSelectedTagFilter('');
+          setSelectedDocId('');
           refreshTree();
         }}
       />
