@@ -1,3 +1,4 @@
+import { ApiRequestError, parseRetryAfterHeader, readApiResponse } from './httpTransport';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { formatApiErrorMessage } from '../lib/errorMessage';
@@ -15,6 +16,7 @@ import {
   FavoriteItemDto,
   DocumentVersionSummary,
   DocumentVersionDetail,
+  VersionDiffResult,
   CommentDto,
   ShareItemDto,
   CreateShareDto,
@@ -40,26 +42,7 @@ export const API_BASE_URL = resolveApiBaseUrl();
 export const STORAGE_ACCESS_TOKEN_KEY = 'syncnote_access_token';
 export const STORAGE_REFRESH_TOKEN_KEY = 'syncnote_refresh_token';
 
-export class ApiRequestError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-    public readonly retryAfterSeconds?: number,
-  ) {
-    super(message);
-  }
-}
-
-function parseRetryAfterHeader(raw: string | null | undefined): number | undefined {
-  if (!raw) return undefined;
-  const trimmed = raw.trim();
-  if (/^\d+$/.test(trimmed)) return Number(trimmed);
-  const parsedMs = Date.parse(trimmed);
-  if (!Number.isNaN(parsedMs)) {
-    return Math.max(1, Math.ceil((parsedMs - Date.now()) / 1000));
-  }
-  return undefined;
-}
+export { ApiRequestError } from './httpTransport';
 
 /** 流式计算 SHA-256，支持无 Web Crypto 的局域网 HTTP 页面。 */
 export async function computeFileSha256(file: Blob): Promise<string> {
@@ -195,33 +178,7 @@ export class ApiClient {
       }
     }
 
-    if (!response.ok) {
-      let rawMessage: unknown = undefined;
-      try {
-        const errJson = await response.json();
-        rawMessage = errJson?.message ?? errJson?.error;
-      } catch {
-        // non-JSON or empty error response body
-      }
-      const retryAfterSeconds = parseRetryAfterHeader(response.headers?.get?.('retry-after'));
-      const errMessage = formatApiErrorMessage(
-        { status: response.status, message: rawMessage, retryAfterSeconds },
-        `HTTP error ${response.status}`,
-      );
-      throw new ApiRequestError(errMessage, response.status, retryAfterSeconds);
-    }
-
-    const contentType = response.headers.get('content-type');
-    if (contentType && contentType.includes('application/json')) {
-      const json = await response.json();
-      // Handle standard envelope { code, message, data }
-      if (json && typeof json === 'object' && 'code' in json && 'data' in json) {
-        return json.data as T;
-      }
-      return json as T;
-    }
-
-    return (await response.text()) as unknown as T;
+    return readApiResponse<T>(response);
   }
 
   async ensureAuth(): Promise<{ user: UserProfile; token: string }> {
@@ -444,6 +401,10 @@ export class ApiClient {
     });
   }
 
+  async updateTag(tagId: string, name: string, color: string): Promise<TagDto> {
+    return this.request<TagDto>(`/tags/${tagId}`, { method: 'PATCH', body: JSON.stringify({ name, color }) });
+  }
+
   async deleteTag(tagId: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(`/tags/${tagId}`, {
       method: 'DELETE',
@@ -523,8 +484,8 @@ export class ApiClient {
     });
   }
 
-  async diffVersions(docId: string, baseV: number, targetV: number): Promise<any> {
-    return this.request<any>(`/documents/${docId}/versions/diff?base=${baseV}&target=${targetV}`);
+  async diffVersions(docId: string, baseV: number, targetV: number | 'current'): Promise<VersionDiffResult> {
+    return this.request<VersionDiffResult>(`/documents/${docId}/versions/diff?base=${baseV}&target=${targetV}`);
   }
 
   async restoreVersion(docId: string, versionId: string): Promise<{ newVersion: number }> {
@@ -625,6 +586,8 @@ export class ApiClient {
     query?: {
       docId?: string;
       action?: string;
+      startAt?: string;
+      endAt?: string;
       limit?: number;
       offset?: number;
     },
@@ -634,6 +597,8 @@ export class ApiClient {
     if (query?.action) params.append('action', query.action);
     if (query?.limit !== undefined) params.append('limit', String(query.limit));
     if (query?.offset !== undefined) params.append('offset', String(query.offset));
+    if (query?.startAt) params.set('startAt', query.startAt);
+    if (query?.endAt) params.set('endAt', query.endAt);
     const qs = params.toString() ? `?${params.toString()}` : '';
     return this.request<AuditLogDto[]>(`/workspaces/${wsId}/audit-logs${qs}`);
   }

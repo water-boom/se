@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, useId } from 'react';
+import type { InspectorTab } from '../../stores/drawerStore';
 import { Editor } from '@tiptap/react';
 import {
   ListTree,
@@ -71,7 +72,7 @@ const MAX_INSPECTOR_WIDTH = 480;
 const clampInspectorWidth = (width: number) =>
   Math.max(MIN_INSPECTOR_WIDTH, Math.min(MAX_INSPECTOR_WIDTH, width));
 
-export type InspectorTab = 'outline' | 'comments' | 'history' | 'info';
+export type { InspectorTab } from '../../stores/drawerStore';
 
 /**
  * Pure helper function to extract H1, H2, H3 headings from a ProseMirror document.
@@ -140,6 +141,7 @@ export interface DocumentOutlineProps {
   pendingQuote?: string;
   onClearPendingQuote?: () => void;
   onCreateCommentWithMark?: (content: string) => Promise<void>;
+  onCreateSubpage?: () => void;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
   onOpenVersionSheet?: (versionId?: string | null, showDiff?: boolean) => void;
@@ -200,6 +202,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   onClearPendingQuote,
   onCreateCommentWithMark,
   onSelectDoc,
+  onCreateSubpage,
   onNavigateHome,
   onOpenVersionSheet,
   showPageOutline = true,
@@ -501,7 +504,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const handleSubmitComment = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const content = commentDraft.trim();
-    if (!content || !docId || commentBusy) return;
+    if (!content || !docId || commentBusy || !canComment) return;
     setCommentBusy(true);
     try {
       if (pendingQuote && onCreateCommentWithMark && canEdit) {
@@ -603,6 +606,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
 
   const handleCreateSubpage = async () => {
     if (!docId || !canEdit || creatingSubpage) return;
+    if (onCreateSubpage) { onCreateSubpage(); return; }
     setCreatingSubpage(true);
     try {
       const created = await kbStore.createDoc(docId, '新建子文稿');

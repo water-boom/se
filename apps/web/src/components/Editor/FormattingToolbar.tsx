@@ -3,6 +3,7 @@ import { Editor } from '@tiptap/react';
 import {
   Bold,
   Italic,
+  Underline,
   Strikethrough,
   Highlighter,
   Code,
@@ -109,6 +110,12 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
               className={`p-1 rounded transition-colors ${editor.isActive('italic') ? activeBtn : idleBtn}`}
             >
               <Italic size={15} />
+            </button>
+            <button type="button" title="下划线" aria-label="下划线"
+              onClick={() => editor.chain().focus().toggleUnderline().run()}
+              aria-pressed={editor.isActive('underline')}
+              className={`p-1 rounded transition-colors ${editor.isActive('underline') ? activeBtn : idleBtn}`}>
+              <Underline size={14} />
             </button>
             <button
               type="button"

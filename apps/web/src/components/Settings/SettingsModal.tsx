@@ -9,14 +9,16 @@ import {
   Building,
   ScrollText,
   HardDrive,
+  Tag,
 } from 'lucide-react';
-import { UserProfile, WorkspaceSummary } from '@syncnote/shared';
+import { UserProfile, UserRole, WorkspaceSummary } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { ProfileSettings } from './tabs/ProfileSettings';
 import { SecuritySettings } from './tabs/SecuritySettings';
 import { WorkspaceGeneral } from './tabs/WorkspaceGeneral';
 import { MemberMatrix } from './tabs/MemberMatrix';
 import { AuditLogConsole } from './tabs/AuditLogConsole';
+import { TagSettings } from './tabs/TagSettings';
 import { StorageQuotaView } from './tabs/StorageQuotaView';
 import { DocEmblemIcon } from '../Editor/emblems';
 import {
@@ -33,7 +35,7 @@ import {
 } from '../ui';
 import { cn } from '../../lib/utils';
 
-export type SettingsTab = 'profile' | 'security' | 'general' | 'members' | 'audit' | 'storage';
+export type SettingsTab = 'profile' | 'security' | 'general' | 'members' | 'audit' | 'storage' | 'tags';
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -52,6 +54,7 @@ const TAB_LABELS: Record<SettingsTab, string> = {
   members: '成员与权限',
   audit: '操作审计日志',
   storage: '存储用量与附件',
+  tags: '标签管理',
 };
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -65,6 +68,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const activeWorkspace = propWorkspace || kbStore.getActiveWorkspace();
+  const role = activeWorkspace?.role;
+  const canAdmin = role === UserRole.ADMIN || role === UserRole.OWNER;
+  const canEdit = canAdmin || role === UserRole.EDITOR;
+  const resolvedTab =
+    (!canAdmin && (activeTab === 'audit' || activeTab === 'storage')) ||
+    (!canEdit && activeTab === 'tags') ? 'general' : activeTab;
 
   useEffect(() => {
     if (isOpen) {
@@ -92,7 +101,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           配置个人资料、账户安全、工作空间属性、成员权限、操作审计与存储配额
         </DialogDescription>
         <Tabs
-          value={activeTab}
+          value={resolvedTab}
           onValueChange={(v) => setActiveTab(v as SettingsTab)}
           orientation="vertical"
           className="flex h-full min-h-0 w-full flex-col md:flex-row"
@@ -154,14 +163,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <Users size={14} />
                       <span>成员与权限矩阵</span>
                     </TabsTrigger>
-                    <TabsTrigger value="audit" className={navItemClass(activeTab === 'audit')}>
+                    {canEdit && <TabsTrigger value="tags" className={navItemClass(resolvedTab === 'tags')}>
+                      <Tag size={14} /><span>标签管理</span>
+                    </TabsTrigger>}
+                    {canAdmin && <TabsTrigger value="audit" className={navItemClass(activeTab === 'audit')}>
                       <ScrollText size={14} />
                       <span>操作审计日志</span>
-                    </TabsTrigger>
-                    <TabsTrigger value="storage" className={navItemClass(activeTab === 'storage')}>
+                    </TabsTrigger>}
+                    {canAdmin && <TabsTrigger value="storage" className={navItemClass(activeTab === 'storage')}>
                       <HardDrive size={14} />
                       <span>存储用量与附件</span>
-                    </TabsTrigger>
+                    </TabsTrigger>}
                   </div>
                 </TabsList>
               </div>
@@ -182,7 +194,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-center gap-1.5 text-xs font-medium text-ink-subtle">
                 <span>系统设置</span>
                 <span>/</span>
-                <span className="font-semibold text-ink">{TAB_LABELS[activeTab]}</span>
+                <span className="font-semibold text-ink">{TAB_LABELS[resolvedTab]}</span>
               </div>
               <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭设置弹窗">
                 <X size={15} />
@@ -191,18 +203,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <ScrollArea className="flex-1 min-h-0">
               <div className="p-6">
-                {activeTab === 'profile' && <ProfileSettings onProfileUpdated={onProfileUpdated} />}
-                {activeTab === 'security' && <SecuritySettings />}
-                {activeTab === 'general' && (
+                {resolvedTab === 'profile' && <ProfileSettings onProfileUpdated={onProfileUpdated} />}
+                {resolvedTab === 'security' && <SecuritySettings />}
+                {resolvedTab === 'general' && (
                   <WorkspaceGeneral
                     workspace={activeWorkspace}
                     onWorkspaceUpdated={onWorkspaceUpdated}
                     onWorkspaceDeleted={handleWorkspaceDeleted}
                   />
                 )}
-                {activeTab === 'members' && <MemberMatrix workspaceId={activeWorkspace?.id} />}
-                {activeTab === 'audit' && <AuditLogConsole workspaceId={activeWorkspace?.id} />}
-                {activeTab === 'storage' && <StorageQuotaView workspaceId={activeWorkspace?.id} />}
+                {resolvedTab === 'members' && <MemberMatrix workspaceId={activeWorkspace?.id} />}
+                {resolvedTab === 'tags' && <TagSettings key={activeWorkspace?.id} />}
+                {resolvedTab === 'audit' && <AuditLogConsole workspaceId={activeWorkspace?.id} />}
+                {resolvedTab === 'storage' && <StorageQuotaView workspaceId={activeWorkspace?.id} />}
               </div>
             </ScrollArea>
           </div>

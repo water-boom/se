@@ -132,6 +132,8 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   onToggleViewOnlyMode,
   isFavorite,
   lockPopoverOpen,
+  lockReasonInput,
+  onLockReasonChange,
   onToggleSidebar,
   onNavigateHome,
   onSelectDoc,
@@ -401,8 +403,10 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                   <p className="text-[11px] leading-relaxed text-ink-muted">
                     定稿锁定后所有成员与协同网关将暂停写入，直至授权人解锁。
                   </p>
+                  <input className="nt-input w-full" aria-label="定稿备注" placeholder="填写定稿备注（可选）"
+                    value={lockReasonInput ?? ''} maxLength={200} onChange={(event) => onLockReasonChange?.(event.target.value)} />
                   <div className="flex justify-end gap-1.5">
-                    <Button variant="ghost" size="sm" onClick={onCloseLockPopover}>
+                    <Button type="button" variant="ghost" size="sm" onClick={onCloseLockPopover}>
                       取消
                     </Button>
                     <Button type="submit" variant="accent" size="sm">
@@ -554,6 +558,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                 <span>导出文稿副本</span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
+                <DropdownMenuItem onSelect={() => window.print()}>打印文档</DropdownMenuItem>
                 {(['markdown', 'html', 'pdf', 'docx'] as const).map((fmt) => (
                   <DropdownMenuItem
                     key={fmt}

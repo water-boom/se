@@ -1,7 +1,7 @@
-import { CommentDto, DocumentDetailResponse, PublicShareMetadata, ShareAuthResponse } from '@syncnote/shared';
+import { AttachmentDto, CommentDto, DocumentDetailResponse, PublicShareMetadata, ShareAuthResponse } from '@syncnote/shared';
 import { resolveApiAssetUrl } from '../config/endpoints';
-import { API_BASE_URL, ApiRequestError } from './apiClient';
-import { formatApiErrorMessage } from '../lib/errorMessage';
+import { API_BASE_URL } from './apiClient';
+import { readApiResponse } from './httpTransport';
 const sessions = new Map<string, string>();
 
 export function shareHeaders(token: string): Record<string, string> {
@@ -39,11 +39,7 @@ export function addShareComment(
   });
 }
 
-export function resolveShareComment(
-  token: string,
-  commentId: string,
-  isResolved: boolean,
-): Promise<CommentDto> {
+export function resolveShareComment(token: string, commentId: string, isResolved: boolean): Promise<CommentDto> {
   return request(`/comments/${encodeURIComponent(commentId)}/resolve`, {
     method: 'PATCH',
     headers: { ...shareHeaders(token), 'Content-Type': 'application/json' },
@@ -51,12 +47,20 @@ export function resolveShareComment(
   });
 }
 
+export function listShareAttachments(token: string, docId: string): Promise<AttachmentDto[]> {
+  return request(`/documents/${encodeURIComponent(docId)}/attachments`, { headers: shareHeaders(token) });
+}
+
+export async function getShareAttachmentUrl(token: string, id: string): Promise<string> {
+  const file = await request<{ downloadUrl: string }>(`/attachments/${encodeURIComponent(id)}/download`, { headers: shareHeaders(token) });
+  return resolveApiAssetUrl(file.downloadUrl, API_BASE_URL);
+}
+
 export async function refreshShareImages(token: string, ast: Record<string, any>): Promise<Record<string, any>> {
   const copy = structuredClone(ast);
   const visit = async (node: any): Promise<void> => {
     if (node.type === 'image' && node.attrs?.attachmentId) {
-      const file = await request<{ downloadUrl: string }>(`/attachments/${encodeURIComponent(node.attrs.attachmentId)}/download`, { headers: shareHeaders(token) });
-      node.attrs.src = resolveApiAssetUrl(file.downloadUrl, API_BASE_URL);
+      node.attrs.src = await getShareAttachmentUrl(token, node.attrs.attachmentId).catch(() => '');
     }
     await Promise.all((node.content || []).map(visit));
   };
@@ -65,23 +69,7 @@ export async function refreshShareImages(token: string, ast: Record<string, any>
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, options);
-  let payload: any = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
-  }
-  if (!response.ok) {
-    const rawRetry = response.headers?.get?.('retry-after');
-    const retryAfterSeconds = rawRetry && /^\d+$/.test(rawRetry.trim()) ? Number(rawRetry.trim()) : undefined;
-    const msg = formatApiErrorMessage(
-      { status: response.status, message: payload?.message ?? payload?.error, retryAfterSeconds },
-      `请求失败（${response.status}）`,
-    );
-    throw new ApiRequestError(msg, response.status, retryAfterSeconds);
-  }
-  return (payload && typeof payload === 'object' && 'data' in payload ? payload.data : payload) as T;
+  return readApiResponse<T>(await fetch(`${API_BASE_URL}${path}`, options), true);
 }
 
 export function getShareMetadata(token: string): Promise<PublicShareMetadata> {

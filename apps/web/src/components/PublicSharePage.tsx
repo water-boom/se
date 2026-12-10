@@ -1,11 +1,18 @@
 import { FormEvent, useEffect, useId, useState } from 'react';
 import { Check, Lock, MessageSquare, RefreshCw, RotateCcw, Send } from 'lucide-react';
-import { CommentDto, DocumentDetailResponse, PublicShareMetadata } from '@syncnote/shared';
+import {
+  AttachmentDto,
+  CommentDto,
+  DocumentDetailResponse,
+  PublicShareMetadata,
+} from '@syncnote/shared';
 import {
   addShareComment,
+  getShareAttachmentUrl,
   getShareComments,
   getShareMetadata,
   hasImageInAst,
+  listShareAttachments,
   openShare,
   refreshShareImages,
   resolveShareComment,
@@ -40,6 +47,7 @@ export function PublicSharePage({ token }: { token: string }) {
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<AttachmentDto[]>([]);
   const guestInputId = useId();
   const commentTextareaId = useId();
   const replyInputId = useId();
@@ -47,14 +55,25 @@ export function PublicSharePage({ token }: { token: string }) {
   useEffect(() => {
     if (!doc) return;
     let active = true;
-    void getShareComments(token, doc.id).then(list => { if (active) setComments(list); }).catch(() => {});
+    setReplyingToId(null);
+    setReplyDraft('');
+    setComments([]);
+    setAttachments([]);
+    if (metadata?.permission === 'COMMENT') {
+      void getShareComments(token, doc.id).then(list => { if (active) setComments(list); })
+        .catch((err) => { if (active) setError(formatApiErrorMessage(err, '读取评论失败')); });
+    }
+    if (metadata?.allowExport) {
+      void listShareAttachments(token, doc.id).then(list => { if (active) setAttachments(list); })
+        .catch((err) => { if (active) setError(formatApiErrorMessage(err, '读取附件失败')); });
+    }
     if (hasImageInAst(doc.contentAst)) {
       void refreshShareImages(token, doc.contentAst).then(ast => {
         if (active) setDoc(current => current ? { ...current, contentAst: ast } : current);
       }).catch(() => {});
     }
     return () => { active = false; };
-  }, [doc?.id, token]);
+  }, [doc?.id, token, metadata?.permission, metadata?.allowExport]);
 
   const submitComment = async (event: FormEvent) => {
     event.preventDefault();
@@ -99,6 +118,19 @@ export function PublicSharePage({ token }: { token: string }) {
       setError(formatApiErrorMessage(err, '更新评论状态失败，请稍后重试'));
     } finally {
       setBusyCommentId(null);
+    }
+  };
+
+  const downloadAttachment = async (file: AttachmentDto) => {
+    try {
+      const link = document.createElement('a');
+      link.href = await getShareAttachmentUrl(token, file.id);
+      link.download = file.filename;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.click();
+    } catch (err) {
+      setError(formatApiErrorMessage(err, '下载附件失败'));
     }
   };
 
@@ -160,9 +192,9 @@ export function PublicSharePage({ token }: { token: string }) {
   const protectCopy = Boolean(metadata?.disableCopy || !metadata?.allowExport);
 
   return (
-    <main className="min-h-screen bg-[var(--nt-surface)] px-4 py-12 flex flex-col items-center">
+    <main className="noter-share-print min-h-screen bg-[var(--nt-surface)] px-4 py-12 flex flex-col items-center">
       <div className="w-full max-w-3xl rounded-2xl border border-[var(--nt-line)] bg-[var(--nt-canvas)] p-8 sm:p-12 shadow-[var(--nt-shadow)]">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">
+        <div className="print:hidden mb-6 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">
           <div className="flex items-center gap-2.5">
             <BrandMark className="h-5 w-5" />
             <span>Noter · 公开分享文稿</span>
@@ -220,7 +252,8 @@ export function PublicSharePage({ token }: { token: string }) {
         {doc && (
           <>
             {metadata?.allowExport && (
-              <div className="mb-6 flex flex-wrap gap-2.5 pb-4 border-b border-[var(--nt-line)]">
+              <div className="print:hidden mb-6 flex flex-wrap gap-2.5 pb-4 border-b border-[var(--nt-line)]">
+                <button type="button" className="nt-btn" onClick={() => window.print()}>打印文档</button>
                 {['markdown', 'html', 'pdf', 'docx'].map((format) => {
                   const isBusy = exportingFormat === format;
                   const label = format === 'docx' ? 'Word' : format.toUpperCase();
@@ -240,6 +273,7 @@ export function PublicSharePage({ token }: { token: string }) {
             )}
 
             <article
+              data-share-print-allowed={Boolean(metadata?.allowExport)}
               className={`break-words text-sm sm:text-base leading-relaxed text-[var(--nt-ink)] font-normal ${protectCopy ? 'select-none' : ''}`}
               onCopy={protectCopy ? (event) => event.preventDefault() : undefined}
               onContextMenu={protectCopy ? (event) => event.preventDefault() : undefined}
@@ -251,8 +285,22 @@ export function PublicSharePage({ token }: { token: string }) {
               )}
             </article>
 
+            {metadata?.allowExport && attachments.length > 0 && (
+              <section className="print:hidden mt-6" aria-label="分享附件">
+                <h2 className="mb-2 text-sm font-semibold">文档附件</h2>
+                <ul className="space-y-1">
+                  {attachments.map((file) => (
+                    <li key={file.id}>
+                      <button type="button" className="text-sm underline" onClick={() => void downloadAttachment(file)}>
+                        下载 {file.filename}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {metadata?.permission === 'COMMENT' && (
-              <section className="mt-10 border-t border-[var(--nt-line)] pt-6" aria-label="分享讨论">
+              <section className="print:hidden mt-10 border-t border-[var(--nt-line)] pt-6" aria-label="分享讨论">
                 <h2 className="mb-4 text-base font-bold text-[var(--nt-ink)]">讨论与留言 ({comments.length})</h2>
                 <div className="space-y-3 mb-6">
                   {comments.length === 0 ? (

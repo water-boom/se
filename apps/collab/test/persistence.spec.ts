@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import {
   yDocToProseMirrorAstAndMd,
   astToMarkdown,
+  proseMirrorAstToYDoc,
 } from '../src/serializer.js';
 import { PersistenceManager } from '../src/persistence.js';
 import { setPrismaClient } from '../src/auth.js';
@@ -108,6 +109,29 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
   });
 
   describe('2-Second Debounced Persistence & Redis Signal', () => {
+    it('flushes admitted edits on shutdown after a document locks', async () => {
+      const update = vi.fn();
+      const upsert = vi.fn();
+      setPrismaClient({ $transaction: (work: any) => work({
+        $queryRaw: async () => [{ is_deleted: false, is_locked: true, collab_revision: null }],
+        document: { update },
+        documentCollabState: { upsert },
+      }) });
+      const manager = new PersistenceManager();
+      manager.setRedisClient(null);
+      const doc = proseMirrorAstToYDoc({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Accepted draft' }] }] });
+      try {
+        manager.recordAcceptedState(doc);
+        await manager.flushNow('locked-doc', doc);
+        expect(update).toHaveBeenCalledWith({ where: { id: 'locked-doc' }, data: expect.objectContaining({ contentMd: 'Accepted draft' }) });
+        expect(upsert).toHaveBeenCalledOnce();
+        await manager.flushNow('locked-doc', doc);
+        expect(update).toHaveBeenCalledOnce();
+      } finally {
+        doc.destroy();
+        manager.cleanup();
+      }
+    });
     it('should debounce rapid consecutive edits and persist only once 2 seconds after the last edit', async () => {
       const updatedDocs: any[] = [];
       const mockPrisma = {

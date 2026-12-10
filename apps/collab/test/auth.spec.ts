@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { DocPermission } from '@syncnote/shared';
+import { verifyJwtToken } from '../src/auth.js';
 import {
   createCollabServer,
   createJwtToken,
@@ -33,6 +34,19 @@ describe('Task-13: Hocuspocus WebSocket Authentication & Handshake (auth.spec.ts
     await testServer.destroy();
     setCustomPermissionChecker(null);
     setCustomSessionChecker(null);
+  });
+
+  it('accepts share tokens issued with an independently configured signing key', () => {
+    vi.stubEnv('JWT_ACCESS_SECRET', 'workspace-access-test-key-with-at-least-32-characters');
+    vi.stubEnv('JWT_SHARE_SECRET', 'workspace-share-test-key-with-at-least-32-characters');
+    try {
+      expect(verifyJwtToken(createJwtToken({ tokenType: 'share', docId: 'doc-shared-123' })))
+        .toMatchObject({ tokenType: 'share', docId: 'doc-shared-123' });
+      expect(verifyJwtToken(createJwtToken({ sub: 'user-1' })))
+        .toMatchObject({ tokenType: 'access', sub: 'user-1' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('should reject connection without token with close code 4403', async () => {

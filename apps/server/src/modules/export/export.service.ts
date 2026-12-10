@@ -1,3 +1,4 @@
+import { astToMarkdown } from "@syncnote/shared";
 import {
   BadRequestException,
   HttpStatus,
@@ -106,12 +107,13 @@ export class ExportService {
     const fmt = (format || "markdown").toLowerCase();
     const safeTitle = (doc.title || "untitled").replace(/[/\\?%*:|"<>]/g, "_");
 
+    const markdown = doc.contentMd || astToMarkdown(doc.contentAst);
     switch (fmt) {
       case "markdown":
       case "md": {
         const filename = `${safeTitle}.md`;
         const content =
-          doc.contentMd || (doc.title ? `# ${doc.title}\n\n` : "");
+          markdown || (doc.title ? `# ${doc.title}\n\n` : "");
         return {
           buffer: Buffer.from(content, "utf-8"),
           contentType: "text/markdown; charset=utf-8",
@@ -121,7 +123,7 @@ export class ExportService {
 
       case "html": {
         const filename = `${safeTitle}.html`;
-        const htmlBuffer = this.renderHtml(doc.title, doc.contentMd || "");
+        const htmlBuffer = this.renderHtml(doc.title, markdown);
         return {
           buffer: htmlBuffer,
           contentType: "text/html; charset=utf-8",
@@ -131,7 +133,7 @@ export class ExportService {
 
       case "pdf": {
         const filename = `${safeTitle}.pdf`;
-        const pdfBuffer = await this.renderPdf(doc.title, doc.contentMd || "");
+        const pdfBuffer = await this.renderPdf(doc.title, markdown);
         return {
           buffer: pdfBuffer,
           contentType: "application/pdf",
@@ -143,7 +145,7 @@ export class ExportService {
         const filename = `${safeTitle}.docx`;
         const docxBuffer = await this.renderDocx(
           doc.title,
-          doc.contentMd || "",
+          markdown,
         );
         return {
           buffer: docxBuffer,

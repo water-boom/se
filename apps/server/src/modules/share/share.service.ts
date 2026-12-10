@@ -1,3 +1,4 @@
+import { hasRestrictedBoundary } from '../../common/document-restriction';
 import {
   Injectable,
   NotFoundException,
@@ -24,7 +25,6 @@ import {
   ShareAuthResponse,
   ShareItemDto,
   SharePermission,
-  parseTreePathIds,
 } from '@syncnote/shared';
 
 const MAX_SHARE_PASSWORD_ATTEMPTS = 5;
@@ -44,28 +44,6 @@ export class ShareService {
     @Optional() private readonly auditService?: AuditService,
   ) {
     this.jwtSecret = loadAuthSecurityConfig(this.configService).shareSecret;
-  }
-
-  private async isRestrictedBoundary(doc: {
-    id: string;
-    treePath?: string | null;
-    isRestricted?: boolean;
-  }): Promise<boolean> {
-    if (doc.isRestricted) return true;
-    const ancestorIds = parseTreePathIds(doc.treePath, doc.id).filter(
-      (id) => id !== doc.id,
-    );
-    if (ancestorIds.length === 0 || !this.prisma?.document?.findMany) {
-      return false;
-    }
-    const restricted = await this.prisma.document.findMany({
-      where: {
-        id: { in: ancestorIds },
-        isRestricted: true,
-      },
-      select: { id: true },
-    });
-    return restricted.length > 0;
   }
 
   private async assertCanManageShares(
@@ -91,7 +69,7 @@ export class ShareService {
       throw new ForbiddenException('需要文档编辑权限才能管理分享链接');
     }
 
-    if (!options?.allowRestrictedDoc && (await this.isRestrictedBoundary(doc))) {
+    if (!options?.allowRestrictedDoc && (await hasRestrictedBoundary(this.prisma, doc))) {
       throw new ForbiddenException('受限隔离文档禁止签发公开分享外链');
     }
 
@@ -250,7 +228,7 @@ export class ShareService {
       !share ||
       !share.document ||
       share.document.isDeleted ||
-      (await this.isRestrictedBoundary(share.document))
+      (await hasRestrictedBoundary(this.prisma, share.document))
     ) {
       throw new NotFoundException('分享链接不存在或已被删除');
     }
@@ -311,7 +289,7 @@ export class ShareService {
       !share ||
       !share.document ||
       share.document.isDeleted ||
-      (await this.isRestrictedBoundary(share.document))
+      (await hasRestrictedBoundary(this.prisma, share.document))
     ) {
       throw new NotFoundException('分享链接不存在或已被删除');
     }

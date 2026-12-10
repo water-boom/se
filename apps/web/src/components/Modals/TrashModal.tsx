@@ -1,3 +1,4 @@
+import { UserRole } from '@syncnote/shared';
 import React, { useState, useEffect } from 'react';
 import { X, Trash2, RotateCcw, AlertTriangle, FileText } from 'lucide-react';
 import { kbStore, TrashItem } from '../../services/knowledgeBaseStore';
@@ -15,6 +16,9 @@ export const TrashModal: React.FC<TrashModalProps> = ({
   onClose,
   onRestored,
 }) => {
+  const role = kbStore.getActiveWorkspace()?.role;
+  const canPurge = role === UserRole.OWNER || role === UserRole.ADMIN;
+  const canRestore = canPurge || role === UserRole.EDITOR;
   const [trashItems, setTrashItems] = useState<TrashItem[]>(() => kbStore.getTrash());
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -113,7 +117,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
               <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
                 已删除文稿 ({trashItems.length})
               </span>
-              {trashItems.length > 0 && (
+              {canPurge && trashItems.length > 0 && (
                 <button
                   type="button"
                   onClick={handlePurgeAll}
@@ -155,7 +159,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <Button
+                      {canRestore && <Button
                         variant="outline"
                         size="sm"
                         onClick={() => handleRestore(item.id)}
@@ -164,9 +168,9 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                       >
                         <RotateCcw size={12} />
                         <span>恢复</span>
-                      </Button>
+                      </Button>}
 
-                      <Button
+                      {canPurge && <Button
                         variant="ghost"
                         size="icon-sm"
                         onClick={() => handlePurgeSingle(item)}
@@ -176,7 +180,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({
                         title="永久删除"
                       >
                         <Trash2 size={13} />
-                      </Button>
+                      </Button>}
                     </div>
                   </div>
                 ))}

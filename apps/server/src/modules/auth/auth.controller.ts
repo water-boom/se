@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -79,10 +80,11 @@ export class AuthController {
 
   @Patch('profile')
   async updateProfile(
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: { id: string; isShareGuest?: boolean },
     @Body() dto: UpdateProfileRequestDto,
   ): Promise<UserProfile> {
-    return this.authService.updateProfile(userId, dto);
+    if (user.isShareGuest) throw new ForbiddenException('外链访客无法修改个人资料');
+    return this.authService.updateProfile(user.id, dto);
   }
 
   @Post('password')

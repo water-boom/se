@@ -1,3 +1,4 @@
+import { hasRestrictedBoundary } from '../common/document-restriction';
 import {
   CanActivate,
   ExecutionContext,
@@ -91,21 +92,7 @@ export class DocumentPermissionGuard implements CanActivate {
     doc: PolicyDocumentNode,
     db: Pick<Prisma.TransactionClient, 'document'> = this.prisma,
   ): Promise<boolean> {
-    if (doc.isRestricted) {
-      return true;
-    }
-    const pathIds = parseTreePathIds(doc.treePath, doc.id);
-    if (pathIds.length === 0 || typeof db.document?.findMany !== 'function') {
-      return false;
-    }
-    const restricted = await db.document.findMany({
-      where: {
-        id: { in: pathIds },
-        isRestricted: true,
-      },
-      select: { id: true },
-    });
-    return restricted.length > 0;
+    return hasRestrictedBoundary(db, doc);
   }
 
   /**

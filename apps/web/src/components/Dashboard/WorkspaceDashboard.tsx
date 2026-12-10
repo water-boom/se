@@ -32,6 +32,7 @@ import { Button, Card, Badge, ScrollArea, Tooltip, TooltipTrigger, TooltipConten
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 
 export interface WorkspaceDashboardProps {
+  onCreateRootDoc?: () => void;
   onSelectDoc: (docId: string) => void;
   onOpenSettings?: (tab?: SettingsTab) => void;
   onOpenSearch?: () => void;
@@ -44,6 +45,7 @@ export interface WorkspaceDashboardProps {
 
 export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   onSelectDoc,
+  onCreateRootDoc,
   onOpenSettings,
   onOpenSearch,
   onOpenTemplates,
@@ -122,7 +124,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   }, [activeWorkspace?.id]);
 
   const handleCreateRootDoc = async () => {
-    if (isCreatingRoot) return;
+    if (isCreatingRoot || activeWorkspace?.role === 'VIEWER') return;
+    if (onCreateRootDoc) { onCreateRootDoc(); return; }
     setIsCreatingRoot(true);
     try {
       const newDoc = await kbStore.createDoc(null, '未命名知识页');

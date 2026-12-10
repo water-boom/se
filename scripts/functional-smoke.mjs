@@ -286,6 +286,19 @@ await test("版本快照与差异", async () => {
   );
   assert.ok(JSON.stringify(diff).includes("第二版增加"));
 });
+await test("带初始正文创建时首版快照完整", async () => {
+  const text = "首版初始正文";
+  const doc = await request("/documents", owner, "POST", {
+    workspaceId: space.id,
+    title: "模板回归",
+    initialAst: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+  }, 201);
+  const [version] = await request(`/documents/${doc.id}/versions`, owner);
+  const detail = await request(`/documents/${doc.id}/versions/${version.id}`, owner);
+  assert.equal(detail.contentMd, text);
+  const current = await request(`/documents/${doc.id}`, owner);
+  assert.equal(current.contentMd, text);
+});
 await test("并发发布快照保持唯一且连续的版本号", async () => {
   const snapshots = await Promise.all(
     Array.from({ length: 4 }, () =>
@@ -299,6 +312,9 @@ await test("并发发布快照保持唯一且连续的版本号", async () => {
   assert.equal(numbers[3] - numbers[0], 3);
 });
 await test("定稿锁广播并阻止所有在线协作者写入", async () => {
+  const pending = "锁定前协同房间已接收的正文";
+  append(a.doc, pending);
+  await until(() => b.doc.getXmlFragment("default").toString().includes(pending));
   await request(`/documents/${page.id}/lock`, owner, "POST", null, 201);
   await until(
     () => [a, b].every((peer) => peer.events.some((e) => e.type === "DOC_LOCKED")),
@@ -307,11 +323,9 @@ await test("定稿锁广播并阻止所有在线协作者写入", async () => {
   append(a.doc, "不应写入的锁定内容：加锁人");
   append(b.doc, "不应写入的锁定内容：协作者");
   await new Promise((r) => setTimeout(r, 2400));
-  assert.ok(
-    !(await request(`/documents/${page.id}`, owner)).contentMd.includes(
-      "不应写入",
-    ),
-  );
+  const locked = await request(`/documents/${page.id}`, owner);
+  assert.ok(locked.contentMd.includes(pending));
+  assert.ok(!locked.contentMd.includes("不应写入"));
 });
 await request(`/documents/${page.id}/unlock`, owner, "POST", null, 201);
 await test("版本恢复重置在线房间且不会被旧状态覆盖", async () => {
@@ -518,6 +532,12 @@ await test("附件直传、确认、下载与秒传", async () => {
     await (await fetch(absoluteAssetUrl(download.downloadUrl))).text(),
     bytes.toString(),
   );
+  if (download.downloadUrl.startsWith("/api/")) {
+    const partial = await fetch(absoluteAssetUrl(download.downloadUrl), { headers: { Range: "bytes=0-3" } });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get("content-range"), `bytes 0-3/${bytes.length}`);
+    assert.deepEqual(Buffer.from(await partial.arrayBuffer()), bytes.subarray(0, 4));
+  }
   const dedup = await request(
     "/attachments/presign-upload",
     owner,

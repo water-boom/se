@@ -6,6 +6,7 @@ import { CellSelection } from '@tiptap/pm/tables';
 import {
   Bold,
   Italic,
+  Underline,
   Strikethrough,
   Highlighter,
   Code,
@@ -104,6 +105,12 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
           <TooltipContent>斜体 (Ctrl+I)</TooltipContent>
         </Tooltip>
 
+            <button type="button" title="下划线" aria-label="下划线"
+              onClick={() => editor.chain().focus().toggleUnderline().run()}
+              aria-pressed={editor.isActive('underline')}
+              className={pillClass(editor.isActive('underline'))}>
+              <Underline size={14} />
+            </button>
         <Tooltip>
           <TooltipTrigger asChild>
             <button

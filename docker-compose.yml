@@ -33,7 +33,7 @@ services:
       retries: 5
 
   minio:
-    image: pgsty/silo:latest
+    image: pgsty/silo@sha256:08ce1505b5eacefbad1ca07159b242b9ce045a11c2817e3bc257b25f77bbc02d
     container_name: syncnote-minio
     restart: always
     command: server /data --console-address ":9001"
@@ -53,18 +53,17 @@ services:
 
   # 自动初始化创建 syncnote-assets 存储桶，彻底规避 NoSuchBucket 异常
   minio-init:
-    image: pgsty/silo:latest
+    image: pgsty/silo@sha256:08ce1505b5eacefbad1ca07159b242b9ce045a11c2817e3bc257b25f77bbc02d
     container_name: syncnote-minio-init
     depends_on:
       minio:
         condition: service_healthy
     entrypoint: >
-      /bin/sh -c "
+      /bin/sh -ec "
       /usr/bin/mc alias set localminio http://minio:9000 ${MINIO_ROOT_USER:-minioadmin} ${MINIO_ROOT_PASSWORD:-minioadmin};
       /usr/bin/mc mb localminio/${MINIO_BUCKET:-syncnote-assets} --ignore-existing;
       /usr/bin/mc anonymous set private localminio/${MINIO_BUCKET:-syncnote-assets};
-      echo 'MinIO Bucket [syncnote-assets] initialized successfully.';
-      exit 0;
+      echo 'MinIO bucket initialized successfully.';
       "
 
   meilisearch:

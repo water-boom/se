@@ -31,12 +31,16 @@ export class AuditController {
     @Query('action') action?: string,
     @Query('limit') limit?: number,
     @Query('offset') offset?: number,
+    @Query('startAt') startAt?: string,
+    @Query('endAt') endAt?: string,
   ): Promise<AuditLogDto[]> {
     return this.auditService.getWorkspaceAuditLogs(wsId, {
       docId,
       action,
       limit,
       offset,
+      startAt,
+      endAt,
     });
   }
 

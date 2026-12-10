@@ -237,7 +237,7 @@ export class WorkspaceService {
     if (this.redis) {
       await Promise.allSettled([
         ...attachmentIds.map((id) => this.redis!.del(`attachment:status:${id}`)),
-        ...docIds.map((id) => this.redis!.del(`collab:saved:${id}`)),
+        ...docIds.map((id) => this.redis!.del(`collab:saved_state:${id}`)),
       ]);
     }
 

@@ -1,3 +1,4 @@
+import { useCollaborationState } from './useCollaborationState';
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -80,7 +81,10 @@ export interface CollabEditorProps {
   onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
   commentCount?: number;
   requestedInspectorTab?: InspectorTab;
+  inspectorDrawer?: InspectorTab | null;
+  onInspectorDrawerChange?: (tab: InspectorTab | null) => void;
   onDismissRequestedInspectorTab?: () => void;
+  onCreateSubpage?: () => void;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
   onOpenSearch?: () => void;
@@ -116,8 +120,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onExport,
   commentCount: _commentCount = 0,
   requestedInspectorTab,
+  inspectorDrawer,
+  onInspectorDrawerChange,
   onDismissRequestedInspectorTab,
   onSelectDoc,
+  onCreateSubpage,
   onNavigateHome,
   onOpenSearch,
   onOpenTemplates,
@@ -129,19 +136,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [activeUsers, setActiveUsers] = useState<CollabUser[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [isSynced, setIsSynced] = useState<boolean>(false);
-  const [saveFailed, setSaveFailed] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const savedSnapshot = useRef<Y.Snapshot | null>(null);
-
-  useEffect(() => {
-    savedSnapshot.current = null;
-    const changed = () => {
-      const ack = savedSnapshot.current;
-      setIsSaving(!ack || !Y.equalSnapshots(Y.snapshot(internalYdoc), ack));
-    };
-    internalYdoc.on('update', changed);
-    return () => internalYdoc.off('update', changed);
-  }, [internalYdoc]);
+  const { isOnline, isSaving, setIsSaving, saveFailed, setSaveFailed, savedSnapshot } =
+    useCollaborationState(internalYdoc);
 
   const [localTitle, setLocalTitle] = useState(title);
   const titleFocused = useRef(false);
@@ -193,6 +189,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   }, [docId, resolveDocOwnerName]);
 
   const [lockState, setLockState] = useState<LockState>(() => kbStore.getLockState(docId));
+  const [lockReasonInput, setLockReasonInput] = useState('');
   const [lockPopoverOpen, setLockPopoverOpen] = useState(false);
 
   const [showSlashMenu, setShowSlashMenu] = useState(false);
@@ -204,17 +201,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
   const [subSlashIndex, setSubSlashIndex] = useState<number | null>(null);
   const [isPlainEmptyParagraph, setIsPlainEmptyParagraph] = useState(true);
-  const [isOutlineOpen, setIsOutlineOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : false,
-  );
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('outline');
+  const [standaloneInspector, setStandaloneInspector] = useState<InspectorTab | null>(null);
+  const activeInspector = inspectorDrawer === undefined ? standaloneInspector : inspectorDrawer;
+  const isOutlineOpen = activeInspector !== null;
+  const inspectorTab = activeInspector ?? 'outline';
+  const setActiveInspector = onInspectorDrawerChange ?? setStandaloneInspector;
 
   useEffect(() => {
-    if (requestedInspectorTab) {
-      setIsOutlineOpen(true);
-      setInspectorTab(requestedInspectorTab);
-    }
-  }, [requestedInspectorTab]);
+    if (requestedInspectorTab && inspectorDrawer === undefined) setStandaloneInspector(requestedInspectorTab);
+  }, [requestedInspectorTab, inspectorDrawer]);
   const [watermarkEnabled, setWatermarkEnabled] = useState(false);
   const canvasScrollRef = useRef<HTMLDivElement>(null);
 
@@ -359,7 +354,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     !isAtLeastEdit(effectivePerm) ||
     isLocked ||
     isViewOnlyMode ||
-    (token ? !isSynced : false);
+    (token ? !isSynced || !isOnline : false);
 
   const isEditorReadOnlyRef = useRef(isEditorReadOnly);
   isEditorReadOnlyRef.current = isEditorReadOnly;
@@ -997,7 +992,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const handleLockConfirm = async (e?: React.FormEvent) => {
     e?.preventDefault();
     try {
-      await kbStore.acquireLock(docId, myUserId, currentUser.name);
+      await kbStore.acquireLock(docId, myUserId, currentUser.name, lockReasonInput.trim() || undefined);
+      setLockReasonInput('');
       setLockState({ ...kbStore.getLockState(docId) });
       setLockPopoverOpen(false);
       toast.success('已开启定稿治理锁定');
@@ -1179,8 +1175,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       );
     } catch (err) {
       (editor?.commands as any)?.removeCommentById?.(anchorMarkId);
-      toast.error(`发送批注失败：${err instanceof Error ? err.message : '请稍后重试'}`);
-      return;
+      throw err;
     }
     setSelectedCommentRange(null);
   };
@@ -1313,6 +1308,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         onToggleViewOnlyMode={setIsViewOnlyMode}
         isFavorite={isFavorite}
         lockPopoverOpen={lockPopoverOpen}
+        lockReasonInput={lockReasonInput}
+        onLockReasonChange={setLockReasonInput}
         onToggleSidebar={onToggleSidebar}
         onNavigateHome={onNavigateHome}
         onSelectDoc={onSelectDoc}
@@ -1330,7 +1327,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         onToggleFullWidth={toggleFullWidth}
         onToggleFocusMode={onToggleFocusMode}
         onToggleTheme={toggleTheme}
-        onToggleOutline={() => setIsOutlineOpen((prev) => !prev)}
+        onToggleOutline={() => setActiveInspector(isOutlineOpen ? null : 'outline')}
         onExport={onExport}
         onOpenAudit={onOpenAudit}
         onOpenAttachments={onOpenAttachments}
@@ -1347,6 +1344,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       )}
 
       {/* 3. Main Canvas & Outline */}
+      {token && (!isOnline || !isConnected) && (
+        <p role="status" className="print:hidden border-b border-line bg-subtle px-4 py-2 text-xs text-ink-muted">
+          {isOnline ? '协同服务正在连接，请等待同步。' : '网络已断开，文稿暂时只读。'}
+        </p>
+      )}
       <div className="sn-editor-workspace flex-1 flex min-h-0 overflow-hidden relative">
         <div ref={canvasScrollRef} className="flex-1 overflow-y-auto w-full relative">
           <BlockDragHandle
@@ -1532,7 +1534,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   <span className="hidden sm:inline">拖动列边缘可调整列宽</span>
                 </div>
               )}
-              <EditorContent editor={editor} />
+              <h1 className="hidden print:block">{localTitle || title}</h1>
+              <EditorContent editor={editor} className="noter-print-body" />
               {!isEditorReadOnly && (
                 <button
                   type="button"
@@ -1623,7 +1626,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           currentUserId={myUserId}
           canViewHistory={canViewHistory}
           activeTab={inspectorTab}
-          onTabChange={setInspectorTab}
+          onTabChange={setActiveInspector}
           watermarkEnabled={watermarkEnabled}
           onToggleWatermark={setWatermarkEnabled}
           onExportMarkdown={() => onExport?.('markdown')}
@@ -1631,12 +1634,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           onClearPendingQuote={() => setSelectedCommentRange(null)}
           onCreateCommentWithMark={handleCreateInlineComment}
           onSelectDoc={onSelectDoc}
+          onCreateSubpage={onCreateSubpage}
           onNavigateHome={onNavigateHome}
           onOpenVersionSheet={(verId, showDiff) => onOpenVersions?.(verId, showDiff)}
           showPageOutline={!isFocusMode && !isFullWidth}
-          onOpen={() => setIsOutlineOpen(true)}
+          onOpen={() => setActiveInspector('outline')}
           onClose={() => {
-            setIsOutlineOpen(false);
+            setActiveInspector(null);
             onDismissRequestedInspectorTab?.();
           }}
           scrollContainerRef={canvasScrollRef}
@@ -1668,8 +1672,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           if (from === to) return;
           const selectedText = editor.state.doc.textBetween(from, to, ' ');
           setSelectedCommentRange({ from, to, text: selectedText });
-          setIsOutlineOpen(true);
-          setInspectorTab('comments');
+          setActiveInspector('comments');
         }}
       />
 

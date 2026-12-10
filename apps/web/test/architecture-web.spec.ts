@@ -407,19 +407,22 @@ describe('Step 5 Architectural Invariants (@syncnote/web)', () => {
 
       const restoreFocus = vi.fn();
       const select = vi.fn();
-      const setSelectionRange = vi.fn();
       const remove = vi.fn();
+      const dialog = { appendChild: vi.fn() };
+      const button = { focus: restoreFocus, closest: vi.fn().mockReturnValue(dialog) };
       const textareaStub = {
         value: '',
+        selectionEnd: 0,
         setAttribute: vi.fn(),
         style: { cssText: '' },
+        focus: () => { (globalThis as any).document.activeElement = textareaStub; },
         select,
-        setSelectionRange,
+        setSelectionRange: (_start: number, end: number) => { textareaStub.selectionEnd = end; },
         remove,
       };
       const execCommand = vi.fn().mockReturnValue(true);
       (globalThis as any).document = {
-        activeElement: { focus: restoreFocus },
+        activeElement: button,
         createElement: vi.fn().mockReturnValue(textareaStub),
         body: { appendChild: vi.fn() },
         execCommand,
@@ -430,6 +433,7 @@ describe('Step 5 Architectural Invariants (@syncnote/web)', () => {
         expect(ok).toBe(true);
         expect(writeTextMock).toHaveBeenCalledWith('https://lan.local/?docId=123');
         expect(execCommand).toHaveBeenCalledWith('copy');
+        expect(dialog.appendChild).toHaveBeenCalledWith(textareaStub);
         expect(textareaStub.value).toBe('https://lan.local/?docId=123');
         expect(remove).toHaveBeenCalled();
         expect(restoreFocus).toHaveBeenCalledWith({ preventScroll: true });

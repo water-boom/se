@@ -5,10 +5,13 @@ function fallbackCopyText(text: string): boolean {
   textarea.value = text;
   textarea.setAttribute('readonly', '');
   textarea.style.cssText = 'position:fixed;inset-block-start:0;inset-inline-start:0;opacity:0;pointer-events:none;';
-  document.body.appendChild(textarea);
-  textarea.select();
-  textarea.setSelectionRange(0, text.length);
+  const container = previousFocus?.closest('[role="dialog"], dialog[open]') || document.body;
+  container.appendChild(textarea);
   try {
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    if (document.activeElement !== textarea || textarea.selectionEnd !== text.length) return false;
     return typeof document.execCommand === 'function' ? document.execCommand('copy') : false;
   } catch {
     return false;

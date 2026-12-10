@@ -12,7 +12,7 @@ import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { kbStore, ExtendedDocNode, CreateDocOptions } from './services/knowledgeBaseStore';
 import { KbTemplate } from './config/kbTemplates';
-import { useDrawerStore } from './stores/drawerStore';
+import { getInspectorTab, useDrawerStore } from './stores/drawerStore';
 import { apiClient, ApiRequestError } from './services/apiClient';
 import { formatApiErrorMessage } from './lib/errorMessage';
 import { isDemoEnabled } from './config/demo';
@@ -345,7 +345,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     titleOverride?: string,
     options?: CreateDocOptions,
   ) => {
-    if (creatingDocRef.current) return;
+    if (creatingDocRef.current || activeWorkspace?.role === UserRole.VIEWER) return;
     creatingDocRef.current = true;
     setIsCreatingDoc(true);
     try {
@@ -357,9 +357,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       );
       if (kbStore.getActiveWorkspace()?.id === doc.workspaceId) {
         refreshTree();
-        if (kbStore.findDoc(doc.id)) {
-          setSelectedDocId(doc.id);
-        }
+        if (kbStore.findDoc(doc.id)) setSelectedDocId(doc.id);
       }
       setTemplateModalState({ open: false, parentId: null });
     } catch (error) {
@@ -686,10 +684,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
               setActiveDrawer('versions', { versionId, showDiff })
             }
             onOpenComments={() => toggleDrawer('comments')}
-            requestedInspectorTab={activeDrawer === 'comments' ? 'comments' : undefined}
-            onDismissRequestedInspectorTab={() => {
-              if (activeDrawer === 'comments') closeDrawer();
-            }}
+            inspectorDrawer={getInspectorTab(activeDrawer)}
+            onInspectorDrawerChange={setActiveDrawer}
             onOpenAudit={() => toggleDrawer('audit')}
             onOpenAttachments={() => toggleDrawer('attachments')}
             onAttachmentsUploaded={(hasStandaloneFiles) => {
@@ -698,6 +694,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             }}
             onOpenSearch={() => setSearchOpen(true)}
             onExport={handleExport}
+            onCreateSubpage={() => handleAddDoc(selectedDocId)}
             commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
             onSelectDoc={navigateToDoc}
             onNavigateHome={() => navigateToDoc('')}
@@ -705,6 +702,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           />
         ) : (
           <WorkspaceDashboard
+            onCreateRootDoc={() => handleAddDoc()}
             onSelectDoc={navigateToDoc}
             onOpenSettings={(tab) => {
               setSettingsTab(tab || 'general');
@@ -751,6 +749,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         isOpen={shareOpen}
         docId={selectedDocId}
         docTitle={selectedNode?.title || '当前文档'}
+        isLocked={Boolean(selectedNode?.isLocked)}
         onClose={() => setShareOpen(false)}
       />
 

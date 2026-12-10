@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { isISO8601 } from 'class-validator';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogDto } from '@syncnote/shared';
 
@@ -50,6 +51,8 @@ export class AuditService {
     query?: {
       docId?: string;
       action?: string;
+      startAt?: string;
+      endAt?: string;
       limit?: number;
       offset?: number;
     },
@@ -60,6 +63,21 @@ export class AuditService {
     }
     if (query?.action) {
       where.action = query.action;
+    }
+
+    const { startAt, endAt } = query || {};
+    const parseDate = (value: string | undefined) => {
+      if (value === undefined) return undefined;
+      if (!isISO8601(value, { strict: true }) || !Number.isFinite(Date.parse(value))) {
+        throw new BadRequestException('审计时间必须为有效的 ISO-8601 日期');
+      }
+      return new Date(value);
+    };
+    const gte = parseDate(startAt);
+    const lte = parseDate(endAt);
+    if (gte && lte && gte > lte) throw new BadRequestException('审计开始时间不能晚于结束时间');
+    if (gte || lte) {
+      where.createdAt = { ...(gte ? { gte } : {}), ...(lte ? { lte } : {}) };
     }
 
     const logs = await this.prisma.auditLog.findMany({

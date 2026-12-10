@@ -1,5 +1,5 @@
 import React from 'react';
-import { RightDrawerTab, VersionDrawerFocus } from '../../stores/drawerStore';
+import { getInspectorTab, RightDrawerTab, VersionDrawerFocus } from '../../stores/drawerStore';
 import { VersionDrawer } from '../Modals/VersionDrawer';
 import { DocAuditDrawer } from './DocAuditDrawer';
 import { DocAttachmentsDrawer } from './DocAttachmentsDrawer';
@@ -30,7 +30,7 @@ export const RightDrawerHost: React.FC<RightDrawerHostProps> = ({
   onVersionRestored,
 }) => {
   // 'comments' 由正文右侧统一的 DocumentOutline 检查器承载，避免双抽屉重叠
-  if (!docId || !activeDrawer || activeDrawer === 'comments') return null;
+  if (!docId || !activeDrawer || getInspectorTab(activeDrawer)) return null;
 
   return (
     <>
@@ -39,6 +39,7 @@ export const RightDrawerHost: React.FC<RightDrawerHostProps> = ({
           isOpen={activeDrawer === 'versions'}
           docId={docId}
           docTitle={docTitle}
+          isLocked={isLocked}
           initialVersionId={versionFocus?.versionId}
           initialShowDiff={versionFocus?.showDiff}
           onClose={onClose}

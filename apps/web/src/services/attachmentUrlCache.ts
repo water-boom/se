@@ -9,19 +9,7 @@ const URL_CACHE_TTL_MS = 4 * 60 * 1000;
 const cache = new Map<string, CachedAttachmentUrl>();
 const inFlight = new Map<string, Promise<string>>();
 
-export function isExpiringPresignedImageUrl(url?: string | null): boolean {
-  if (!url || typeof url !== 'string') return false;
-  return (
-    url.includes('X-Amz-Signature=') ||
-    url.includes('X-Amz-Credential=') ||
-    url.includes('X-Amz-Expires=') ||
-    url.includes('downloadSignature=') ||
-    url.includes('uploadSignature=') ||
-    url.includes('ticket=') ||
-    /\/attachments\/[^/]+\/content\b/.test(url) ||
-    url.startsWith('attachment://')
-  );
-}
+export { isExpiringAttachmentUrl as isExpiringPresignedImageUrl } from '@syncnote/shared';
 
 /**
  * 本地解析并缓存附件临时下载 URL（带单飞合并与 TTL），避免任何向 Yjs CRDT 写入过期签名的行为。
