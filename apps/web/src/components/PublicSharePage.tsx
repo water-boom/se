@@ -1,7 +1,16 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { Lock, RefreshCw } from 'lucide-react';
+import { FormEvent, useEffect, useId, useState } from 'react';
+import { Check, Lock, MessageSquare, RefreshCw, RotateCcw, Send } from 'lucide-react';
 import { CommentDto, DocumentDetailResponse, PublicShareMetadata } from '@syncnote/shared';
-import { addShareComment, getShareComments, getShareMetadata, openShare, refreshShareImages, shareHeaders } from '../services/publicShare';
+import {
+  addShareComment,
+  getShareComments,
+  getShareMetadata,
+  hasImageInAst,
+  openShare,
+  refreshShareImages,
+  resolveShareComment,
+  shareHeaders,
+} from '../services/publicShare';
 import { API_BASE_URL } from '../services/apiClient';
 import { ReadOnlyDocument } from './Editor/ReadOnlyDocument';
 import { FormulaText } from './Editor/FormulaText';
@@ -28,12 +37,18 @@ export function PublicSharePage({ token }: { token: string }) {
   const [comments, setComments] = useState<CommentDto[]>([]);
   const [comment, setComment] = useState('');
   const [guestName, setGuestName] = useState('');
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
+  const guestInputId = useId();
+  const commentTextareaId = useId();
+  const replyInputId = useId();
 
   useEffect(() => {
     if (!doc) return;
     let active = true;
     void getShareComments(token, doc.id).then(list => { if (active) setComments(list); }).catch(() => {});
-    if (doc.contentAst?.content?.some((node: any) => node.type === 'image')) {
+    if (hasImageInAst(doc.contentAst)) {
       void refreshShareImages(token, doc.contentAst).then(ast => {
         if (active) setDoc(current => current ? { ...current, contentAst: ast } : current);
       }).catch(() => {});
@@ -53,6 +68,38 @@ export function PublicSharePage({ token }: { token: string }) {
     }
     catch (err) { setError(formatApiErrorMessage(err, '评论提交失败，请稍后重试')); }
     finally { setSubmittingComment(false); }
+  };
+
+  const submitReply = async (event: FormEvent, parentId: string) => {
+    event.preventDefault();
+    const content = replyDraft.trim();
+    if (!doc || !content || busyCommentId) return;
+    setBusyCommentId(parentId);
+    setError('');
+    try {
+      await addShareComment(token, doc.id, content, guestName.trim() || undefined, parentId);
+      setReplyDraft('');
+      setReplyingToId(null);
+      setComments(await getShareComments(token, doc.id));
+    } catch (err) {
+      setError(formatApiErrorMessage(err, '回复提交失败，请稍后重试'));
+    } finally {
+      setBusyCommentId(null);
+    }
+  };
+
+  const toggleCommentResolve = async (item: CommentDto) => {
+    if (!doc || busyCommentId) return;
+    setBusyCommentId(item.id);
+    setError('');
+    try {
+      await resolveShareComment(token, item.id, !item.isResolved);
+      setComments(await getShareComments(token, doc.id));
+    } catch (err) {
+      setError(formatApiErrorMessage(err, '更新评论状态失败，请稍后重试'));
+    } finally {
+      setBusyCommentId(null);
+    }
   };
 
   const exportFile = async (format: string) => {
@@ -223,6 +270,12 @@ export function PublicSharePage({ token }: { token: string }) {
                                 外部访客
                               </span>
                             )}
+                            {item.isResolved && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium">
+                                <Check size={10} />
+                                <span>已解决</span>
+                              </span>
+                            )}
                           </div>
                           {item.createdAt && (
                             <span className="font-mono-tabular text-[10.5px] text-ink-subtle shrink-0">
@@ -250,32 +303,106 @@ export function PublicSharePage({ token }: { token: string }) {
                             ))}
                           </div>
                         )}
+                        <div className="mt-2.5 flex items-center justify-end gap-2 border-t border-[var(--nt-line)] pt-2">
+                          <button
+                            type="button"
+                            aria-expanded={replyingToId === item.id}
+                            disabled={busyCommentId === item.id}
+                            onClick={() => {
+                              setReplyingToId((prev) => (prev === item.id ? null : item.id));
+                              setReplyDraft('');
+                            }}
+                            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)] disabled:opacity-50"
+                          >
+                            <MessageSquare size={11} />
+                            <span>{replyingToId === item.id ? '收起回复' : '回复'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyCommentId === item.id}
+                            onClick={() => void toggleCommentResolve(item)}
+                            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-[var(--nt-accent)] hover:bg-[var(--nt-accent-soft)] disabled:opacity-50"
+                          >
+                            {item.isResolved ? <RotateCcw size={11} /> : <Check size={11} />}
+                            <span>{item.isResolved ? '重新打开' : '标记解决'}</span>
+                          </button>
+                        </div>
+                        {replyingToId === item.id && (
+                          <form
+                            onSubmit={(e) => void submitReply(e, item.id)}
+                            className="mt-2 flex items-center gap-2 border-t border-[var(--nt-line)] pt-2"
+                          >
+                            <label htmlFor={`${replyInputId}-${item.id}`} className="sr-only">
+                              回复 {item.authorName || item.guestName || '外链访客'}
+                            </label>
+                            <input
+                              id={`${replyInputId}-${item.id}`}
+                              type="text"
+                              value={replyDraft}
+                              onChange={(e) => setReplyDraft(e.target.value)}
+                              maxLength={10000}
+                              placeholder="输入回复内容…"
+                              className="nt-input flex-1 px-2.5 py-1.5 text-xs"
+                              required
+                            />
+                            <button
+                              type="submit"
+                              disabled={busyCommentId === item.id || !replyDraft.trim()}
+                              className="inline-flex items-center gap-1 rounded-md bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] px-2.5 py-1.5 text-[11px] font-medium text-white disabled:opacity-50"
+                            >
+                              <Send size={11} />
+                              <span>{busyCommentId === item.id ? '发送中…' : '发送'}</span>
+                            </button>
+                          </form>
+                        )}
                       </div>
                     ))
                   )}
                 </div>
 
                 <form onSubmit={submitComment} className="flex flex-col gap-2">
-                  <input
-                    type="text"
-                    aria-label="访客昵称"
-                    maxLength={50}
-                    value={guestName}
-                    onChange={(event) => setGuestName(event.target.value)}
-                    placeholder="你的显示昵称（可选，默认显示为外链访客）"
-                    className="nt-input w-full sm:w-64 px-3 py-1.5 text-xs"
-                  />
-                  <textarea
-                    aria-label="评论内容"
-                    value={comment}
-                    onChange={(event) => setComment(event.target.value)}
-                    required
-                    maxLength={10000}
-                    placeholder="写下你的想法或提问..."
-                    className="nt-input w-full rounded-xl p-3 text-xs resize-y min-h-[80px]"
-                  />
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor={guestInputId} className="text-[11px] font-medium text-[var(--nt-muted)]">
+                      访客昵称（可选）
+                    </label>
+                    <input
+                      id={guestInputId}
+                      type="text"
+                      maxLength={50}
+                      value={guestName}
+                      onChange={(event) => setGuestName(event.target.value)}
+                      placeholder="默认显示为外链访客"
+                      className="nt-input w-full sm:w-64 px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor={commentTextareaId} className="text-[11px] font-medium text-[var(--nt-muted)]">
+                      评论内容
+                    </label>
+                    <textarea
+                      id={commentTextareaId}
+                      value={comment}
+                      onChange={(event) => setComment(event.target.value)}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === 'Enter' &&
+                          (e.ctrlKey || e.metaKey) &&
+                          !e.nativeEvent.isComposing &&
+                          e.keyCode !== 229
+                        ) {
+                          e.preventDefault();
+                          e.currentTarget.form?.requestSubmit();
+                        }
+                      }}
+                      required
+                      maxLength={10000}
+                      placeholder="写下你的想法或提问..."
+                      className="nt-input w-full rounded-xl p-3 text-xs resize-y min-h-[80px]"
+                    />
+                  </div>
                   <div className="flex justify-end">
                     <button
+                      type="submit"
                       disabled={submittingComment || !comment.trim()}
                       className="rounded-lg bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] px-4 py-2 text-xs font-semibold text-white shadow-sm disabled:opacity-50 transition-colors"
                     >

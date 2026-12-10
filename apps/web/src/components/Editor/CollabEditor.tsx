@@ -12,6 +12,7 @@ import {
   CommentDto,
   DocPermission,
   UserRole,
+  canResolveComment,
   canViewHistoryOrAudit,
   isAtLeastEdit,
   isDocAdmin,
@@ -313,6 +314,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     docEffectivePerm ||
     kbStore.getDocEffectivePermission(docId);
   const canViewHistory = canViewHistoryOrAudit(effectivePerm, false);
+  const canComment = effectivePerm !== DocPermission.NONE;
 
   const isLocked = Boolean(lockState.isLocked);
   const isLockedByMe =
@@ -1124,7 +1126,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   };
 
   const handleCreateInlineComment = async (content: string) => {
-    if (!content.trim() || !selectedCommentRange || !editor) return;
+    const trimmed = content.trim();
+    if (!trimmed || !selectedCommentRange || !editor) return;
+    if (isEditorReadOnly) {
+      const payload = `> ${selectedCommentRange.text}\n\n${trimmed}`;
+      const created = await kbStore.addComment(docId, payload);
+      setDocComments((prev) => (prev.some((c) => c.id === created.id) ? prev : [...prev, created]));
+      setSelectedCommentRange(null);
+      return;
+    }
+
     const anchorMarkId = `comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const { from, to } = selectedCommentRange;
 
@@ -1136,25 +1147,31 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       .run();
 
     try {
-      const created = await kbStore.addComment(docId, content.trim(), anchorMarkId);
+      const created = await kbStore.addComment(docId, trimmed, anchorMarkId);
       setDocComments((prev) =>
         prev.some((c) => c.anchorMarkId === anchorMarkId || c.id === created.id)
           ? prev
           : [...prev, created],
       );
-    } catch {
-      // Fallback already persisted inside kbStore
+    } catch (err) {
+      (editor?.commands as any)?.removeCommentById?.(anchorMarkId);
+      toast.error(`发送批注失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+      return;
     }
     setSelectedCommentRange(null);
   };
 
   const handleToggleResolveInline = async (commentId: string) => {
     const existing = docComments.find((c) => c.id === commentId || c.anchorMarkId === commentId);
+    const targetId = existing?.id || commentId;
     const nextResolved = !(existing?.isResolved ?? false);
     try {
-      await kbStore.toggleResolveComment(docId, commentId);
-    } catch {}
-    if (existing?.anchorMarkId || commentId) {
+      await kbStore.toggleResolveComment(docId, targetId);
+    } catch (err) {
+      toast.error(`更新批注状态失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+      return;
+    }
+    if (!isEditorReadOnly && (existing?.anchorMarkId || commentId)) {
       (editor?.commands as any)?.resolveCommentById?.(
         existing?.anchorMarkId || commentId,
         nextResolved,
@@ -1162,50 +1179,51 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     }
     setDocComments((prev) =>
       prev.map((c) =>
-        c.id === commentId || c.anchorMarkId === commentId ? { ...c, isResolved: nextResolved } : c,
+        c.id === targetId || c.anchorMarkId === commentId ? { ...c, isResolved: nextResolved } : c,
       ),
     );
   };
 
   const handleAddInlineReply = async (parentCommentId: string) => {
-    if (!activeReplyText.trim()) return;
-    try {
-      await kbStore.addReply(docId, parentCommentId, activeReplyText.trim());
-    } catch {}
-    const newReply: CommentDto = {
-      id: `reply-${Date.now()}`,
-      docId,
-      parentId: parentCommentId,
-      anchorMarkId: null,
-      content: activeReplyText.trim(),
-      isResolved: false,
-      authorId: apiClient.getCurrentUser()?.id || 'local-user',
-      authorName: apiClient.getCurrentUser()?.username || '本地用户',
-      authorAvatar: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setDocComments((prev) =>
-      prev.map((c) =>
-        c.id === parentCommentId || c.anchorMarkId === parentCommentId
-          ? { ...c, replies: [...(c.replies || []), newReply] }
-          : c,
-      ),
+    const trimmed = activeReplyText.trim();
+    if (!trimmed) return;
+    const existing = docComments.find(
+      (c) => c.id === parentCommentId || c.anchorMarkId === parentCommentId,
     );
-    setActiveReplyText('');
+    const targetParentId = existing?.id || parentCommentId;
+    try {
+      const reply = await kbStore.addReply(docId, targetParentId, trimmed);
+      setDocComments((prev) =>
+        prev.map((c) => {
+          if (c.id !== targetParentId) return c;
+          const existingReplies = c.replies || [];
+          return existingReplies.some((item) => item.id === reply.id)
+            ? c
+            : { ...c, replies: [...existingReplies, reply] };
+        }),
+      );
+      setActiveReplyText('');
+    } catch (err) {
+      toast.error(`回复批注失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+    }
   };
 
   const handleDeleteInlineComment = async (commentId: string, anchorMarkId?: string | null) => {
+    const existing = docComments.find((c) => c.id === commentId || c.anchorMarkId === commentId);
+    const targetId = existing?.id || commentId;
     try {
-      await kbStore.deleteComment(docId, commentId);
-    } catch {}
+      await kbStore.deleteComment(docId, targetId);
+    } catch (err) {
+      toast.error(`删除批注失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+      return;
+    }
     setDocComments((prev) =>
-      prev.filter((c) => c.id !== commentId && c.anchorMarkId !== commentId),
+      prev.filter((c) => c.id !== targetId && c.anchorMarkId !== commentId),
     );
     setActiveCommentId(null);
     setActiveCommentPos(null);
-    const targetMarkId = anchorMarkId || commentId;
-    if (targetMarkId) {
+    const targetMarkId = anchorMarkId || existing?.anchorMarkId || commentId;
+    if (!isEditorReadOnly && targetMarkId) {
       (editor?.commands as any)?.removeCommentById?.(targetMarkId);
     }
   };
@@ -1493,6 +1511,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           docTitle={localTitle || title}
           isLocked={isLocked}
           canEdit={!isEditorReadOnly}
+          canComment={canComment}
+          effectivePermission={effectivePerm}
+          currentUserId={myUserId}
           canViewHistory={canViewHistory}
           activeTab={inspectorTab}
           onTabChange={setInspectorTab}
@@ -1592,24 +1613,35 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         onChange={handleImportMarkdown}
       />
 
-      {activeCommentId && activeCommentPos && (
-        <InlineCommentThreadCard
-          cardRef={commentThreadCardRef}
-          position={activeCommentPos}
-          comment={docComments.find(
-            (c) => c.anchorMarkId === activeCommentId || c.id === activeCommentId,
-          )}
-          isEditorReadOnly={isEditorReadOnly}
-          replyText={activeReplyText}
-          onChangeReplyText={setActiveReplyText}
-          onAddReply={(commentId) => void handleAddInlineReply(commentId)}
-          onToggleResolve={(commentId) => void handleToggleResolveInline(commentId)}
-          onDelete={(commentId, anchorMarkId) =>
-            void handleDeleteInlineComment(commentId, anchorMarkId)
-          }
-          onClose={() => setActiveCommentId(null)}
-        />
-      )}
+      {activeCommentId && activeCommentPos && (() => {
+        const activeComment = docComments.find(
+          (c) => c.anchorMarkId === activeCommentId || c.id === activeCommentId,
+        );
+        const isActiveAuthor = Boolean(
+          myUserId && activeComment?.authorId && activeComment.authorId === myUserId,
+        );
+        const allowResolveActive = canResolveComment(effectivePerm, isActiveAuthor, false);
+        const allowDeleteActive = isAtLeastEdit(effectivePerm) || isActiveAuthor;
+        return (
+          <InlineCommentThreadCard
+            cardRef={commentThreadCardRef}
+            position={activeCommentPos}
+            comment={activeComment}
+            isEditorReadOnly={isEditorReadOnly}
+            canComment={canComment}
+            canResolve={allowResolveActive}
+            canDelete={allowDeleteActive}
+            replyText={activeReplyText}
+            onChangeReplyText={setActiveReplyText}
+            onAddReply={(commentId) => void handleAddInlineReply(commentId)}
+            onToggleResolve={(commentId) => void handleToggleResolveInline(commentId)}
+            onDelete={(commentId, anchorMarkId) =>
+              void handleDeleteInlineComment(commentId, anchorMarkId)
+            }
+            onClose={() => setActiveCommentId(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

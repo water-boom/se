@@ -445,6 +445,20 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(
     () => typeof window === 'undefined' || window.innerWidth >= 1024,
   );
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const syncViewport = () => setIsMobileViewport(mq.matches);
+    syncViewport();
+    mq.addEventListener('change', syncViewport);
+    return () => mq.removeEventListener('change', syncViewport);
+  }, []);
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     if (typeof window === 'undefined') return 260;
@@ -600,6 +614,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       <main
         id="main-content"
         tabIndex={-1}
+        {...(isMobileViewport && isSidebarOpen && !isFocusMode ? { inert: '' } : {})}
         className="relative flex h-full flex-1 flex-col overflow-hidden bg-canvas outline-none"
       >
         {storeError && (

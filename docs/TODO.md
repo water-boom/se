@@ -96,17 +96,17 @@
 
 ### P1 · 核心业务闭环、多端响应式与异常处理
 
-- [ ] **W-P1-1 `[完整性]` `[多端]` 打通 `VIEWER`、定稿锁定态及外链 `COMMENT` 评论全链路**
+- [x] **W-P1-1 `[完整性]` `[多端]` 打通 `VIEWER`、定稿锁定态及外链 `COMMENT` 评论全链路**
   - **问题定位**：
     1. [`CollabEditor.tsx`](../apps/web/src/components/Editor/CollabEditor.tsx#L1495) 向检查器传入 `canEdit={!isEditorReadOnly}`，[`DocumentOutline.tsx`](../apps/web/src/components/Outline/DocumentOutline.tsx#L1015) 用 `{canEdit && ...}` 隐藏评论输入框；[`CollabEditor.tsx`](../apps/web/src/components/Editor/CollabEditor.tsx#L1602) 也将 `isEditorReadOnly` 传给 `InlineCommentThreadCard`，导致 `VIEWER` 和锁定态文档无法评论/回复/解决。
     2. [`PublicSharePage.tsx`](../apps/web/src/components/PublicSharePage.tsx#L207-L287) 与 [`publicShare.ts`](../apps/web/src/services/publicShare.ts#L17-L28) 仅支持发顶层评论，不支持 `COMMENT` 访客回复与解决/重开。
   - **改动要求**：将正文编辑权限（`canEdit`）与评论权限（`canComment`）解耦；在 `PublicSharePage` 补齐 `COMMENT` 访客回复、解决/重开评论交互与服务方法；修复 `DocumentOutline` 全局评论区回复列表与回复输入。
 
-- [ ] **W-P1-2 `[完整性]` `[多端]` 修复外链页面嵌套图片未刷新访问地址**
+- [x] **W-P1-2 `[完整性]` `[多端]` 修复外链页面嵌套图片未刷新访问地址**
   - **问题定位**：[`PublicSharePage.tsx`](../apps/web/src/components/PublicSharePage.tsx#L36) 仅判断顶层 `contentAst.content` 是否包含 `type === 'image'`，位于表格、引用或 Callout 内的图片不会刷新代理地址。
   - **改动要求**：递归检查 `contentAst` 内所有嵌套子节点的 `image` 节点后再触发 `refreshShareImages`。
 
-- [ ] **W-P1-3 `[多端]` 修复移动端/窄屏侧边栏布局挤压与响应式适配**
+- [x] **W-P1-3 `[多端]` 修复移动端/窄屏侧边栏布局挤压与响应式适配**
   - **问题定位**：[`LeftSidebar.tsx`](../apps/web/src/components/Sidebar/LeftSidebar.tsx#L140-L160) 在 `max-width: 767px` 渲染了全屏 `fixed` 遮罩 `.sn-sidebar-backdrop`（[`index.css`](../apps/web/src/index.css#L1034-L1043)），但 `<aside>` 仍处于 [`App.tsx`](../apps/web/src/App.tsx#L523) 的弹性流内（`relative shrink-0`），小屏展开侧栏会严重挤压 `<main>` 画布。
   - **改动要求**：在 `< 768px` 断点下将侧边栏切换为 `fixed` 抽屉浮层；巡检窄屏下顶栏操作栏、右检查器、全屏弹窗及多维表格（[`index.css`](../apps/web/src/index.css#L1049-L1070)）的横向滚动与触控交互。
 

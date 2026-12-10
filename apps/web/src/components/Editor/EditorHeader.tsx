@@ -155,6 +155,8 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                 variant="ghost"
                 size="icon"
                 onClick={onToggleSidebar}
+                aria-expanded={isSidebarOpen}
+                aria-controls="noter-left-sidebar"
                 aria-label="展开侧边栏"
               >
                 <PanelLeftOpen size={14} />

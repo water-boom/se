@@ -1,7 +1,16 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { UserRole } from '@syncnote/shared';
 import { formatAvatarInitials } from '../src/lib/utils';
 import { buildSlashCommands, flattenSlashCommands } from '../src/components/Editor/slashCommands';
 import { serializeBitableToMarkdown } from '../src/components/Editor/extensions/BitableExtension';
+import { InlineCommentThreadCard } from '../src/components/Editor/InlineCommentPopover';
+import { LeftSidebar } from '../src/components/Sidebar/LeftSidebar';
+import { TooltipProvider } from '../src/components/ui';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('Editor UI Polish & Hierarchy', () => {
   it('formats CJK names to a single crisp glyph so avatar circles never wrap or distort', () => {
@@ -57,5 +66,112 @@ describe('Editor UI Polish & Hierarchy', () => {
     expect(attachment?.keywords).toEqual(expect.arrayContaining(['file', 'pdf', 'zip']));
     attachment?.action?.();
     expect(openPicker).toHaveBeenCalledOnce();
+  });
+
+  it('keeps inline thread replies and resolve controls available on read-only/locked views when permitted', () => {
+    const html = renderToStaticMarkup(
+      <InlineCommentThreadCard
+        cardRef={{ current: null }}
+        position={{ top: 10, left: 20 }}
+        comment={{
+          id: 'c-locked',
+          docId: 'doc-locked',
+          parentId: null,
+          anchorMarkId: 'mark-locked',
+          content: '定稿前最后一条建议',
+          isResolved: false,
+          authorId: 'user-editor',
+          authorName: '张编辑',
+          authorAvatar: null,
+          replies: [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }}
+        isEditorReadOnly={true}
+        canComment={true}
+        canResolve={true}
+        canDelete={false}
+        replyText=""
+        onChangeReplyText={() => {}}
+        onAddReply={() => {}}
+        onToggleResolve={() => {}}
+        onDelete={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(html).toContain('回复批注...');
+    expect(html).toContain('标记已解决');
+    expect(html).not.toContain('>删除<');
+  });
+
+  it('renders LeftSidebar as an overlay dialog drawer on mobile viewports without inline flex width squeezing', () => {
+    vi.stubGlobal('window', {
+      matchMedia: () => ({
+        matches: true,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <LeftSidebar
+          isOpen={true}
+          sidebarWidth={260}
+          isResizing={false}
+          activeWorkspace={{
+            id: 'ws-1',
+            name: '研发团队',
+            slug: 'dev',
+            icon: null,
+            role: UserRole.OWNER,
+            ownerId: 'u-1',
+            createdAt: new Date().toISOString(),
+          }}
+          allWorkspaces={[]}
+          wsDropdownOpen={false}
+          selectedDocId=""
+          isCreatingDoc={false}
+          isFocusMode={false}
+          favorites={[]}
+          tags={[]}
+          selectedTagFilter=""
+          treeData={[]}
+          filteredDocs={[]}
+          trashCount={0}
+          currentUser={{ id: 'u-1', name: '张工', color: '#B8422C' }}
+          onCloseSidebar={() => {}}
+          onToggleWsDropdown={() => {}}
+          onSelectWorkspace={() => {}}
+          onOpenNewWorkspace={() => {}}
+          onOpenSettings={() => {}}
+          onNavigateHome={() => {}}
+          onOpenSearch={() => {}}
+          onToggleFocusMode={() => {}}
+          onSelectTagFilter={() => {}}
+          onSelectDoc={() => {}}
+          onAddDoc={() => {}}
+          onMoveDoc={() => {}}
+          onRenameDoc={async () => true}
+          onDeleteDoc={() => {}}
+          onToggleFavorite={() => {}}
+          onToggleLock={() => {}}
+          onToggleRestricted={() => {}}
+          onOpenTrash={() => {}}
+          onLogout={() => {}}
+          onSplitterMouseDown={() => {}}
+          onResetSidebarWidth={() => {}}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(html).toContain('id="noter-left-sidebar"');
+    expect(html).toContain('data-open="true"');
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('sn-sidebar-drawer');
+    expect(html).toContain('sn-sidebar-backdrop');
+    expect(html).toContain('--sn-sidebar-width:260px');
+    expect(html).not.toContain('style="width:260px"');
   });
 });

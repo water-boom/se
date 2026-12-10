@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Search,
@@ -122,6 +122,55 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onChangeSidebarWidth,
   onResetSidebarWidth,
 }) => {
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false,
+  );
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasMobileOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const syncViewport = () => setIsMobileViewport(mq.matches);
+    syncViewport();
+    mq.addEventListener('change', syncViewport);
+    return () => mq.removeEventListener('change', syncViewport);
+  }, []);
+
+  const isMobileDrawerOpen = isMobileViewport && isOpen;
+
+  useEffect(() => {
+    if (!isMobileDrawerOpen) {
+      if (wasMobileOpenRef.current) {
+        wasMobileOpenRef.current = false;
+        const target =
+          previousFocusRef.current?.isConnected
+            ? previousFocusRef.current
+            : document.querySelector<HTMLElement>('[aria-controls="noter-left-sidebar"]');
+        target?.focus?.();
+        previousFocusRef.current = null;
+      }
+      return;
+    }
+
+    wasMobileOpenRef.current = true;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeBtnRef.current?.focus({ preventScroll: true });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseSidebar();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileDrawerOpen, onCloseSidebar]);
+
   // Deduplicate favorites defensively to prevent duplicate key warnings
   const uniqueFavorites = useMemo(() => {
     const seen = new Set<string>();
@@ -139,25 +188,28 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       {isOpen && (
         <button
           type="button"
+          tabIndex={-1}
           className="sn-sidebar-backdrop"
           aria-label="关闭侧边栏"
           onClick={onCloseSidebar}
         />
       )}
       <aside
+        id="noter-left-sidebar"
+        data-open={isOpen ? 'true' : 'false'}
+        role={isMobileDrawerOpen ? 'dialog' : undefined}
+        aria-modal={isMobileDrawerOpen ? 'true' : undefined}
+        aria-label={isMobileDrawerOpen ? '主导航侧边栏' : undefined}
         aria-hidden={!isOpen}
         {...(!isOpen ? { inert: '' } : {})}
-        style={{ width: isOpen ? `${sidebarWidth}px` : 0 }}
+        style={{ '--sn-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
         className={cn(
-          'relative flex h-full shrink-0 flex-col justify-between overflow-hidden bg-sidebar z-30',
+          'sn-sidebar-drawer flex h-full shrink-0 flex-col justify-between overflow-hidden bg-sidebar z-30',
           isResizing ? 'transition-none select-none' : 'transition-[width] duration-200 ease-out',
           isOpen ? 'border-r border-line' : 'border-r-0',
         )}
       >
-        <div
-          style={{ width: `${sidebarWidth}px` }}
-          className="flex h-full min-h-0 flex-col justify-between select-none"
-        >
+        <div className="sn-sidebar-drawer-inner flex h-full min-h-0 flex-col justify-between select-none">
           <div className="flex min-h-0 flex-1 flex-col">
             {/* Single Compact 48px Header: Brand + Workspace Switcher + Collapse */}
             <div className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-line px-3">
@@ -235,6 +287,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
+                      ref={closeBtnRef}
                       variant="ghost"
                       size="icon"
                       onClick={onCloseSidebar}
@@ -505,7 +558,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             }}
             title="拖动调整侧栏宽度，双击或按 Home 复位至 260px"
             className={cn(
-              'group absolute right-0 top-0 bottom-0 z-40 flex w-2 cursor-col-resize items-center justify-center transition-colors focus-visible:outline-none focus-visible:bg-accent-soft',
+              'group absolute right-0 top-0 bottom-0 z-40 hidden md:flex w-2 cursor-col-resize items-center justify-center transition-colors focus-visible:outline-none focus-visible:bg-accent-soft',
               isResizing ? 'bg-accent-soft' : 'hover:bg-accent-soft',
             )}
           >

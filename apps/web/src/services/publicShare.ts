@@ -14,16 +14,40 @@ export function getShareComments(token: string, docId: string): Promise<CommentD
   return request(`/documents/${encodeURIComponent(docId)}/comments`, { headers: shareHeaders(token) });
 }
 
+export function hasImageInAst(node: unknown): boolean {
+  if (!node || typeof node !== 'object') return false;
+  const candidate = node as { type?: unknown; content?: unknown[] };
+  if (candidate.type === 'image') return true;
+  return Array.isArray(candidate.content) && candidate.content.some(hasImageInAst);
+}
+
 export function addShareComment(
   token: string,
   docId: string,
   content: string,
   guestName?: string,
+  parentId?: string,
 ): Promise<CommentDto> {
   return request(`/documents/${encodeURIComponent(docId)}/comments`, {
     method: 'POST',
     headers: { ...shareHeaders(token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, ...(guestName?.trim() ? { guestName: guestName.trim() } : {}) }),
+    body: JSON.stringify({
+      content,
+      ...(guestName?.trim() ? { guestName: guestName.trim() } : {}),
+      ...(parentId ? { parentId } : {}),
+    }),
+  });
+}
+
+export function resolveShareComment(
+  token: string,
+  commentId: string,
+  isResolved: boolean,
+): Promise<CommentDto> {
+  return request(`/comments/${encodeURIComponent(commentId)}/resolve`, {
+    method: 'PATCH',
+    headers: { ...shareHeaders(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isResolved }),
   });
 }
 

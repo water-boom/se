@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { DocPermission } from '@syncnote/shared';
 import {
   extractOutlineHeadings,
   filterOutlineHeadings,
@@ -7,6 +8,7 @@ import {
   DocumentOutline,
   OutlineHeading,
 } from '../src/components/Outline/DocumentOutline';
+import { kbStore } from '../src/services/knowledgeBaseStore';
 
 describe('DocumentOutline System Unit Tests', () => {
   describe('extractOutlineHeadings', () => {
@@ -234,6 +236,91 @@ describe('DocumentOutline System Unit Tests', () => {
       );
       expect(infoHtml).toContain('文稿从属索引');
       expect(infoHtml).toContain('下级子文稿');
+    });
+
+    it('allows commenting and renders thread replies on read-only or locked docs when canComment is true', () => {
+      const docId = 'doc-outline-comment-test';
+      (kbStore as any).comments[docId] = [
+        {
+          id: 'c-other',
+          docId,
+          parentId: null,
+          anchorMarkId: null,
+          content: '他人的批注',
+          isResolved: false,
+          authorId: 'user-other',
+          authorName: '王编辑',
+          authorAvatar: null,
+          replies: [
+            {
+              id: 'r-1',
+              docId,
+              parentId: 'c-other',
+              anchorMarkId: null,
+              content: '已确认，等待定稿解锁',
+              isResolved: false,
+              authorId: 'user-viewer',
+              authorName: '李只读',
+              authorAvatar: null,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        {
+          id: 'c-mine',
+          docId,
+          parentId: null,
+          anchorMarkId: null,
+          content: '我自己的建议',
+          isResolved: false,
+          authorId: 'user-viewer',
+          authorName: '李只读',
+          authorAvatar: null,
+          replies: [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ];
+
+      try {
+        const viewerHtml = renderToStaticMarkup(
+          <DocumentOutline
+            editor={null}
+            isOpen={true}
+            docId={docId}
+            isLocked={true}
+            canEdit={false}
+            canComment={true}
+            effectivePermission={DocPermission.READ}
+            currentUserId="user-viewer"
+            canViewHistory={false}
+            activeTab="comments"
+          />,
+        );
+        expect(viewerHtml).toContain('发布批注');
+        expect(viewerHtml).toContain('已确认，等待定稿解锁');
+        expect(viewerHtml).toContain('回复');
+        // Viewer can resolve/delete their own comment, while other authors' resolve/delete are omitted
+        expect(viewerHtml.match(/标记解决/g)).toHaveLength(1);
+        expect(viewerHtml.match(/aria-label="删除批注"/g)).toHaveLength(1);
+
+        const noCommentHtml = renderToStaticMarkup(
+          <DocumentOutline
+            editor={null}
+            isOpen={true}
+            docId={docId}
+            canEdit={false}
+            canComment={false}
+            activeTab="comments"
+          />,
+        );
+        expect(noCommentHtml).not.toContain('发布批注');
+      } finally {
+        delete (kbStore as any).comments[docId];
+      }
     });
   });
 });

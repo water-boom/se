@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getShareMetadata, openShare } from '../src/services/publicShare';
+import {
+  addShareComment,
+  getShareMetadata,
+  hasImageInAst,
+  openShare,
+  resolveShareComment,
+} from '../src/services/publicShare';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -21,5 +27,61 @@ describe('Public share access', () => {
     vi.stubGlobal('fetch', fetch);
     await expect(getShareMetadata('expired')).rejects.toThrow('分享已失效');
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports guest replies and comment resolution on COMMENT shares', async () => {
+    const token = `header.${btoa(JSON.stringify({ docId: 'doc-1' }))}.signature`;
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: { shareAccessToken: token } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: { id: 'doc-1', contentMd: '共享内容' } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: { id: 'reply-1', parentId: 'comment-1' } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: { id: 'comment-1', isResolved: true } }) });
+    vi.stubGlobal('fetch', fetch);
+
+    await openShare('share-comment');
+    await addShareComment('share-comment', 'doc-1', '收到修改建议', '审阅访客', 'comment-1');
+    expect(fetch.mock.calls[2][0]).toContain('/documents/doc-1/comments');
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({
+      content: '收到修改建议',
+      guestName: '审阅访客',
+      parentId: 'comment-1',
+    });
+
+    const resolved = await resolveShareComment('share-comment', 'comment-1', true);
+    expect(resolved.isResolved).toBe(true);
+    expect(fetch.mock.calls[3][0]).toContain('/comments/comment-1/resolve');
+    expect(fetch.mock.calls[3][1].method).toBe('PATCH');
+    expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ isResolved: true });
+  });
+
+  it('detects image nodes nested inside tables, blockquotes, and callouts', () => {
+    expect(
+      hasImageInAst({
+        type: 'doc',
+        content: [
+          {
+            type: 'table',
+            content: [
+              {
+                type: 'tableRow',
+                content: [
+                  {
+                    type: 'tableCell',
+                    content: [{ type: 'image', attrs: { attachmentId: 'att-nested' } }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toBe(true);
+
+    expect(
+      hasImageInAst({
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: '仅纯文本' }] }],
+      }),
+    ).toBe(false);
   });
 });

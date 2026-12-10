@@ -224,6 +224,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               size="icon"
               onClick={onToggleSidebar}
               className="mr-1"
+              aria-expanded={isSidebarOpen}
+              aria-controls="noter-left-sidebar"
               aria-label="展开侧边栏"
             >
               <PanelLeftOpen size={14} />

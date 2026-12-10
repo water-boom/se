@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { MessageSquare, X, Send, CheckCircle2, Trash2 } from 'lucide-react';
 import { CommentDto } from '@syncnote/shared';
 
@@ -95,7 +95,10 @@ export interface InlineCommentThreadCardProps {
   cardRef: React.RefObject<HTMLDivElement>;
   position: { top: number; left: number };
   comment: CommentDto | undefined;
-  isEditorReadOnly: boolean;
+  isEditorReadOnly?: boolean;
+  canComment?: boolean;
+  canResolve?: boolean;
+  canDelete?: boolean;
   replyText: string;
   onChangeReplyText: (val: string) => void;
   onAddReply: (commentId: string) => void;
@@ -108,14 +111,23 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
   cardRef,
   position,
   comment,
-  isEditorReadOnly,
+  isEditorReadOnly = false,
+  canComment,
+  canResolve,
+  canDelete,
   replyText,
   onChangeReplyText,
   onAddReply,
   onToggleResolve,
   onDelete,
   onClose,
-}) => (
+}) => {
+  const replyInputId = useId();
+  const allowReply = canComment ?? !isEditorReadOnly;
+  const allowResolve = canResolve ?? !isEditorReadOnly;
+  const allowDelete = canDelete ?? !isEditorReadOnly;
+
+  return (
   <div
     ref={cardRef}
     role="dialog"
@@ -206,33 +218,41 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
             ))}
           </div>
         )}
-        {!isEditorReadOnly && (
-          <>
-            <div className="pl-7 pt-1 flex items-center gap-1.5">
-              <input
-                type="text"
-                value={replyText}
-                onChange={(e) => onChangeReplyText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                  if (e.key === 'Enter' && replyText.trim()) {
-                    onAddReply(comment.id);
-                  }
-                }}
-                placeholder="回复批注..."
-                className="nt-input flex-1 text-xs px-2 py-1"
-              />
-              <button
-                type="button"
-                aria-label="发送回复"
-                onClick={() => onAddReply(comment.id)}
-                disabled={!replyText.trim()}
-                className="p-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white rounded transition-colors disabled:opacity-30"
-              >
-                <Send size={11} />
-              </button>
-            </div>
-            <div className="flex items-center justify-between pt-1 border-t border-[var(--nt-line)] pl-7 text-[11px]">
+        {allowReply && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (replyText.trim()) onAddReply(comment.id);
+            }}
+            className="pl-7 pt-1 flex items-center gap-1.5"
+          >
+            <label htmlFor={replyInputId} className="sr-only">
+              回复批注
+            </label>
+            <input
+              id={replyInputId}
+              type="text"
+              value={replyText}
+              onChange={(e) => onChangeReplyText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              }}
+              placeholder="回复批注..."
+              className="nt-input flex-1 text-xs px-2 py-1"
+            />
+            <button
+              type="submit"
+              aria-label="发送回复"
+              disabled={!replyText.trim()}
+              className="p-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white rounded transition-colors disabled:opacity-30"
+            >
+              <Send size={11} />
+            </button>
+          </form>
+        )}
+        {(allowResolve || allowDelete) && (
+          <div className="flex items-center justify-between pt-1 border-t border-[var(--nt-line)] pl-7 text-[11px]">
+            {allowResolve ? (
               <button
                 type="button"
                 onClick={() => onToggleResolve(comment.id)}
@@ -243,6 +263,10 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
                 <CheckCircle2 size={12} />
                 <span>{comment.isResolved ? '重新打开' : '标记已解决'}</span>
               </button>
+            ) : (
+              <span />
+            )}
+            {allowDelete && (
               <button
                 type="button"
                 onClick={() => onDelete(comment.id, comment.anchorMarkId)}
@@ -251,10 +275,11 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
                 <Trash2 size={11} />
                 <span>删除</span>
               </button>
-            </div>
-          </>
+            )}
+          </div>
         )}
       </div>
     )}
   </div>
-);
+  );
+};

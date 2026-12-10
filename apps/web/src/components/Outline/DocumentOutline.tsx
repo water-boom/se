@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, useId } from 'react';
 import { Editor } from '@tiptap/react';
 import {
   ListTree,
@@ -24,7 +24,14 @@ import {
   Clock,
   ExternalLink,
 } from 'lucide-react';
-import { AuditLogDto, CommentDto, DocumentVersionDetail } from '@syncnote/shared';
+import {
+  AuditLogDto,
+  CommentDto,
+  DocPermission,
+  DocumentVersionDetail,
+  canResolveComment,
+  isAtLeastEdit,
+} from '@syncnote/shared';
 import { toast } from 'sonner';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
@@ -121,6 +128,9 @@ export interface DocumentOutlineProps {
   docTitle?: string;
   isLocked?: boolean;
   canEdit?: boolean;
+  canComment?: boolean;
+  effectivePermission?: DocPermission;
+  currentUserId?: string;
   canViewHistory?: boolean;
   activeTab?: InspectorTab;
   onTabChange?: (tab: InspectorTab) => void;
@@ -177,6 +187,9 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   docId = '',
   isLocked = false,
   canEdit = true,
+  canComment,
+  effectivePermission,
+  currentUserId,
   canViewHistory = true,
   activeTab: controlledTab,
   onTabChange,
@@ -242,6 +255,15 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const [commentFilter, setCommentFilter] = useState<'open' | 'resolved'>('open');
   const [commentDraft, setCommentDraft] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const commentInputId = useId();
+  const replyInputId = useId();
+
+  const effectivePerm =
+    effectivePermission ??
+    (canEdit ? DocPermission.EDIT : canComment ? DocPermission.READ : DocPermission.NONE);
+  const allowComment = canComment ?? canEdit;
 
   const [versions, setVersions] = useState<DocumentVersionDetail[]>(() =>
     docId ? kbStore.getVersions(docId) : [],
@@ -482,10 +504,11 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     if (!content || !docId || commentBusy) return;
     setCommentBusy(true);
     try {
-      if (pendingQuote && onCreateCommentWithMark) {
+      if (pendingQuote && onCreateCommentWithMark && canEdit) {
         await onCreateCommentWithMark(content);
       } else {
-        await kbStore.addComment(docId, content);
+        const payload = pendingQuote ? `> ${pendingQuote}\n\n${content}` : content;
+        await kbStore.addComment(docId, payload);
       }
       setComments([...kbStore.getComments(docId)]);
       setCommentDraft('');
@@ -493,6 +516,23 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       if (commentFilter !== 'open') setCommentFilter('open');
     } catch (err) {
       toast.error(`发表批注失败：${formatApiErrorMessage(err, '请稍后重试')}`);
+    } finally {
+      setCommentBusy(false);
+    }
+  };
+
+  const handleAddReply = async (e: React.FormEvent, parentId: string) => {
+    e.preventDefault();
+    const content = replyDraft.trim();
+    if (!content || !docId || commentBusy) return;
+    setCommentBusy(true);
+    try {
+      await kbStore.addReply(docId, parentId, content);
+      setComments([...kbStore.getComments(docId)]);
+      setReplyDraft('');
+      setReplyingToId(null);
+    } catch (err) {
+      toast.error(`发送回复失败：${formatApiErrorMessage(err, '请稍后重试')}`);
     } finally {
       setCommentBusy(false);
     }
@@ -961,58 +1001,136 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   </p>
                 </div>
               ) : (
-                visibleComments.map((c) => (
-                  <div
-                    key={c.id}
-                    className="rounded-lg border border-line bg-surface p-3 shadow-ambient select-text"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="font-mono-tabular inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden whitespace-nowrap rounded-full border border-line bg-subtle text-[10.5px] font-semibold leading-none text-ink">
-                          {formatAvatarInitials(c.authorName || c.guestName, '访')}
-                        </span>
-                        <span className="truncate text-xs font-medium text-ink">
-                          {c.authorName || c.guestName || '协作者'}
+                visibleComments.map((c) => {
+                  const isAuthor = Boolean(currentUserId && c.authorId && c.authorId === currentUserId);
+                  const allowResolve = canResolveComment(effectivePerm, isAuthor, false);
+                  const allowDelete = isAtLeastEdit(effectivePerm) || isAuthor;
+
+                  return (
+                    <div
+                      key={c.id}
+                      className="rounded-lg border border-line bg-surface p-3 shadow-ambient select-text"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="font-mono-tabular inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden whitespace-nowrap rounded-full border border-line bg-subtle text-[10.5px] font-semibold leading-none text-ink">
+                            {formatAvatarInitials(c.authorName || c.guestName, '访')}
+                          </span>
+                          <span className="truncate text-xs font-medium text-ink">
+                            {c.authorName || c.guestName || '协作者'}
+                          </span>
+                        </div>
+                        <span className="font-mono-tabular shrink-0 text-[10px] text-ink-subtle">
+                          {formatDateTime(c.createdAt)}
                         </span>
                       </div>
-                      <span className="font-mono-tabular shrink-0 text-[10px] text-ink-subtle">
-                        {formatDateTime(c.createdAt)}
-                      </span>
-                    </div>
 
-                    <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-ink-muted">
-                      {c.content}
-                    </p>
+                      <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-ink-muted">
+                        {c.content}
+                      </p>
 
-                    <div className="mt-2.5 flex items-center justify-end gap-1 border-t border-line pt-2">
-                      <button
-                        type="button"
-                        disabled={commentBusy}
-                        onClick={() => void handleToggleResolve(c.id)}
-                        className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-accent transition-colors hover:bg-hover"
-                      >
-                        {c.isResolved ? <RotateCcw size={11} /> : <Check size={11} />}
-                        <span>{c.isResolved ? '重新打开' : '标记解决'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={commentBusy}
-                        onClick={() => void handleDeleteComment(c.id)}
-                        className="inline-flex items-center rounded p-1 text-ink-subtle transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
-                        title="删除批注"
-                        aria-label="删除批注"
-                      >
-                        <Trash2 size={11} />
-                      </button>
+                      {c.replies && c.replies.length > 0 && (
+                        <div className="mt-2.5 space-y-2 border-l-2 border-line pl-2.5">
+                          {c.replies.map((reply) => (
+                            <div key={reply.id} className="rounded bg-canvas/70 px-2 py-1.5 text-[11px]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-medium text-ink truncate">
+                                  {reply.authorName || reply.guestName || '协作者'}
+                                </span>
+                                <span className="font-mono-tabular shrink-0 text-[10px] text-ink-subtle">
+                                  {formatDateTime(reply.createdAt)}
+                                </span>
+                              </div>
+                              <p className="mt-1 whitespace-pre-wrap leading-relaxed text-ink-muted">
+                                {reply.content}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {(allowComment || allowResolve || allowDelete) && (
+                        <div className="mt-2.5 flex items-center justify-end gap-1 border-t border-line pt-2">
+                          {allowComment && (
+                            <button
+                              type="button"
+                              aria-expanded={replyingToId === c.id}
+                              disabled={commentBusy}
+                              onClick={() => {
+                                setReplyingToId((prev) => (prev === c.id ? null : c.id));
+                                setReplyDraft('');
+                              }}
+                              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+                            >
+                              <MessageSquare size={11} />
+                              <span>{replyingToId === c.id ? '收起' : '回复'}</span>
+                            </button>
+                          )}
+                          {allowResolve && (
+                            <button
+                              type="button"
+                              disabled={commentBusy}
+                              onClick={() => void handleToggleResolve(c.id)}
+                              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-accent transition-colors hover:bg-hover"
+                            >
+                              {c.isResolved ? <RotateCcw size={11} /> : <Check size={11} />}
+                              <span>{c.isResolved ? '重新打开' : '标记解决'}</span>
+                            </button>
+                          )}
+                          {allowDelete && (
+                            <button
+                              type="button"
+                              disabled={commentBusy}
+                              onClick={() => void handleDeleteComment(c.id)}
+                              className="inline-flex items-center rounded p-1 text-ink-subtle transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                              title="删除批注"
+                              aria-label="删除批注"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {allowComment && replyingToId === c.id && (
+                        <form
+                          onSubmit={(e) => void handleAddReply(e, c.id)}
+                          className="mt-2 flex items-center gap-1.5 border-t border-line pt-2"
+                        >
+                          <label htmlFor={`${replyInputId}-${c.id}`} className="sr-only">
+                            回复批注
+                          </label>
+                          <input
+                            id={`${replyInputId}-${c.id}`}
+                            type="text"
+                            value={replyDraft}
+                            onChange={(e) => setReplyDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                            }}
+                            placeholder="回复批注..."
+                            className="nt-input flex-1 px-2 py-1 text-xs"
+                          />
+                          <Button
+                            type="submit"
+                            variant="accent"
+                            size="sm"
+                            disabled={!replyDraft.trim() || commentBusy}
+                          >
+                            <Send size={11} />
+                            <span>发送</span>
+                          </Button>
+                        </form>
+                      )}
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </ScrollArea>
 
           {/* Bottom Side-by-side Comment Composer */}
-          {canEdit && (
+          {allowComment && (
             <form onSubmit={handleSubmitComment} className="shrink-0 border-t border-line p-3 space-y-2">
               {pendingQuote && (
                 <div className="flex items-start justify-between gap-2 border-l-2 border-accent pl-2.5 text-[11.5px] italic text-ink-muted font-serif-editorial">
@@ -1030,7 +1148,11 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   )}
                 </div>
               )}
+              <label htmlFor={commentInputId} className="sr-only">
+                撰写边注或审阅意见
+              </label>
               <textarea
+                id={commentInputId}
                 rows={3}
                 value={commentDraft}
                 onChange={(e) => setCommentDraft(e.target.value)}
