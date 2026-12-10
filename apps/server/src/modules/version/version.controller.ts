@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -41,10 +42,13 @@ export class VersionController {
   async diffVersions(
     @Param('docId') docId: string,
     @Query('base', ParseIntPipe) baseVersion: number,
-    @Query('target', ParseIntPipe) targetVersion: number,
+    @Query('target') target: string,
     @CurrentUser('id') userId: string,
   ): Promise<VersionDiffResult> {
-    return this.versionService.diffVersions(docId, baseVersion, targetVersion, userId);
+    if (target !== 'current' && (typeof target !== 'string' || !/^[1-9][0-9]*$/.test(target) || !Number.isSafeInteger(Number(target)))) {
+      throw new BadRequestException('目标版本必须是版本号或 current');
+    }
+    return this.versionService.diffVersions(docId, baseVersion, target === 'current' ? target : Number(target), userId);
   }
 
   @Get(':vId')

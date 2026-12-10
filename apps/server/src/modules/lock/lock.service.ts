@@ -13,6 +13,7 @@ import {
   AuditAction,
   DocPermission,
   LockDocumentResponse,
+  UserRole,
   isAtLeastEdit,
   isDocAdmin,
 } from '@syncnote/shared';
@@ -134,9 +135,16 @@ export class LockService {
       }
 
       const isLocker = Boolean(doc.lockedBy && doc.lockedBy === userId);
-      const canUnlock =
+      let canUnlock =
         isDocAdmin(permission) || (isLocker && isAtLeastEdit(permission));
 
+      if (doc.isLocked && !canUnlock) {
+        const membership = await tx.workspaceMember?.findUnique?.({
+          where: { workspaceId_userId: { workspaceId: doc.workspaceId, userId } },
+          select: { role: true },
+        });
+        canUnlock = membership?.role === UserRole.ADMIN || membership?.role === UserRole.OWNER;
+      }
       if (doc.isLocked && !canUnlock) {
         throw new ForbiddenException('仅加锁本人或空间管理员/所有者可解除定稿锁');
       }

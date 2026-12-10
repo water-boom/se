@@ -1,4 +1,5 @@
 import { Redis } from 'ioredis';
+import { Connection } from '@hocuspocus/server';
 import { resolveRedisConnectionUrl } from '@syncnote/shared';
 import * as Y from 'yjs';
 import { prisma } from './auth.js';
@@ -12,9 +13,19 @@ export class PersistenceManager {
   private debounceMs: number;
   private saves = new Map<string, Promise<void | false>>();
   private revisions = new WeakMap<Y.Doc, string | null>();
+  private acceptedUpdates = new WeakMap<Y.Doc, Uint8Array>();
 
   public bindDocument(target: Y.Doc, loaded: Y.Doc): void {
     this.revisions.set(target, this.revisions.get(loaded) ?? null);
+    target.on('update', (_update, origin) => {
+      if (origin instanceof Connection && !origin.readOnly) {
+        this.recordAcceptedState(target);
+      }
+    });
+  }
+
+  public recordAcceptedState(doc: Y.Doc): void {
+    this.acceptedUpdates.set(doc, Y.encodeStateAsUpdate(doc));
   }
 
   constructor(options?: { debounceMs?: number; redisUrl?: string }) {
@@ -122,6 +133,7 @@ export class PersistenceManager {
   public async saveDocument(docId: string, ydoc: Y.Doc): Promise<void | false> {
     const { ast, md } = yDocToProseMirrorAstAndMd(ydoc);
     const yjsStateBytes = Buffer.from(Y.encodeStateAsUpdate(ydoc));
+    const accepted = this.acceptedUpdates.get(ydoc);
     const previous = this.saves.get(docId) || Promise.resolve();
     const save = previous
       .catch(() => {})
@@ -129,7 +141,7 @@ export class PersistenceManager {
         let skipped = false;
         await (prisma as any).$transaction(async (tx: any) => {
           const rows = await tx.$queryRaw`
-            SELECT d.is_deleted, d.is_locked, cs.collab_revision
+            SELECT d.is_deleted, d.is_locked, cs.collab_revision, cs.yjs_state
             FROM document d
             LEFT JOIN document_collab_state cs ON cs.doc_id = d.id
             WHERE d.id = ${docId}
@@ -139,21 +151,37 @@ export class PersistenceManager {
           if (!current || current.is_deleted) {
             throw new Error('Document not found or deleted');
           }
-          if (current.is_locked) {
-            skipped = true;
-            return;
-          }
           const revision = current.collab_revision ?? null;
           if (revision !== (this.revisions.get(ydoc) ?? null)) {
             skipped = true;
             return;
           }
 
+          let savedAst = ast;
+          let savedMd = md;
+          let savedBytes = yjsStateBytes;
+          if (current.is_locked) {
+            if (!accepted || !this.acceptedUpdates.has(ydoc)) {
+              skipped = true;
+              return;
+            }
+            // Only state captured during an admitted edit may cross the lock boundary.
+            const snapshot = new Y.Doc();
+            try {
+              if (current.yjs_state) Y.applyUpdate(snapshot, current.yjs_state);
+              Y.applyUpdate(snapshot, accepted);
+              ({ ast: savedAst, md: savedMd } = yDocToProseMirrorAstAndMd(snapshot));
+              savedBytes = Buffer.from(Y.encodeStateAsUpdate(snapshot));
+            } finally {
+              snapshot.destroy();
+            }
+          }
+
           await tx.document.update({
             where: { id: docId },
             data: {
-              contentAst: ast,
-              contentMd: md,
+              contentAst: savedAst,
+              contentMd: savedMd,
               updatedAt: new Date(),
             },
           });
@@ -163,17 +191,20 @@ export class PersistenceManager {
               where: { docId },
               create: {
                 docId,
-                yjsState: yjsStateBytes,
+                yjsState: savedBytes,
                 ...(revision ? { collabRevision: revision } : {}),
               },
               update: {
-                yjsState: yjsStateBytes,
+                yjsState: savedBytes,
               },
             });
           }
         });
 
         if (skipped) return false as const;
+        if (accepted && this.acceptedUpdates.get(ydoc) === accepted) {
+          this.acceptedUpdates.delete(ydoc);
+        }
 
         try {
           if (this.redisClient?.status === 'wait') await this.redisClient.connect();

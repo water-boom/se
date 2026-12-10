@@ -1,0 +1,67 @@
+name: Noter CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare isolated configuration
+        shell: bash
+        run: |
+          cp .env.example .env
+          for key in JWT_ACCESS_SECRET JWT_REFRESH_SECRET JWT_SHARE_SECRET; do
+            sed -i "/^${key}=/d" .env
+            printf '%s=%s\n' "$key" "$(openssl rand -hex 32)" >> .env
+          done
+          printf '\nCORS_ORIGINS=http://127.0.0.1:4173\n' >> .env
+          NODE_ENV=production pnpm preflight
+      - run: pnpm --filter @syncnote/server db:generate
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Start backing services and migrate
+        run: |
+          docker compose up -d --wait postgres redis minio meilisearch
+          docker compose run --rm minio-init
+          pnpm --filter @syncnote/server db:deploy
+      - name: Run real-service smoke through the same entry point
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/noter-smoke"
+          pnpm --filter @syncnote/server start:prod > "$RUNNER_TEMP/noter-server.log" 2>&1 &
+          server=$!
+          pnpm --filter @syncnote/collab start > "$RUNNER_TEMP/noter-collab.log" 2>&1 &
+          collab=$!
+          pnpm --filter @syncnote/web preview --host 127.0.0.1 --strictPort > "$RUNNER_TEMP/noter-web.log" 2>&1 &
+          web=$!
+          trap 'kill "$server" "$collab" "$web" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:4173/health
+          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:1234/ -o /dev/null
+          SMOKE_BASE_URL=http://127.0.0.1:4173 SMOKE_TMP_DIR="$RUNNER_TEMP/noter-smoke" pnpm test:smoke
+      - name: Show service logs on failure
+        if: failure()
+        run: |
+          docker compose logs --tail=100
+          for service in server collab web; do
+            file="$RUNNER_TEMP/noter-$service.log"
+            if [ -f "$file" ]; then tail -n 100 "$file"; fi
+          done
+      - if: always()
+        run: docker compose down -v

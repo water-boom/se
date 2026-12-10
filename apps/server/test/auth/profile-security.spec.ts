@@ -1,3 +1,4 @@
+import { loadAuthSecurityConfig } from '../../src/common/config/security.config';
 import { HttpStatus, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
@@ -218,7 +219,7 @@ describe('Profile & Security Management (PATCH /profile & POST /password)', () =
           docId: 'mock-doc',
           permission: 'READ',
         },
-        { secret: process.env.JWT_ACCESS_SECRET || 'syncnote_access_super_secret_key_2026_at_least_32_bytes' },
+        { secret: loadAuthSecurityConfig().shareSecret },
       );
 
       const res = await request(app.getHttpServer())
@@ -314,7 +315,7 @@ describe('Profile & Security Management (PATCH /profile & POST /password)', () =
           docId: 'mock-doc',
           permission: 'READ',
         },
-        { secret: process.env.JWT_ACCESS_SECRET || 'syncnote_access_super_secret_key_2026_at_least_32_bytes' },
+        { secret: loadAuthSecurityConfig().shareSecret },
       );
 
       const res = await request(app.getHttpServer())

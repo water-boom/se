@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
-import { parseTreePathIds } from '@syncnote/shared';
+import { hasRestrictedBoundary } from '../../common/document-restriction';
 import { loadAuthSecurityConfig } from '../../common/config/security.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
@@ -62,26 +62,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  private async isRestrictedTree(doc: {
-    id: string;
-    treePath?: string | null;
-    isRestricted?: boolean;
-  }): Promise<boolean> {
-    if (doc.isRestricted) return true;
-    const pathIds = parseTreePathIds(doc.treePath, doc.id).filter(
-      (id) => id !== doc.id,
-    );
-    if (pathIds.length === 0 || !this.prisma?.document?.findMany) return false;
-    const restrictedAncestors = await this.prisma.document.findMany({
-      where: {
-        id: { in: pathIds },
-        isRestricted: true,
-      },
-      select: { id: true },
-    });
-    return restrictedAncestors.length > 0;
-  }
-
   private async assertSessionNotRevoked(payload: JwtPayload): Promise<void> {
     const isTestWithoutRedis =
       typeof (this.redis as any)?.isOptionalUnitTestBypass === 'function' &&
@@ -135,7 +115,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           share.docId !== payload.docId ||
           !share.document ||
           share.document.isDeleted ||
-          (await this.isRestrictedTree(share.document)) ||
+          (await hasRestrictedBoundary(this.prisma, share.document)) ||
           (share.expiresAt && share.expiresAt.getTime() <= Date.now()) ||
           share.permission !== payload.permission ||
           share.allowExport !== payload.allowExport

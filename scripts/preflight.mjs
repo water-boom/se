@@ -95,6 +95,11 @@ function checkEnv() {
       }
     }
 
+    const share = env.get('JWT_SHARE_SECRET')?.trim();
+    if (share && (share.length < 32 || share === 'syncnote_share_link_jwt_secret_token_key_2026')) {
+      errors.push('JWT_SHARE_SECRET must be a non-default secret with at least 32 characters when set in production.');
+    }
+
     const cors = (env.get('CORS_ORIGINS') || '').trim();
     if (!cors) {
       notes.push('CORS_ORIGINS is empty; cross-origin credential requests will stay closed (same-origin reverse proxy still works).');

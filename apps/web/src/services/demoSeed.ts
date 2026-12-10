@@ -55,7 +55,7 @@ export function createDemoTree(workspaceId: string): any[] {
           icon: 'emblem:folio',
           cover: 'plate:washi',
           parentId: 'doc-welcome',
-          rank: '0|i00000:',
+          rank: 'i00000',
           treePath: 'doc-welcome.doc-guide',
           isRestricted: false,
           isLocked: false,

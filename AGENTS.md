@@ -60,7 +60,7 @@ pnpm --filter @syncnote/web dev
 ```
 
 - 格式化用 `pnpm format`（Prettier，会写入文件）。仓库没有配置 ESLint，也没有 `lint` 脚本；不要把格式化或不存在 lint 当质量门禁。
-- `pnpm test:e2e` 是一次性浏览器走查脚本：自行拉起 web dev server、驱动本机 Chrome，把结果写入 `scripts/e2e-audit-results.json`；不是常规提交门禁。
+- `pnpm test:e2e` 使用本机 Chrome 或 Chromium 访问已经启动的同源测试实例，默认地址为 `http://127.0.0.1:4173`。可通过 `E2E_BASE_URL`、`CHROME_PATH` 与 `E2E_REPORT` 指定入口、浏览器和报告路径。
 
 ## 3. 工作方式
 

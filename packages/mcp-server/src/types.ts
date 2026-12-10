@@ -2,7 +2,6 @@ import type {
   WorkspaceSummary,
   DocumentTreeNode,
   DocumentDetailResponse,
-  LockDocumentResponse,
   SearchResultItem,
   ApiResponse,
 } from '@syncnote/shared';
@@ -50,7 +49,6 @@ export type {
   WorkspaceSummary,
   DocumentTreeNode,
   DocumentDetailResponse,
-  LockDocumentResponse,
   SearchResultItem,
   ApiResponse,
 };

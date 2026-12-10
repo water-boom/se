@@ -2,12 +2,14 @@ import {
   UserRole,
   DocPermission,
   SharePermission,
-  DocumentTreeNode,
   WorkspaceSummary,
   WorkspaceMemberDto,
   CommentDto,
   DocumentVersionDetail,
   AuditLogDto,
+  FavoriteItemDto,
+  astToMarkdown,
+  generateRankBetween,
   WorkspaceStorageStatsDto,
   AttachmentDto,
   AclItemDto,
@@ -31,55 +33,8 @@ import {
   saveUserCacheToStorage,
 } from './store/persistenceStorage';
 
-export interface ExtendedDocNode extends Omit<DocumentTreeNode, 'children' | 'tags'> {
-  contentMd?: string;
-  tags?: string[];
-  isFavorite?: boolean;
-  children?: ExtendedDocNode[];
-}
-
-export interface BreadcrumbItem {
-  id: string;
-  title: string;
-  icon?: string | null;
-  isCurrent: boolean;
-}
-
-export interface TrashItem {
-  id: string;
-  workspaceId: string;
-  title: string;
-  parentId: string | null;
-  treePath: string;
-  deletedAt: string;
-}
-
-export interface DocShareItem {
-  id: string;
-  docId: string;
-  shareToken: string;
-  permission: SharePermission;
-  allowExport: boolean;
-  disableCopy?: boolean;
-  hasPassword: boolean;
-  expiresAt: string | null;
-  createdAt: string;
-}
-
-export interface LockState {
-  docId: string;
-  isLocked: boolean;
-  lockedBy: string | null;
-  lockedByName: string | null;
-  lockedAt: string | null;
-  lockReason: string | null;
-}
-
-export interface TagItem {
-  id: string;
-  name: string;
-  color: string;
-}
+import type { BreadcrumbItem, DocShareItem, ExtendedDocNode, LockState, TagItem, TrashItem } from './store/models';
+export type { BreadcrumbItem, DocShareItem, ExtendedDocNode, LockState, TagItem, TrashItem } from './store/models';
 
 const STORAGE_KEY = 'syncnote_local_cache_v2';
 const defaultTags: TagItem[] = DEFAULT_DEMO_TAGS;
@@ -104,6 +59,7 @@ export class KnowledgeBaseStore {
   private workspaces: WorkspaceSummary[] = [];
   private activeWorkspaceId = '';
   private favorites: ExtendedDocNode[] = [];
+  private favoriteItems = new Map<string, FavoriteItemDto>();
   private trash: TrashItem[] = [];
   private tags: TagItem[] = [...defaultTags];
   private members: Record<string, WorkspaceMemberDto[]> = {};
@@ -128,6 +84,7 @@ export class KnowledgeBaseStore {
     this.workspaces = [];
     this.activeWorkspaceId = '';
     this.favorites = [];
+    this.favoriteItems.clear();
     this.trash = [];
     this.tags = [...defaultTags];
     this.members = {};
@@ -389,7 +346,12 @@ export class KnowledgeBaseStore {
 
       if (favRes.status === 'fulfilled') {
         const favMap = new Set(favRes.value.map((f) => f.docId));
-        this.favorites = findDocsByIdsInTree(this.tree, favMap);
+        this.favoriteItems = new Map(favRes.value.map((item) => [item.docId, item]));
+        const visibleNodes = new Map(findDocsByIdsInTree(this.tree, favMap).map((node) => [node.id, node]));
+        this.favorites = favRes.value.flatMap((item) => {
+          const node = visibleNodes.get(item.docId);
+          return node ? [node] : [];
+        });
         const markFavorites = (nodes: ExtendedDocNode[]) =>
           nodes.forEach((node) => {
             node.isFavorite = favMap.has(node.id);
@@ -434,6 +396,7 @@ export class KnowledgeBaseStore {
     this.activeWorkspaceId = id;
     this.tree = [];
     this.favorites = [];
+    this.favoriteItems.clear();
     this.trash = [];
     this.effectivePermissions = {};
     this.notify();
@@ -590,6 +553,7 @@ export class KnowledgeBaseStore {
     arg1?: string | null,
     arg2?: string,
     isRestricted = false,
+    initialAst?: Record<string, any>,
   ): Promise<ExtendedDocNode> {
     let parentId: string | null = null;
     let title = '新建无标题页面';
@@ -618,6 +582,7 @@ export class KnowledgeBaseStore {
         parentId,
         title: title || '新建无标题页面',
         ...(isRestricted ? { isRestricted: true } : {}),
+        ...(initialAst ? { initialAst } : {}),
       });
     } catch (err: any) {
       if (!this.canUseOfflineFallback(err)) {
@@ -630,7 +595,8 @@ export class KnowledgeBaseStore {
         workspaceId: wsId,
         title: title || '新建无标题页面',
         treePath: parentId ? `/${parentId}/${newId}/` : `/${newId}/`,
-        rank: `0|${Date.now()}:`,
+        rank: generateRankBetween((parentId ? this.findDoc(parentId)?.children : this.tree)?.at(-1)?.rank),
+        contentMd: initialAst ? astToMarkdown(initialAst) : undefined,
         isRestricted: Boolean(isRestricted),
         isLocked: false,
         lockedBy: null,
@@ -647,6 +613,7 @@ export class KnowledgeBaseStore {
       title: created.title,
       treePath: created.treePath,
       rank: created.rank,
+      contentMd: created.contentMd,
       isRestricted: created.isRestricted,
       isLocked: created.isLocked,
       lockedBy: created.lockedBy,
@@ -964,17 +931,73 @@ export class KnowledgeBaseStore {
       }
       if (generation !== this.sessionGeneration || this.activeWorkspaceId !== doc.workspaceId) return;
       this.favorites = this.favorites.filter((f) => f.id !== docId);
+      this.favoriteItems.delete(docId);
       doc.isFavorite = false;
     } else {
+      let item: FavoriteItemDto | undefined;
       try {
-        await apiClient.addFavorite(docId);
+        item = await apiClient.addFavorite(docId);
       } catch (e: any) {
         if (!this.canUseOfflineFallback(e)) throw e;
       }
       if (generation !== this.sessionGeneration || this.activeWorkspaceId !== doc.workspaceId) return;
+      if (item) this.favoriteItems.set(docId, item);
       this.favorites.push(doc);
       doc.isFavorite = true;
     }
+    this.notify();
+  }
+
+  public async moveFavorite(docId: string, targetId: string, after: boolean): Promise<void> {
+    if (docId === targetId) return;
+    const doc = this.favorites.find((item) => item.id === docId);
+    if (!doc) return;
+    const workspaceId = this.activeWorkspaceId;
+    const generation = this.sessionGeneration;
+    const next = this.favorites.filter((item) => item.id !== docId);
+    const target = next.findIndex((item) => item.id === targetId);
+    if (target < 0) return;
+    const index = target + (after ? 1 : 0);
+    const row = this.favoriteItems.get(docId);
+    const prevRank = this.favoriteItems.get(next[index - 1]?.id)?.rank;
+    const nextRank = this.favoriteItems.get(next[index]?.id)?.rank;
+    const saved = !this.isDemoMode && workspaceId && row
+      ? await apiClient.reorderFavorites(workspaceId, { favoriteId: row.id, prevRank, nextRank })
+      : undefined;
+    if (!this.isDemoMode && !saved) throw new Error('收藏顺序未加载，请刷新后重试');
+    if (generation !== this.sessionGeneration || workspaceId !== this.activeWorkspaceId) return;
+    if (saved) this.favoriteItems.set(docId, saved);
+    next.splice(index, 0, doc);
+    this.favorites = next;
+    this.notify();
+  }
+
+  public async saveWorkspaceTag(name: string, color: string, id?: string): Promise<void> {
+    const workspaceId = this.activeWorkspaceId;
+    if (!workspaceId) return;
+    if (this.isDemoMode) {
+      const existing = this.tags.find((item) => item.id === id);
+      if (existing) Object.assign(existing, { name, color });
+      else this.createTag(name, color);
+      this.notify();
+      return;
+    }
+    const generation = this.sessionGeneration;
+    const saved = id ? await apiClient.updateTag(id, name, color) : await apiClient.createTag(workspaceId, name, color);
+    if (generation !== this.sessionGeneration || workspaceId !== this.activeWorkspaceId) return;
+    const existing = this.tags.find((item) => item.id === saved.id);
+    if (existing) Object.assign(existing, saved);
+    else this.tags.push(saved);
+    this.notify();
+  }
+
+  public async removeWorkspaceTag(id: string): Promise<void> {
+    const workspaceId = this.activeWorkspaceId;
+    const generation = this.sessionGeneration;
+    if (!this.isDemoMode) await apiClient.deleteTag(id);
+    if (generation !== this.sessionGeneration || workspaceId !== this.activeWorkspaceId) return;
+    this.tags = this.tags.filter((item) => item.id !== id);
+    for (const doc of this.getAllDocs()) doc.tags = doc.tags?.filter((tag) => tag !== id);
     this.notify();
   }
 

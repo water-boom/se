@@ -1038,8 +1038,57 @@ input:not(.nt-bare-input):focus-visible {
     position: fixed;
     inset: 0;
     background: rgba(19, 19, 18, 0.4);
-    z-index: 25;
+    z-index: 35;
   }
+  .noter-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    max-width: calc(100vw - 2rem);
+    z-index: 40;
+  }
+}
+
+@media print {
+  @page { margin: 18mm; }
+
+  html, body, #root,
+  .sn-shell:has(.noter-print-body),
+  .sn-shell :has(.noter-print-body) {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    position: static !important;
+    padding: 0 !important;
+    background: white !important;
+    color: black !important;
+  }
+
+  .sn-shell:has(.noter-print-body) > :not(:has(.noter-print-body), .noter-print-body, h1),
+  .sn-shell :has(.noter-print-body) > :not(:has(.noter-print-body), .noter-print-body, h1),
+  .noter-share-print > div > :not(h1, article[data-share-print-allowed="true"]),
+  .noter-share-print:not(:has(article[data-share-print-allowed="true"])) h1,
+  .collaboration-caret__caret,
+  .collaboration-caret__selection {
+    display: none !important;
+  }
+
+  .noter-share-print, .noter-share-print > div {
+    display: block;
+    width: auto;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: white;
+    color: black;
+  }
+
+  .noter-print-body :is(img, tr), .noter-share-print :is(img, tr) { break-inside: avoid; }
+  .noter-print-body :is(h1, h2, h3), .noter-share-print :is(h1, h2, h3) { break-after: avoid; }
+  .noter-print-body pre, .noter-share-print pre { white-space: pre-wrap; }
 }
 
 .sn-bitable-grid {

@@ -1,3 +1,4 @@
+import type { InspectorTab } from '../../stores/drawerStore';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Editor } from '@tiptap/react';
 import {
@@ -64,7 +65,7 @@ const MAX_INSPECTOR_WIDTH = 480;
 const clampInspectorWidth = (width: number) =>
   Math.max(MIN_INSPECTOR_WIDTH, Math.min(MAX_INSPECTOR_WIDTH, width));
 
-export type InspectorTab = 'outline' | 'comments' | 'history' | 'info';
+export type { InspectorTab } from '../../stores/drawerStore';
 
 /**
  * Pure helper function to extract H1, H2, H3 headings from a ProseMirror document.
@@ -121,6 +122,7 @@ export interface DocumentOutlineProps {
   docTitle?: string;
   isLocked?: boolean;
   canEdit?: boolean;
+  canComment?: boolean;
   canViewHistory?: boolean;
   activeTab?: InspectorTab;
   onTabChange?: (tab: InspectorTab) => void;
@@ -130,6 +132,7 @@ export interface DocumentOutlineProps {
   pendingQuote?: string;
   onClearPendingQuote?: () => void;
   onCreateCommentWithMark?: (content: string) => Promise<void>;
+  onCreateSubpage?: () => void;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
   onOpenVersionSheet?: (versionId?: string | null, showDiff?: boolean) => void;
@@ -177,6 +180,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   docId = '',
   isLocked = false,
   canEdit = true,
+  canComment = canEdit,
   canViewHistory = true,
   activeTab: controlledTab,
   onTabChange,
@@ -187,6 +191,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   onClearPendingQuote,
   onCreateCommentWithMark,
   onSelectDoc,
+  onCreateSubpage,
   onNavigateHome,
   onOpenVersionSheet,
   showPageOutline = true,
@@ -240,6 +245,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     docId ? kbStore.getComments(docId) : [],
   );
   const [commentFilter, setCommentFilter] = useState<'open' | 'resolved'>('open');
+  const [replyTarget, setReplyTarget] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
 
@@ -479,10 +485,13 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const handleSubmitComment = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const content = commentDraft.trim();
-    if (!content || !docId || commentBusy) return;
+    if (!content || !docId || commentBusy || !canComment) return;
     setCommentBusy(true);
     try {
-      if (pendingQuote && onCreateCommentWithMark) {
+      if (replyTarget) {
+        await kbStore.addReply(docId, replyTarget, content);
+        setReplyTarget(null);
+      } else if (pendingQuote && onCreateCommentWithMark) {
         await onCreateCommentWithMark(content);
       } else {
         await kbStore.addComment(docId, content);
@@ -563,6 +572,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
 
   const handleCreateSubpage = async () => {
     if (!docId || !canEdit || creatingSubpage) return;
+    if (onCreateSubpage) { onCreateSubpage(); return; }
     setCreatingSubpage(true);
     try {
       const created = await kbStore.createDoc(docId, '新建子文稿');
@@ -984,7 +994,14 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                       {c.content}
                     </p>
 
-                    <div className="mt-2.5 flex items-center justify-end gap-1 border-t border-line pt-2">
+                    {c.replies?.map((reply) => (
+                      <p key={reply.id} className="mt-2 border-l border-line pl-2 text-xs text-ink-muted">
+                        <span className="font-semibold">{reply.authorName || reply.guestName || '协作者'} </span>
+                        {reply.content}
+                      </p>
+                    ))}
+                    {canComment && <div className="mt-2.5 flex items-center justify-end gap-1 border-t border-line pt-2">
+                      <button type="button" className="px-2 text-xs text-accent" onClick={() => setReplyTarget(c.id)}>回复</button>
                       <button
                         type="button"
                         disabled={commentBusy}
@@ -1004,7 +1021,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                       >
                         <Trash2 size={11} />
                       </button>
-                    </div>
+                    </div>}
                   </div>
                 ))
               )}
@@ -1012,9 +1029,12 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
           </ScrollArea>
 
           {/* Bottom Side-by-side Comment Composer */}
-          {canEdit && (
+          {canComment && (
             <form onSubmit={handleSubmitComment} className="shrink-0 border-t border-line p-3 space-y-2">
-              {pendingQuote && (
+              {replyTarget && (
+                <button type="button" className="text-xs text-accent" onClick={() => setReplyTarget(null)}>取消回复</button>
+              )}
+              {pendingQuote && !replyTarget && (
                 <div className="flex items-start justify-between gap-2 border-l-2 border-accent pl-2.5 text-[11.5px] italic text-ink-muted font-serif-editorial">
                   <span className="line-clamp-2">“{pendingQuote}”</span>
                   {onClearPendingQuote && (

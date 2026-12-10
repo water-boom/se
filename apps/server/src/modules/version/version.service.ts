@@ -184,7 +184,7 @@ export class VersionService {
   async diffVersions(
     docId: string,
     baseVersionNum: number,
-    targetVersionNum: number,
+    targetVersionNum: number | 'current',
     userId: string,
   ): Promise<VersionDiffResult> {
     await this.authorize(docId, userId, true);
@@ -197,7 +197,9 @@ export class VersionService {
       },
     });
 
-    const target = await this.prisma.documentVersion.findUnique({
+    const target = targetVersionNum === 'current'
+      ? await this.prisma.document.findUnique({ where: { id: docId }, select: { contentMd: true } })
+      : await this.prisma.documentVersion.findUnique({
       where: {
         docId_versionNum: {
           docId,
@@ -210,7 +212,7 @@ export class VersionService {
       throw new NotFoundException('用于对比的基础版本或目标版本不存在');
     }
 
-    const diffChunks = myersDiff(base.contentMd, target.contentMd);
+    const diffChunks = myersDiff(base.contentMd ?? '', target.contentMd ?? '');
 
     return {
       baseVersion: baseVersionNum,

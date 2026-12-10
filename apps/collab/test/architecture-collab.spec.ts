@@ -164,7 +164,7 @@ describe('Collab architectural invariants regression suite', () => {
     };
     const unloadDocument = vi.fn(async () => {});
     const instance = { documents: new Map([['doc-r', doc]]), unloadDocument };
-    const control = new CollaborationControl({}, prismaMock);
+    const control = new CollaborationControl(() => prismaMock);
 
     locked = true;
     await control.handleEvent(instance, 'channel:doc:lock', JSON.stringify({ docId: 'doc-r' }));

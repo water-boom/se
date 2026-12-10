@@ -15,6 +15,7 @@ import {
   setPrismaClient,
   setCustomSessionChecker,
   isSessionActive,
+  validateJwtConfiguration,
   verifyJwtToken,
 } from './auth.js';
 import { persistenceManager, PersistenceManager } from './persistence.js';
@@ -29,6 +30,7 @@ dotenv.config();
 const port = Number(process.env.COLLAB_PORT) || 1234;
 const SESSION_CHECK_INTERVAL_MS = 5000;
 const SAVED_STATE_TTL_S = 3600;
+const drainingServers = new WeakSet<Hocuspocus>();
 
 function buildRedisExtension(): HocuspocusRedis | null {
   if (process.env.NODE_ENV === 'test' || process.env.VITEST) {
@@ -128,7 +130,7 @@ export function createCollabServer(
 ) {
   let shareValidationTimer: ReturnType<typeof setInterval> | undefined;
   let checkingShares = false;
-  let control: CollaborationControl | undefined;
+  const control = new CollaborationControl(() => prisma);
   let controlRedis: Redis | undefined = sharedRedis;
   let subscriber: Redis | undefined;
   const localSavedStates = new Map<string, string>();
@@ -190,7 +192,6 @@ export function createCollabServer(
         subscriber.on('error', (err) =>
           console.error('Collaboration subscriber unavailable:', err.message),
         );
-        control = new CollaborationControl(controlRedis, prisma);
         await subscriber.subscribe(
           'channel:doc:lock',
           'channel:doc:unlock',
@@ -199,7 +200,7 @@ export function createCollabServer(
           'channel:ws:member_removed',
         );
         subscriber.on('message', (channel, payload) => {
-          void control!.handleEvent(data.instance, channel, payload).catch(console.error);
+          void control.handleEvent(data.instance, channel, payload).catch(console.error);
         });
       }
       shareValidationTimer = setInterval(() => {
@@ -305,7 +306,12 @@ export function createCollabServer(
       const { sharePayload, userId, user } = extractAuthContext(payload);
       if (!docId) throw { code: 4403, reason: 'Forbidden: Missing document' };
 
-      if (requestedRevision !== undefined || control) {
+      const permission = await checkDocAccess(docId, userId, sharePayload);
+      if (permission === DocPermission.NONE) {
+        throw { code: 4403, reason: 'Forbidden: No permission to access document' };
+      }
+
+      if (requestedRevision !== undefined) {
         const current = await prisma.document?.findUnique?.({
           where: { id: docId },
           select: {
@@ -325,31 +331,13 @@ export function createCollabServer(
         }
       }
 
-      const permission = await checkDocAccess(docId, userId, sharePayload);
-      if (permission === DocPermission.NONE) {
-        throw { code: 4403, reason: 'Forbidden: No permission to access document' };
-      }
-
       data.context.user = user;
       data.context.permission = permission || DocPermission.READ;
       data.context.sharePayload = sharePayload;
       data.context.sessionPayload = sharePayload ? undefined : payload;
 
-      if (control) {
-        data.connection.readOnly = await control.isReadOnly(docId, userId, permission);
-      } else {
-        const docLock = await prisma.document?.findUnique?.({
-          where: { id: docId },
-          select: { isLocked: true },
-        });
-        if (docLock?.isLocked) {
-          data.connection.readOnly = true;
-        }
-      }
-
-      if (data.context.permission === DocPermission.READ) {
-        data.connection.readOnly = true;
-      }
+      data.connection.readOnly = await control.isReadOnly(docId, userId, permission);
+      if (drainingServers.has(data.instance)) data.connection.readOnly = true;
 
       return {
         user: data.context.user,
@@ -357,23 +345,10 @@ export function createCollabServer(
       };
     },
     async beforeHandleMessage(data) {
-      if (control) {
-        if (!(await control.refreshConnection(data.documentName, data.connection))) {
-          throw { code: 4403, reason: 'Document access revoked' };
-        }
-        return;
+      if (!(await control.refreshConnection(data.documentName, data.connection))) {
+        throw { code: 4403, reason: 'Document access revoked' };
       }
-      const sharePayload = data.context.sharePayload;
-      const sessionPayload = data.context.sessionPayload;
-      if (sessionPayload && !(await isSessionActive(sessionPayload))) {
-        throw { code: 4403, reason: 'Forbidden: Session revoked or expired' };
-      }
-      if (
-        sharePayload &&
-        (await checkDocAccess(data.documentName, undefined, sharePayload)) === DocPermission.NONE
-      ) {
-        throw { code: 4403, reason: 'Forbidden: Share link revoked or expired' };
-      }
+      if (drainingServers.has(data.instance)) data.connection.readOnly = true;
     },
     async onLoadDocument(data) {
       const loaded = await store.loadDocument(data.documentName);
@@ -424,17 +399,25 @@ export async function gracefulShutdownCollabServer(
   instance: Hocuspocus,
   store: Pick<PersistenceManager, 'flushNow' | 'cleanup'> = persistenceManager,
 ): Promise<void> {
+  drainingServers.add(instance);
   const flushes: Promise<void>[] = [];
   for (const [docId, doc] of instance.documents) {
+    for (const connection of doc.getConnections()) connection.readOnly = true;
     flushes.push(
       store.flushNow(docId, doc).catch((err) => {
         console.error(`Failed to flush document ${docId} during shutdown:`, err);
+        doc.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_FAILED' }));
+        throw err;
       }),
     );
   }
-  await Promise.all(flushes);
+  const flushing = await Promise.allSettled(flushes);
   store.cleanup();
   await instance.destroy();
+  const failures = flushing.filter(result => result.status === 'rejected');
+  if (failures.length) {
+    throw new AggregateError(failures.map(result => result.reason), 'Failed to flush collaboration rooms');
+  }
 }
 
 export const server = createCollabServer();
@@ -453,6 +436,7 @@ export {
 };
 
 if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+  validateJwtConfiguration();
   let shuttingDown = false;
   const handleSignal = (signal: string) => {
     if (shuttingDown) return;

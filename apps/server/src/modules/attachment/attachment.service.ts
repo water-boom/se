@@ -1,3 +1,4 @@
+import { AuditService } from '../audit/audit.service';
 import {
   BadRequestException,
   ConflictException,
@@ -100,6 +101,7 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     private readonly minioService: MinioService,
     private readonly permissionGuard: DocumentPermissionGuard,
     @Optional() private readonly configService?: ConfigService,
+    @Optional() private readonly auditService: AuditService = new AuditService(prisma),
   ) {
     const authConfig = loadAuthSecurityConfig(this.configService);
     this.contentTicketSecret = `${authConfig.shareSecret}:attachment-content-v1`;
@@ -496,7 +498,7 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       const permission = await this.permissionGuard.resolveEffectivePermission(doc, {
         userId: payload.userId!,
       });
-      if (permission === DocPermission.NONE) {
+      if (!isAtLeastEdit(permission)) {
         throw new ForbiddenException('没有该文档的上传权限');
       }
       this.permissionGuard.assertUnlocked(doc);
@@ -509,7 +511,7 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
           },
         },
       });
-      if (!member) {
+      if (!member || member.role === UserRole.VIEWER) {
         throw new ForbiddenException('无权向该工作空间上传附件');
       }
     }
@@ -728,7 +730,7 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     }
 
     const attachments = await this.prisma.attachment.findMany({
-      where: { workspaceId, removedAt: null, status: AttachmentStatus.CONFIRMED },
+      where: { workspaceId, removedAt: null, status: { not: AttachmentStatus.REMOVED } },
       include: {
         document: { select: { title: true } },
         creator: { select: { username: true } },
@@ -743,7 +745,7 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       confirmed.push(att);
     }
 
-    const totalBytes = Number(countObjectBytes(confirmed));
+    const totalBytes = Number(countObjectBytes(attachments));
     const totalFiles = confirmed.length;
     const workspace = await this.prisma.workspace?.findUnique?.({
       where: { id: workspaceId },
@@ -1333,18 +1335,6 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     action: AuditAction,
     details: Record<string, any>,
   ): Promise<void> {
-    try {
-      await this.prisma.auditLog.create({
-        data: {
-          workspaceId,
-          docId: docId || null,
-          userId,
-          action,
-          details,
-        },
-      });
-    } catch (err) {
-      this.logger.warn(`Failed to record audit log: ${(err as any)?.message}`);
-    }
+    await this.auditService.recordLog({ workspaceId, docId, userId, action, details });
   }
 }

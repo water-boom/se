@@ -1,4 +1,4 @@
-import type { ExtendedDocNode } from '../knowledgeBaseStore';
+import type { ExtendedDocNode } from './models';
 
 export interface PersistedUserCache {
   tree?: ExtendedDocNode[];

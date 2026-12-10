@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Lock, RefreshCw } from 'lucide-react';
-import { CommentDto, DocumentDetailResponse, PublicShareMetadata } from '@syncnote/shared';
-import { addShareComment, getShareComments, getShareMetadata, openShare, refreshShareImages, shareHeaders } from '../services/publicShare';
+import { AttachmentDto, CommentDto, DocumentDetailResponse, PublicShareMetadata } from '@syncnote/shared';
+import { addShareComment, getShareAttachmentUrl, getShareComments, getShareMetadata, listShareAttachments, openShare, refreshShareImages, resolveShareComment, shareHeaders } from '../services/publicShare';
 import { API_BASE_URL } from '../services/apiClient';
 import { ReadOnlyDocument } from './Editor/ReadOnlyDocument';
 import { FormulaText } from './Editor/FormulaText';
@@ -28,31 +28,71 @@ export function PublicSharePage({ token }: { token: string }) {
   const [comments, setComments] = useState<CommentDto[]>([]);
   const [comment, setComment] = useState('');
   const [guestName, setGuestName] = useState('');
+  const [replyTo, setReplyTo] = useState<CommentDto | null>(null);
+  const [attachments, setAttachments] = useState<AttachmentDto[]>([]);
 
   useEffect(() => {
     if (!doc) return;
     let active = true;
-    void getShareComments(token, doc.id).then(list => { if (active) setComments(list); }).catch(() => {});
-    if (doc.contentAst?.content?.some((node: any) => node.type === 'image')) {
+    setReplyTo(null);
+    setComments([]);
+    setAttachments([]);
+    if (metadata?.permission === 'COMMENT') {
+      void getShareComments(token, doc.id).then(list => { if (active) setComments(list); })
+        .catch((err) => { if (active) setError(formatApiErrorMessage(err, '读取评论失败')); });
+    }
+    if (metadata?.allowExport) {
+      void listShareAttachments(token, doc.id).then(list => { if (active) setAttachments(list); })
+        .catch((err) => { if (active) setError(formatApiErrorMessage(err, '读取附件失败')); });
+    }
+    if (doc.contentAst) {
       void refreshShareImages(token, doc.contentAst).then(ast => {
         if (active) setDoc(current => current ? { ...current, contentAst: ast } : current);
       }).catch(() => {});
     }
     return () => { active = false; };
-  }, [doc?.id, token]);
+  }, [doc?.id, token, metadata?.permission, metadata?.allowExport]);
 
   const submitComment = async (event: FormEvent) => {
     event.preventDefault();
-    if (!doc || !comment.trim() || submittingComment) return;
+    if (!doc || !comment.trim() || submittingComment || !guestName.trim()) return;
     setSubmittingComment(true);
     setError('');
     try {
-      await addShareComment(token, doc.id, comment.trim(), guestName.trim() || undefined);
+      await addShareComment(token, doc.id, comment.trim(), guestName.trim(), replyTo?.id);
       setComment('');
+      setReplyTo(null);
       setComments(await getShareComments(token, doc.id));
     }
     catch (err) { setError(formatApiErrorMessage(err, '评论提交失败，请稍后重试')); }
     finally { setSubmittingComment(false); }
+  };
+
+  const toggleResolved = async (item: CommentDto) => {
+    if (!doc || submittingComment) return;
+    setSubmittingComment(true);
+    setError('');
+    try {
+      await resolveShareComment(token, item.id, !item.isResolved);
+      setComments(await getShareComments(token, doc.id));
+    } catch (err) {
+      setError(formatApiErrorMessage(err, '更新评论状态失败'));
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  const downloadAttachment = async (file: AttachmentDto) => {
+    try {
+      const link = document.createElement('a');
+      link.href = await getShareAttachmentUrl(token, file.id);
+      link.download = file.filename;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.click();
+    } catch (err) {
+      setError(formatApiErrorMessage(err, '下载附件失败'));
+    }
   };
 
   const exportFile = async (format: string) => {
@@ -113,9 +153,9 @@ export function PublicSharePage({ token }: { token: string }) {
   const protectCopy = Boolean(metadata?.disableCopy || !metadata?.allowExport);
 
   return (
-    <main className="min-h-screen bg-[var(--nt-surface)] px-4 py-12 flex flex-col items-center">
+    <main className="noter-share-print min-h-screen bg-[var(--nt-surface)] px-4 py-12 flex flex-col items-center">
       <div className="w-full max-w-3xl rounded-2xl border border-[var(--nt-line)] bg-[var(--nt-canvas)] p-8 sm:p-12 shadow-[var(--nt-shadow)]">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">
+        <div className="print:hidden mb-6 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">
           <div className="flex items-center gap-2.5">
             <BrandMark className="h-5 w-5" />
             <span>Noter · 公开分享文稿</span>
@@ -173,7 +213,8 @@ export function PublicSharePage({ token }: { token: string }) {
         {doc && (
           <>
             {metadata?.allowExport && (
-              <div className="mb-6 flex flex-wrap gap-2.5 pb-4 border-b border-[var(--nt-line)]">
+              <div className="print:hidden mb-6 flex flex-wrap gap-2.5 pb-4 border-b border-[var(--nt-line)]">
+                <button type="button" className="nt-btn" onClick={() => window.print()}>打印文档</button>
                 {['markdown', 'html', 'pdf', 'docx'].map((format) => {
                   const isBusy = exportingFormat === format;
                   const label = format === 'docx' ? 'Word' : format.toUpperCase();
@@ -193,6 +234,7 @@ export function PublicSharePage({ token }: { token: string }) {
             )}
 
             <article
+              data-share-print-allowed={Boolean(metadata?.allowExport)}
               className={`break-words text-sm sm:text-base leading-relaxed text-[var(--nt-ink)] font-normal ${protectCopy ? 'select-none' : ''}`}
               onCopy={protectCopy ? (event) => event.preventDefault() : undefined}
               onContextMenu={protectCopy ? (event) => event.preventDefault() : undefined}
@@ -204,8 +246,22 @@ export function PublicSharePage({ token }: { token: string }) {
               )}
             </article>
 
+            {metadata?.allowExport && attachments.length > 0 && (
+              <section className="print:hidden mt-6" aria-label="分享附件">
+                <h2 className="mb-2 text-sm font-semibold">文档附件</h2>
+                <ul className="space-y-1">
+                  {attachments.map((file) => (
+                    <li key={file.id}>
+                      <button type="button" className="text-sm underline" onClick={() => void downloadAttachment(file)}>
+                        下载 {file.filename}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {metadata?.permission === 'COMMENT' && (
-              <section className="mt-10 border-t border-[var(--nt-line)] pt-6" aria-label="分享讨论">
+              <section className="print:hidden mt-10 border-t border-[var(--nt-line)] pt-6" aria-label="分享讨论">
                 <h2 className="mb-4 text-base font-bold text-[var(--nt-ink)]">讨论与留言 ({comments.length})</h2>
                 <div className="space-y-3 mb-6">
                   {comments.length === 0 ? (
@@ -231,6 +287,12 @@ export function PublicSharePage({ token }: { token: string }) {
                           )}
                         </div>
                         <p className="mt-1.5 text-[var(--nt-ink)] leading-relaxed whitespace-pre-wrap">{item.content}</p>
+                        <div className="mt-2 flex gap-3">
+                          <button type="button" className="underline" onClick={() => setReplyTo(item)}>回复</button>
+                          <button type="button" className="underline" disabled={submittingComment} onClick={() => void toggleResolved(item)}>
+                            {item.isResolved ? '重开评论' : '标记已解决'}
+                          </button>
+                        </div>
                         {item.replies && item.replies.length > 0 && (
                           <div className="mt-2.5 space-y-2 border-l-2 border-line pl-3">
                             {item.replies.map((reply) => (
@@ -256,13 +318,20 @@ export function PublicSharePage({ token }: { token: string }) {
                 </div>
 
                 <form onSubmit={submitComment} className="flex flex-col gap-2">
+                  {replyTo && (
+                    <div className="flex justify-between text-xs">
+                      <span>正在回复 {replyTo.authorName || replyTo.guestName || '外链访客'}</span>
+                      <button type="button" onClick={() => setReplyTo(null)}>取消回复</button>
+                    </div>
+                  )}
                   <input
+                    required
                     type="text"
                     aria-label="访客昵称"
                     maxLength={50}
                     value={guestName}
                     onChange={(event) => setGuestName(event.target.value)}
-                    placeholder="你的显示昵称（可选，默认显示为外链访客）"
+                    placeholder="你的显示昵称"
                     className="nt-input w-full sm:w-64 px-3 py-1.5 text-xs"
                   />
                   <textarea
@@ -276,7 +345,7 @@ export function PublicSharePage({ token }: { token: string }) {
                   />
                   <div className="flex justify-end">
                     <button
-                      disabled={submittingComment || !comment.trim()}
+                      disabled={submittingComment || !comment.trim() || !guestName.trim()}
                       className="rounded-lg bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] px-4 py-2 text-xs font-semibold text-white shadow-sm disabled:opacity-50 transition-colors"
                     >
                       {submittingComment ? '正在提交…' : '发表评论'}

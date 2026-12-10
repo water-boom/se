@@ -268,7 +268,7 @@ export interface DocumentVersionDetail extends DocumentVersionSummary {
 
 export interface VersionDiffResult {
   baseVersion: number;
-  targetVersion: number;
+  targetVersion: number | 'current';
   diffChunks: Array<{
     type: 'add' | 'delete' | 'retain';
     value: string;

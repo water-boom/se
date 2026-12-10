@@ -1,4 +1,6 @@
-import React, { useMemo } from 'react';
+import { toast } from 'sonner';
+import { kbStore } from '../../services/knowledgeBaseStore';
+import React, { useMemo, useRef } from 'react';
 import {
   Plus,
   Search,
@@ -123,6 +125,19 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onResetSidebarWidth,
 }) => {
   // Deduplicate favorites defensively to prevent duplicate key warnings
+  const draggingFavorite = useRef<string | null>(null);
+  const movingFavorite = useRef(false);
+  const moveFavorite = async (id: string, target: string, after: boolean) => {
+    if (movingFavorite.current) return;
+    movingFavorite.current = true;
+    try {
+      await kbStore.moveFavorite(id, target, after);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '更新收藏排序失败');
+    } finally {
+      movingFavorite.current = false;
+    }
+  };
   const uniqueFavorites = useMemo(() => {
     const seen = new Set<string>();
     return favorites.filter((f) => {
@@ -149,7 +164,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {...(!isOpen ? { inert: '' } : {})}
         style={{ width: isOpen ? `${sidebarWidth}px` : 0 }}
         className={cn(
-          'relative flex h-full shrink-0 flex-col justify-between overflow-hidden bg-sidebar z-30',
+          'noter-sidebar relative flex h-full shrink-0 flex-col justify-between overflow-hidden bg-sidebar z-30',
           isResizing ? 'transition-none select-none' : 'transition-[width] duration-200 ease-out',
           isOpen ? 'border-r border-line' : 'border-r-0',
         )}
@@ -224,12 +239,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       size="icon"
                       onClick={() => onAddDoc(null)}
                       disabled={isCreatingDoc}
-                      aria-label="新建空白文稿"
+                      aria-label="新建文稿"
                     >
                       <Plus size={14} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>新建空白文稿</TooltipContent>
+                  <TooltipContent>新建文稿</TooltipContent>
                 </Tooltip>
 
                 <Tooltip>
@@ -291,13 +306,39 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       <span className="font-mono-tabular text-[10px]">{uniqueFavorites.length}</span>
                     </div>
                     <div className="mt-0.5 flex flex-col gap-0.5">
-                      {uniqueFavorites.map((fav) => {
+                      {uniqueFavorites.map((fav, index) => {
                         const isFavActive = selectedDocId === fav.id;
                         return (
                           <button
                             key={fav.id}
                             type="button"
                             onClick={() => onSelectDoc(fav.id)}
+                            draggable
+                            onDragStart={(event) => {
+                              draggingFavorite.current = fav.id;
+                              event.dataTransfer.effectAllowed = 'move';
+                              event.dataTransfer.setData('text/plain', fav.id);
+                            }}
+                            onDragEnd={() => { draggingFavorite.current = null; }}
+                            onDragOver={(event) => {
+                              if (draggingFavorite.current) event.preventDefault();
+                            }}
+                            onDrop={(event) => {
+                              const source = draggingFavorite.current;
+                              if (!source) return;
+                              event.preventDefault();
+                              const bounds = event.currentTarget.getBoundingClientRect();
+                              void moveFavorite(source, fav.id, event.clientY > bounds.top + bounds.height / 2);
+                              draggingFavorite.current = null;
+                            }}
+                            onKeyDown={(event) => {
+                              if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+                              const after = event.key === 'ArrowDown';
+                              const target = uniqueFavorites[index + (after ? 1 : -1)];
+                              if (!target) return;
+                              event.preventDefault();
+                              void moveFavorite(fav.id, target.id, after);
+                            }}
                             className={cn(
                               'relative flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-[12.5px] transition-colors',
                               isFavActive

@@ -42,13 +42,14 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 
 ## 🏗️ Monorepo 项目结构
 
-`	ext
+```text
 ├── apps/
 │   ├── server/           # NestJS 核心后端服务 (RESTful API, Prisma, Redis, Meilisearch, MinIO)
 │   ├── collab/           # Hocuspocus CRDT 实时协同服务 (WebSocket, Yjs StateVector)
 │   └── web/              # React 18 + Vite + TailwindCSS + Tiptap 前端客户端
 ├── packages/
-│   └── shared/           # 跨端前后端统一共享契约库 (DTO, Enums, Types, Tree 算法)
+│   ├── shared/           # 跨端前后端统一共享契约库 (DTO, Enums, Types, Tree 算法)
+│   └── mcp-server/       # 外部 Agent 只读检索与锁定状态
 ├── docs/                 # 系统架构设计、需求规格与数据字典文档
 ├── docker-compose.yml    # PostgreSQL, Redis, MinIO, Meilisearch 容器化依赖
 └── pnpm-workspace.yaml   # Monorepo 工作空间依赖配置
@@ -115,6 +116,8 @@ pnpm test
 部分测试需要允许本地端口监听；受限环境可能无法运行 WebSocket 或 HTTP 集成测试。现有的部分全链路测试使用模拟数据库和 Redis，不能替代真实基础设施上的端到端测试。
 
 应用启动后运行 `pnpm test:smoke` 可使用真实基础设施回归。脚本默认只允许 localhost/127.0.0.1，避免误打公网；在隔离的局域网测试环境可显式设置 `SMOKE_ALLOW_REMOTE=1` 并配合 `SMOKE_API_URL` / `SMOKE_WS_URL`。脚本会创建独立测试账号和工作空间，覆盖 20 客户端协同、定稿锁在断开连接后保持、授权解锁及附件直传下载。测试数据保留用于复查。
+
+在数据库和后端已启动后，可运行 `pnpm --filter @syncnote/web preview --host 127.0.0.1` 提供同源入口，再执行 `pnpm test:e2e` 走查浏览器登录、模板创建、分享、外链评论与移动布局。默认使用本机 Chrome 或 Chromium。可通过 `CHROME_PATH` 指定浏览器路径，并通过 `E2E_REPORT` 保存走查结果。
 
 早期测试记录见 [功能测试与修复报告](docs/archive/功能测试与修复报告.md)。部署服务端 PDF 导出时需保留 `apps/server/assets/fonts/` 字体和许可文件。
 

@@ -11,6 +11,7 @@ export interface VersionDrawerProps {
   isOpen: boolean;
   docId: string;
   docTitle: string;
+  isLocked?: boolean;
   initialVersionId?: string | null;
   initialShowDiff?: boolean;
   onClose: () => void;
@@ -20,6 +21,7 @@ export interface VersionDrawerProps {
 export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   isOpen,
   docId,
+  isLocked = false,
   initialVersionId,
   initialShowDiff = false,
   onClose,
@@ -32,6 +34,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
     kbStore.getVersions(docId),
   );
   const [detail, setDetail] = useState<DocumentVersionDetail | null>(null);
+  const [comparison, setComparison] = useState<string>('');
   const [showDiff, setShowDiff] = useState(false);
   const [diffResult, setDiffResult] = useState<VersionDiffResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,6 +52,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
           ? initialVersionId
           : localList[0]?.id || null,
       );
+      setComparison('');
       setShowDiff(Boolean(initialShowDiff));
       setDetail(null);
       setError('');
@@ -105,53 +109,27 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
       setDiffResult(null);
       return;
     }
-    const target = versionList.find((v) => v.id === selectedVerId);
-    if (!target || target.versionNum <= 1) {
-      setDiffResult(null);
-      return;
-    }
+    const selected = versionList.find((version) => version.id === selectedVerId);
+    if (!selected) return;
+    const target = comparison || (selected.versionNum > 1 ? String(selected.versionNum - 1) : 'current');
+    if (Number(target) === selected.versionNum) return;
     let active = true;
-    apiClient
-      .diffVersions(docId, target.versionNum - 1, target.versionNum)
-      .then((res) => {
-        if (active) setDiffResult(res);
-      })
-      .catch(() => {
-        if (!active) return;
-        const prev = versionList.find((v) => v.versionNum === target.versionNum - 1);
-        if (prev && (typeof target.contentMd === 'string' || typeof prev.contentMd === 'string')) {
-          const prevLines = (prev.contentMd || '').split('\n');
-          const nextLines = (target.contentMd || '').split('\n');
-          const prevSet = new Set(prevLines);
-          const nextSet = new Set(nextLines);
-          const chunks: VersionDiffResult['diffChunks'] = [];
-          prevLines.forEach((line) => {
-            if (!nextSet.has(line)) chunks.push({ type: 'delete', value: line });
-          });
-          nextLines.forEach((line) => {
-            if (prevSet.has(line)) chunks.push({ type: 'retain', value: line });
-            else chunks.push({ type: 'add', value: line });
-          });
-          setDiffResult({
-            baseVersion: prev.versionNum,
-            targetVersion: target.versionNum,
-            diffChunks: chunks,
-          });
-        } else {
-          setDiffResult(null);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [isOpen, showDiff, selectedVerId, docId, versionList]);
+    setDiffResult(null);
+    setError('');
+    const baseVersion = target === 'current' ? selected.versionNum : Number(target);
+    const targetVersion = target === 'current' ? 'current' : selected.versionNum;
+    apiClient.diffVersions(docId, baseVersion, targetVersion)
+      .then((result) => { if (active) setDiffResult(result); })
+      .catch((error) => { if (active) setError(`对比版本失败：${error.message}`); });
+    return () => { active = false; };
+  }, [isOpen, showDiff, selectedVerId, docId, versionList, comparison]);
 
   const versions = versionList;
   const selectedVersion = versions.find((v) => v.id === selectedVerId) || versions[0];
 
   const handleCreateSnapshot = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!changeNote.trim() || busy) return;
+    if (!changeNote.trim() || busy || isLocked) return;
     setBusy(true);
     setError('');
     try {
@@ -233,7 +211,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                   placeholder="输入里程碑备注（如 v1.0 初稿定版）…"
                   autoFocus
                 />
-                <Button type="submit" variant="accent" disabled={busy}>
+                <Button type="submit" variant="accent" disabled={busy || isLocked}>
                   {busy ? '正在保存…' : '保存'}
                 </Button>
                 <Button variant="ghost" onClick={() => setIsCreating(false)}>
@@ -241,7 +219,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                 </Button>
               </form>
             ) : (
-              <Button variant="accent" onClick={() => setIsCreating(true)}>
+              <Button variant="accent" disabled={isLocked} onClick={() => setIsCreating(true)}>
                 <Plus size={13} />
                 <span>打点首个里程碑快照</span>
               </Button>
@@ -261,7 +239,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                       autoFocus
                     />
                     <div className="flex items-center gap-1.5">
-                      <Button type="submit" variant="accent" size="sm" className="flex-1" disabled={busy}>
+                      <Button type="submit" variant="accent" size="sm" className="flex-1" disabled={busy || isLocked}>
                         确认创建
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => setIsCreating(false)}>
@@ -274,6 +252,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                     variant="outline"
                     className="w-full text-accent"
                     onClick={() => setIsCreating(true)}
+                    disabled={isLocked}
                   >
                     <Plus size={13} />
                     <span>打点里程碑快照</span>
@@ -289,7 +268,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                       <button
                         key={ver.id}
                         type="button"
-                        onClick={() => setSelectedVerId(ver.id)}
+                        onClick={() => { setComparison(''); setSelectedVerId(ver.id); }}
                         className={cn(
                           'w-full rounded-lg border p-2.5 text-left text-xs transition-colors',
                           isSelected
@@ -340,21 +319,31 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                      {selectedVersion.versionNum > 1 && (
+                      {showDiff && (
+                        <select aria-label="对比目标" className="nt-input max-w-36"
+                          value={comparison || (selectedVersion.versionNum > 1 ? String(selectedVersion.versionNum - 1) : 'current')}
+                          onChange={(event) => setComparison(event.target.value)}>
+                          <option value="current">当前正文</option>
+                          {versions.filter((version) => version.id !== selectedVersion.id).map((version) => (
+                            <option key={version.id} value={version.versionNum}>V{version.versionNum}</option>
+                          ))}
+                        </select>
+                      )}
+                      {(
                         <Button
                           variant={showDiff ? 'accent' : 'outline'}
                           size="sm"
                           onClick={() => setShowDiff((prev) => !prev)}
                         >
                           <GitCompare size={12.5} />
-                          <span>{showDiff ? '返回全文' : `对比 V${selectedVersion.versionNum - 1}`}</span>
+                          <span>{showDiff ? '返回全文' : '版本对比'}</span>
                         </Button>
                       )}
                       <Button
                         variant="accent"
                         size="sm"
                         onClick={() => handleRestore(selectedVersion)}
-                        disabled={busy}
+                        disabled={busy || isLocked}
                       >
                         <RotateCcw size={12.5} />
                         <span>恢复至此版本</span>
@@ -367,7 +356,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                       {showDiff && diffResult ? (
                         <div className="space-y-1">
                           <div className="mb-3 font-sans text-[11px] text-ink-muted">
-                            正在对比 V{diffResult.baseVersion} → V{diffResult.targetVersion}
+                            正在对比 V{diffResult.baseVersion} → {diffResult.targetVersion === 'current' ? '当前正文' : `V${diffResult.targetVersion}`}
                           </div>
                           {diffResult.diffChunks.map((chunk, idx) => (
                             <div
@@ -418,7 +407,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
         confirmText="确认恢复"
         destructive={false}
         onConfirm={async () => {
-          if (confirmRestoreVer) await executeRestore(confirmRestoreVer);
+          if (confirmRestoreVer && !isLocked) await executeRestore(confirmRestoreVer);
         }}
       />
     </Dialog>

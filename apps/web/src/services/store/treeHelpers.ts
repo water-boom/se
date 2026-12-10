@@ -1,4 +1,4 @@
-import type { ExtendedDocNode, BreadcrumbItem, LockState } from '../knowledgeBaseStore';
+import type { ExtendedDocNode, BreadcrumbItem, LockState } from './models';
 
 export function mapRawDocNodes(nodes: any[]): ExtendedDocNode[] {
   return (nodes || []).map((n: any) => ({

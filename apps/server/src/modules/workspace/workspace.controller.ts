@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -28,10 +29,11 @@ export class WorkspaceController {
 
   @Post()
   async create(
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: { id: string; isShareGuest?: boolean },
     @Body() dto: CreateWorkspaceRequestDto,
   ): Promise<WorkspaceSummary> {
-    return this.workspaceService.create(userId, dto);
+    if (user.isShareGuest) throw new ForbiddenException('外链访客无法创建工作空间');
+    return this.workspaceService.create(user.id, dto);
   }
 
   @Get()

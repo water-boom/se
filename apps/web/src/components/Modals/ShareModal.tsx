@@ -26,6 +26,7 @@ export interface ShareModalProps {
   isOpen: boolean;
   docId: string;
   docTitle: string;
+  isLocked?: boolean;
   onClose: () => void;
 }
 
@@ -33,6 +34,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   isOpen,
   docId,
   docTitle,
+  isLocked = false,
   onClose,
 }) => {
   const [permission, setPermission] = useState<SharePermission>(SharePermission.READ);
@@ -40,6 +42,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [disableCopy, setDisableCopy] = useState<boolean>(false);
   const [password, setPassword] = useState<string>('');
   const [expiresInDays, setExpiresInDays] = useState<number>(7);
+  const [manualCopyToken, setManualCopyToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [shareList, setShareList] = useState<DocShareItem[]>(() => kbStore.getShares(docId));
 
@@ -107,7 +110,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     nextRestricted: boolean,
     nextList: Array<{ userId: string; permission: 'READ' | 'EDIT' }>,
   ) => {
-    if (busy) return;
+    if (busy || isLocked) return;
     setBusy(true);
     setError('');
     try {
@@ -153,7 +156,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   const handleCreateShare = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || isRestricted) return;
+    if (busy || isRestricted || isLocked) return;
     setBusy(true);
     setError('');
     try {
@@ -169,8 +172,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   const handleCopyLink = async (token: string) => {
     const url = `${window.location.origin}/share/${token}`;
+    setManualCopyToken(null);
     const ok = await copyTextToClipboard(url);
     if (!ok) {
+      setManualCopyToken(token);
       setError('复制链接失败，请检查浏览器剪贴板权限或手动复制');
       return;
     }
@@ -238,7 +243,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 </div>
                 <Switch
                   checked={isRestricted}
-                  disabled={busy}
+                  disabled={busy || isLocked}
                   onCheckedChange={handleToggleRestrictedSwitch}
                   aria-label="切换文档受限权限门控"
                 />
@@ -274,7 +279,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!selectedMemberId || busy}
+                    disabled={!selectedMemberId || busy || isLocked}
                     onClick={handleAddWhitelistMember}
                     className="h-8 gap-1 px-2.5 text-xs"
                   >
@@ -305,7 +310,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         </Badge>
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || isLocked}
                           onClick={() => handleRemoveWhitelistMember(entry.userId)}
                           className="text-ink-subtle hover:text-rose-600 dark:hover:text-rose-400"
                           aria-label={`将 ${entry.username || entry.userId} 移出白名单`}
@@ -407,13 +412,17 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                       </label>
                     </div>
 
-                    <Button type="submit" variant="accent" className="h-9 w-full" disabled={busy}>
+                    <Button type="submit" variant="accent" className="h-9 w-full" disabled={busy || isLocked}>
                       生成分享链接
                     </Button>
                   </form>
                 </Card>
 
-                {/* Active Shares List */}
+                {manualCopyToken && (
+              <Input aria-label="手动复制分享链接" readOnly value={`${window.location.origin}/share/${manualCopyToken}`}
+                onFocus={(event) => event.currentTarget.select()} />
+            )}
+            {/* Active Shares List */}
                 <div>
                   <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
                     已创建的分享链接 ({shareList.length})

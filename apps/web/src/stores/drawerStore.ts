@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 
-export type RightDrawerTab = 'comments' | 'versions' | 'audit' | 'attachments' | null;
+export type InspectorTab = 'outline' | 'comments' | 'history' | 'info';
+export type RightDrawerTab = InspectorTab | 'versions' | 'audit' | 'attachments' | null;
+
+export function getInspectorTab(tab: RightDrawerTab): InspectorTab | null {
+  if (tab === 'outline' || tab === 'comments' || tab === 'history' || tab === 'info') return tab;
+  return null;
+}
 
 export interface VersionDrawerFocus {
   versionId?: string | null;

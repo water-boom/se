@@ -14,6 +14,7 @@ import {
   DocumentTreeNode,
   SetAclDto,
   UserRole,
+  astToMarkdown,
   canManageDocumentAcls,
   isAtLeastEdit,
   resolveDocumentAccess,
@@ -55,7 +56,7 @@ export class DocumentService {
     const targetParentId = parentId && parentId.trim() ? parentId.trim() : null;
     const docTitle = title && title.trim() ? title.trim() : '无标题';
     const contentAst = this.buildInitialContentAst(dto);
-    const contentMd = '';
+    const contentMd = astToMarkdown(contentAst);
     const currentVersion = 1;
 
     const createdDoc = await runInTransaction(this.prisma, async (tx) => {

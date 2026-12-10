@@ -61,6 +61,8 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedAction, setSelectedAction] = useState<string>('ALL');
+  const [startAt, setStartAt] = useState('');
+  const [endAt, setEndAt] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 20;
   const [hasMore, setHasMore] = useState(false);
@@ -77,6 +79,8 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         const actionParam = actionFilter === 'ALL' ? undefined : actionFilter;
         const query = {
           action: actionParam,
+          startAt: startAt ? new Date(startAt).toISOString() : undefined,
+          endAt: endAt ? new Date(endAt).toISOString() : undefined,
           limit: pageSize + 1,
           offset,
         };
@@ -98,7 +102,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         setLoading(false);
       }
     },
-    [currentWsId, pageSize],
+    [currentWsId, pageSize, startAt, endAt],
   );
 
   useEffect(() => {
@@ -216,6 +220,15 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
               <option value="WORKSPACE_OWNER_TRANSFER">移交所有权 (WORKSPACE_OWNER_TRANSFER)</option>
             </select>
           </div>
+
+          <label className="text-xs">
+            开始时间
+            <input className="nt-input ml-1" type="datetime-local" value={startAt} onChange={(event) => setStartAt(event.target.value)} />
+          </label>
+          <label className="text-xs">
+            结束时间
+            <input className="nt-input ml-1" type="datetime-local" value={endAt} onChange={(event) => setEndAt(event.target.value)} />
+          </label>
 
           {/* Export CSV */}
           <button

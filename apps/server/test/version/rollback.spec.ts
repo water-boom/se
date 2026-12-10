@@ -163,6 +163,15 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
   });
 
   describe('Myers Diff Calculation', () => {
+    it('compares a snapshot with the current document without creating a version', async () => {
+      const document = docDb.get('doc-1');
+      document.contentMd = 'Header\nA saved edit after the snapshot';
+      const count = versionDb.size;
+      const diff = await versionService.diffVersions('doc-1', 1, 'current', 'user-1');
+      expect(diff.targetVersion).toBe('current');
+      expect(diff.diffChunks.some((chunk) => chunk.type === 'add' && chunk.value.includes('A saved edit'))).toBe(true);
+      expect(versionDb.size).toBe(count);
+    });
     it('computes exact differences between two versions with add, delete, and retain chunks', async () => {
       // V1: Header\nInitial text line 1\nCommon footer
       // Add V2 with modification

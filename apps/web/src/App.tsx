@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Focus } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { CollabEditor, CollabUser } from './components/Editor/CollabEditor';
+import { CreateDocumentModal } from './components/Modals/CreateDocumentModal';
 import { SearchModal } from './components/Modals/SearchModal';
 import { ShareModal } from './components/Modals/ShareModal';
 import { RightDrawerHost } from './components/Drawers/RightDrawerHost';
@@ -10,7 +11,7 @@ import { SettingsModal, SettingsTab } from './components/Settings/SettingsModal'
 import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { kbStore, ExtendedDocNode } from './services/knowledgeBaseStore';
-import { useDrawerStore } from './stores/drawerStore';
+import { getInspectorTab, useDrawerStore } from './stores/drawerStore';
 import { apiClient, ApiRequestError } from './services/apiClient';
 import { formatApiErrorMessage } from './lib/errorMessage';
 import { isDemoEnabled } from './config/demo';
@@ -190,6 +191,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [activeWorkspace, setActiveWorkspace] = useState(() => kbStore.getActiveWorkspace());
   const [allWorkspaces, setAllWorkspaces] = useState(() => kbStore.getWorkspaces());
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
+  const [newDoc, setNewDoc] = useState<{ parentId: string | null; restricted: boolean } | null>(null);
   const [isCreatingDoc, setIsCreatingDoc] = useState(false);
   const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
   const creatingDocRef = useRef(false);
@@ -326,24 +328,22 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     }
   };
 
-  const handleAddDoc = async (parentId: string | null = null, isRestricted: boolean = false) => {
-    if (creatingDocRef.current) return;
+  const handleAddDoc = (parentId: string | null = null, restricted = false) => {
+    if (creatingDocRef.current || activeWorkspace?.role === UserRole.VIEWER) return;
+    setNewDoc({ parentId, restricted });
+  };
+
+  const submitNewDoc = async (title: string, initialAst?: Record<string, any>) => {
+    if (!newDoc || creatingDocRef.current) return;
     creatingDocRef.current = true;
     setIsCreatingDoc(true);
     try {
-      const doc = await kbStore.createDoc(
-        parentId,
-        parentId ? '新建子文稿' : isRestricted ? '未命名私人草稿' : '未命名文稿',
-        isRestricted,
-      );
+      const doc = await kbStore.createDoc(newDoc.parentId, title, newDoc.restricted, initialAst);
       if (kbStore.getActiveWorkspace()?.id === doc.workspaceId) {
         refreshTree();
-        if (kbStore.findDoc(doc.id)) {
-          setSelectedDocId(doc.id);
-        }
+        if (kbStore.findDoc(doc.id)) setSelectedDocId(doc.id);
       }
-    } catch (error) {
-      toast.error(`创建页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      setNewDoc(null);
     } finally {
       creatingDocRef.current = false;
       setIsCreatingDoc(false);
@@ -638,10 +638,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
               setActiveDrawer('versions', { versionId, showDiff })
             }
             onOpenComments={() => toggleDrawer('comments')}
-            requestedInspectorTab={activeDrawer === 'comments' ? 'comments' : undefined}
-            onDismissRequestedInspectorTab={() => {
-              if (activeDrawer === 'comments') closeDrawer();
-            }}
+            inspectorDrawer={getInspectorTab(activeDrawer)}
+            onInspectorDrawerChange={setActiveDrawer}
             onOpenAudit={() => toggleDrawer('audit')}
             onOpenAttachments={() => toggleDrawer('attachments')}
             onAttachmentsUploaded={(hasStandaloneFiles) => {
@@ -650,12 +648,14 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             }}
             onOpenSearch={() => setSearchOpen(true)}
             onExport={handleExport}
+            onCreateSubpage={() => handleAddDoc(selectedDocId)}
             commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
             onSelectDoc={navigateToDoc}
             onNavigateHome={() => navigateToDoc('')}
           />
         ) : (
           <WorkspaceDashboard
+            onCreateRootDoc={() => handleAddDoc()}
             onSelectDoc={navigateToDoc}
             onOpenSettings={(tab) => {
               setSettingsTab(tab || 'general');
@@ -667,6 +667,15 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           />
         )}
       </main>
+
+      {newDoc && (
+        <CreateDocumentModal
+          initialTitle={newDoc.parentId ? '新建子文稿' : newDoc.restricted ? '未命名私人草稿' : '未命名文稿'}
+          busy={isCreatingDoc}
+          onClose={() => setNewDoc(null)}
+          onCreate={submitNewDoc}
+        />
+      )}
 
       <SearchModal
         isOpen={searchOpen}
@@ -684,6 +693,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         isOpen={shareOpen}
         docId={selectedDocId}
         docTitle={selectedNode?.title || '当前文档'}
+        isLocked={Boolean(selectedNode?.isLocked)}
         onClose={() => setShareOpen(false)}
       />
 

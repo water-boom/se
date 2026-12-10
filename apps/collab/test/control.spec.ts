@@ -36,7 +36,7 @@ function setup() {
   };
   const instance = { documents: new Map([['doc', document]]) };
   return {
-    control: new CollaborationControl({}, prisma),
+    control: new CollaborationControl(() => prisma),
     instance,
     document,
     connection,

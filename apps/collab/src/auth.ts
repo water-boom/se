@@ -15,6 +15,7 @@ import {
 const MS_PER_SECOND = 1000;
 const DEFAULT_ACCESS_TOKEN_TTL_S = 7200;
 const DEV_JWT_FALLBACK = 'syncnote_access_super_secret_key_2026_at_least_32_bytes';
+const DEV_SHARE_FALLBACK = 'syncnote_share_link_jwt_secret_token_key_2026';
 
 export interface DecodedJwtPayload {
   sub?: string;
@@ -32,19 +33,27 @@ export interface DecodedJwtPayload {
   [key: string]: any;
 }
 
-dotenv.config();
 dotenv.config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)) });
+dotenv.config();
 export let prisma = new PrismaClient();
 
-function resolveJwtSecret(override?: string): string {
-  const candidate = override || process.env.JWT_ACCESS_SECRET;
-  if (candidate && candidate.length >= 32) {
-    return candidate;
-  }
+function resolveJwtSecret(type?: string, override?: string): string {
+  if (override) return override;
+  const access = process.env.JWT_ACCESS_SECRET?.trim();
+  const share = process.env.JWT_SHARE_SECRET?.trim();
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('JWT_ACCESS_SECRET must be at least 32 characters in production');
+    if (!access || access.length < 32 || access === DEV_JWT_FALLBACK) {
+      throw new Error('JWT_ACCESS_SECRET must be non-default and at least 32 characters in production');
+    }
+    if (share && (share.length < 32 || share === DEV_SHARE_FALLBACK)) {
+      throw new Error('JWT_SHARE_SECRET must be non-default and at least 32 characters in production');
+    }
   }
-  return candidate || DEV_JWT_FALLBACK;
+  return (type === 'share' && share && share !== DEV_SHARE_FALLBACK ? share : access) || DEV_JWT_FALLBACK;
+}
+
+export function validateJwtConfiguration(): void {
+  resolveJwtSecret();
 }
 
 const sessionRedis = new Redis(resolveRedisConnectionUrl(process.env), {
@@ -105,7 +114,7 @@ export function createJwtToken(
   },
   secret?: string,
 ): string {
-  const jwtSecret = resolveJwtSecret(secret);
+  const jwtSecret = resolveJwtSecret(payload.tokenType, secret);
   const header = { alg: 'HS256', typ: 'JWT' };
   const fullPayload = {
     tokenType: payload.tokenType || 'access',
@@ -129,8 +138,12 @@ export function verifyJwtToken(token: string, secret?: string): DecodedJwtPayloa
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const [headerB64, payloadB64, signature] = parts;
-    const jwtSecret = resolveJwtSecret(secret);
     if (!headerB64 || !payloadB64 || !signature) return null;
+    const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'));
+    if (header?.alg !== 'HS256') return null;
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as DecodedJwtPayload;
+    // The unverified type only selects the key. Claims are returned after signature verification.
+    const jwtSecret = resolveJwtSecret(payload.tokenType, secret);
     const computedSignature = crypto
       .createHmac('sha256', jwtSecret)
       .update(`${headerB64}.${payloadB64}`)
@@ -141,9 +154,6 @@ export function verifyJwtToken(token: string, secret?: string): DecodedJwtPayloa
     if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
       return null;
     }
-
-    const payloadStr = Buffer.from(payloadB64, 'base64url').toString('utf8');
-    const payload = JSON.parse(payloadStr) as DecodedJwtPayload;
 
     if (payload.exp && Math.floor(Date.now() / MS_PER_SECOND) >= payload.exp) {
       return null;

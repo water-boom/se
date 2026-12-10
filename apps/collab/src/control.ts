@@ -10,8 +10,7 @@ export interface AccessState {
 /** Bridges REST-side governance/permission events into live collaboration rooms. */
 export class CollaborationControl {
   constructor(
-    _redis: any,
-    private readonly prisma: any,
+    private readonly getPrisma: () => any,
   ) {}
 
   async getAccessState(
@@ -21,7 +20,7 @@ export class CollaborationControl {
     if (permission === DocPermission.READ || permission === DocPermission.NONE) {
       return { permission, readOnly: true, isLocked: false };
     }
-    const doc = await this.prisma.document?.findUnique?.({
+    const doc = await this.getPrisma().document?.findUnique?.({
       where: { id: docId },
       select: { isLocked: true, isDeleted: true },
     });
