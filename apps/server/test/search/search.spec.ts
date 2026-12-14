@@ -352,6 +352,10 @@ describe('Task-22: Meilisearch Chinese Full-Text Search & ACL Security Filtering
           'isDeleted',
           'isRestricted',
           'allowedUserIds',
+          'tagIds',
+          'isLocked',
+          'createdBy',
+          'updatedAtTs',
         ],
       });
     });
@@ -452,14 +456,14 @@ describe('Task-22: Meilisearch Chinese Full-Text Search & ACL Security Filtering
   });
 
   describe('3. Search Input & Workspace Authorization Validation (API-60)', () => {
-    it('should throw BadRequestException if query string is empty or whitespace only', async () => {
+    it('should return empty array if query string is empty or whitespace only with no filters', async () => {
       await expect(
         searchController.search('ws-1', 'user-editor', { q: '' }),
-      ).rejects.toThrow(BadRequestException);
+      ).resolves.toEqual([]);
 
       await expect(
         searchController.search('ws-1', 'user-editor', { q: '   ' }),
-      ).rejects.toThrow(BadRequestException);
+      ).resolves.toEqual([]);
     });
 
     it('should throw NotFoundException if workspace does not exist', async () => {

@@ -4,10 +4,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { DocPermission, TagDto, UserRole } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPermissionGuard } from '../document/document-permission.guard';
+import { SearchService } from '../search/search.service';
 import {
   lockDocumentsForUpdate,
   runInTransaction,
@@ -21,6 +23,7 @@ export class TagService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly permissionGuard: DocumentPermissionGuard,
+    @Optional() private readonly searchService?: SearchService,
   ) {}
 
   /** 查询工作空间可用标签列表。 */
@@ -205,9 +208,24 @@ export class TagService {
       throw new ForbiddenException('只读成员无权删除标签');
     }
 
+    const rels =
+      typeof (this.prisma as any).relDocumentTag?.findMany === 'function'
+        ? await (this.prisma as any).relDocumentTag.findMany({
+            where: { tagId },
+            select: { docId: true },
+          })
+        : [];
+    const affectedDocIds = Array.from(
+      new Set<string>((rels || []).map((r: any) => r.docId).filter(Boolean)),
+    );
+
     await this.prisma.tag.delete({
       where: { id: tagId },
     });
+
+    if (affectedDocIds.length > 0) {
+      void this.searchService?.syncDocuments(affectedDocIds).catch(() => {});
+    }
 
     return { success: true, tagId };
   }
@@ -264,6 +282,8 @@ export class TagService {
       }
     });
 
+    void this.searchService?.syncDocument(docId).catch(() => {});
+
     return { success: true, docId, tagId: dto.tagId };
   }
 
@@ -300,6 +320,8 @@ export class TagService {
         },
       });
     });
+
+    void this.searchService?.syncDocument(docId).catch(() => {});
 
     return { success: true, docId, tagId };
   }

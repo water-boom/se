@@ -11,7 +11,11 @@ export interface DocumentSearchRecord {
   isDeleted: boolean;
   isRestricted: boolean;
   allowedUserIds: string[];
+  tagIds: string[];
+  isLocked: boolean;
+  createdBy: string;
   updatedAt: string;
+  updatedAtTs: number;
 }
 
 @Injectable()
@@ -56,6 +60,10 @@ export class MeiliSearchService implements OnModuleInit {
           'isDeleted',
           'isRestricted',
           'allowedUserIds',
+          'tagIds',
+          'isLocked',
+          'createdBy',
+          'updatedAtTs',
         ],
       });
     }
