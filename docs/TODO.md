@@ -96,20 +96,17 @@
 
 ### P2 · 团队知识库增量扩展（按第 0 节裁定后实施，契约先行）
 
-- [ ] **S-KB-1 `[功能]` `[安全]` 目录级外链发布支持（帮助中心模式）**
-  - **问题定位**：[`ShareController`](../apps/server/src/modules/share/share.controller.ts#L26-L33) 与 [`DocumentShare`](../apps/server/prisma/schema.prisma#L160-L175) 仅支持单个 `docId` 外链，无法将父目录及其下级章节整体发布为可导航站点。
-  - **改动要求**：在 `docs/02` 冻结契约后，为分享模型增加目录发布范围标记（如 `includeChildren`）；新增基于合法 `ShareAccessToken` 的受控子树与子文档只读拉取接口，严格过滤 `isRestricted` 与 `isDeleted` 节点，严禁泄漏无权兄弟或祖先节点（遵循 `BR-02`）。
+- [x] **S-KB-1 `[功能]` `[安全]` 目录级外链发布支持（帮助中心模式）**
+  - **已落地**：`docs/01`（`FR-10`）、`docs/02`（`§3.1`、`§4.1`、`§5.5`）与 `@syncnote/shared` 契约已冻结；`DocumentShare` 已增加 `includeChildren`，`ShareService` / `ShareController` 已实现基于合法 `ShareAccessToken` 的 `GET /shares/:token/tree` 与跨章文档访问鉴权，严格剪除 `isRestricted` 与 `isDeleted` 后代。
 
-- [ ] **S-KB-2 `[功能]` 全文检索多维过滤与跨空间检索**
-  - **问题定位**：[`MeiliSearchService`](../apps/server/src/modules/search/meilisearch.service.ts#L52-L60) 仅配置 `workspaceId`、`isDeleted`、`isRestricted`、`allowedUserIds` 为可过滤字段，[`SearchQueryRequestDto`](../apps/server/src/modules/search/dto/search-query.dto.ts#L5-L13) 仅接收 `q` 与 `limit`。
-  - **改动要求**：索引文档同步写入 `tagIds`、`isLocked`、`createdBy`、`updatedAt` 并更新 `filterableAttributes`；[`SearchController`](../apps/server/src/modules/search/search.controller.ts#L14-L21) 支持按标签、定稿状态、作者与更新时间筛选，并按需提供跨已授权工作空间检索接口（同步更新 `@syncnote/shared`）。
+- [x] **S-KB-2 `[功能]` 全文检索多维过滤与跨空间检索**
+  - **已落地**：`MeiliSearchService` 索引与 `filterableAttributes` 已同步写入 `tagIds`、`isLocked`、`createdBy`、`updatedAt`；`SearchController` 已支持标签、定稿状态、作者与时间范围筛选及 `GET /search` 跨已授权工作空间检索（含 PostgreSQL 降级兜底）。
 
-- [ ] **S-KB-3 `[功能]` 空间共享文件资料库 & 空间模板存储支撑**
-  - **问题定位**：[`Attachment`](../apps/server/prisma/schema.prisma#L200-L222) `docId` 虽可为空，但缺乏面向团队资料共享的场景筛选与独立资料上传流程；空间自定义模板尚无服务端持久化能力。
-  - **改动要求**：完善空间级共享文件查询（支持未挂靠文档的直接上传、类型与上传人筛选，保持 `BR-07` 硬配额与 SHA-256 去重校验）；若纳入自定义模板，新增空间模板存储表或模板标记接口（衔接 [`CreateDocumentRequestDto`](../apps/server/src/modules/document/dto/create-document.dto.ts#L22-L24)）。
+- [x] **S-KB-3 `[功能]` 空间共享文件资料库 & 空间模板存储支撑**
+  - **已落地**：已完善空间共享文件查询与无挂靠文档直接上传（支持分类、归属范围与上传人筛选，保持 `BR-07` 硬配额与 SHA-256 去重）；新增 `WorkspaceTemplate` 数据模型与 `/workspaces/:wsId/templates` CRUD 接口支撑空间模板沉淀。
 
-- [ ] **S-KB-4 `[功能]` `[安全]` 轻量知识治理扩展（有效期复审 / 阅读统计 / 动态水印）**
-  - **改动要求**（按第 0 节选型按需启用）：`Document` 扩展 `reviewAt`（复审过期提醒时间）与 `viewCount`（轻量防刷浏览计数）；`Workspace` / `DocumentShare` 增加动态水印配置开关，变更同步写入 `docs/01`、`docs/02` 与 Prisma 迁移。
+- [x] **S-KB-4 `[功能]` `[安全]` 轻量知识治理扩展（`reviewAt` 复审治理定型版）**
+  - **已落地（按选型裁剪）**：`Document` 已扩展 `reviewAt`（复审到期提醒时间），支持未锁定时通过元数据接口修改及加锁时一并设定，门户与文档元信息栏对包含已定稿在内的到期文档触发复审提醒；`viewCount` 阅读统计与动态水印层按本轮范围裁定暂缓推迟。
 
 ---
 
@@ -186,10 +183,10 @@
   - 工作台的检查器、版本、审计与附件已共用 [drawerStore](../apps/web/src/stores/drawerStore.ts)；已提取 [协同连接与保存状态](../apps/web/src/components/Editor/useCollaborationState.ts) 和 [数据模型](../apps/web/src/services/store/models.ts)。
   - 逐步将 [`knowledgeBaseStore.ts`](../apps/web/src/services/knowledgeBaseStore.ts) 拆分为 `authStore` / `workspaceStore` / `treeStore` / `documentStore`，并将 `CollabEditor.tsx` 与 `DocumentOutline.tsx` 中的协同连接、评论业务、检查器子视图拆成独立模块并补充核心组件单测。
 
-- [ ] **W-KB-5 `[功能]` `[多端]` 团队知识库二期联调（依第 0 节选型与 `S-KB-1` ~ `S-KB-4` 契约冻结后实施）**
-  - **目录级外链阅读站点**：[`ShareModal.tsx`](../apps/web/src/components/Modals/ShareModal.tsx) 支持勾选“发布含子页面的目录树”，[`PublicSharePage.tsx`](../apps/web/src/components/PublicSharePage.tsx) 渲染左侧章节树与上/下篇切换。
-  - **空间共享文件资料库视图**：新增空间级共享文件中心入口（复用并扩展 [`StorageQuotaView.tsx`](../apps/web/src/components/Settings/tabs/StorageQuotaView.tsx)），支持按文件类型过滤、直接上传、预览与外链拷贝。
-  - **治理状态与防泄密展示**：按 `S-KB-4` 结论接入页面动态水印层、复审到期状态标识及阅读热度展示，并补充跨空间检索筛选联调（对接 `S-KB-2`）。
+- [x] **W-KB-5 `[功能]` `[多端]` 团队知识库二期联调（已按 `S-KB-1` ~ `S-KB-4` 定型版闭环）**
+  - **目录级外链阅读站点**：[`ShareModal.tsx`](../apps/web/src/components/Modals/ShareModal.tsx) 已补齐目录发布开关，[`PublicSharePage.tsx`](../apps/web/src/components/PublicSharePage.tsx) 与 [`publicShare.ts`](../apps/web/src/services/publicShare.ts) 已支持左侧章节目录树、`?doc=` 章节切换、上/下一章翻页及阅读大纲。
+  - **空间共享文件资料库与自定义模板**：[`StorageQuotaView.tsx`](../apps/web/src/components/Settings/tabs/StorageQuotaView.tsx) 已支持空间级无挂靠上传、分类/归属/上传人筛选；[`TemplatePickerModal.tsx`](../apps/web/src/components/Modals/TemplatePickerModal.tsx)、[`WorkspaceDashboard.tsx`](../apps/web/src/components/Dashboard/WorkspaceDashboard.tsx) 与 [`CollabEditor.tsx`](../apps/web/src/components/Editor/CollabEditor.tsx) 已打通「存为空间模板」与自定义模板快速建页。
+  - **多维/跨空间检索、`reviewAt` 复审治理与防误触阅读优先**：[`SearchModal.tsx`](../apps/web/src/components/Modals/SearchModal.tsx) 已接入当前/全部空间切换、时间预设、标签与定稿状态多维筛选及跨空间跳转；[`WorkspaceDashboard.tsx`](../apps/web/src/components/Dashboard/WorkspaceDashboard.tsx)、[`DocumentMetaBar.tsx`](../apps/web/src/components/Editor/DocumentMetaBar.tsx) 与 [`EditorHeader.tsx`](../apps/web/src/components/Editor/EditorHeader.tsx) 已实现 `reviewAt` 到期待复审提醒（含已定稿）与编辑/加锁设定；[`CollabEditor.tsx`](../apps/web/src/components/Editor/CollabEditor.tsx) 已默认启用已有文档防误触阅读优先偏好（`noter_read_first_mode`，动态水印与阅读统计暂缓）。
 
 - [x] **W-P2-6 `[交付]` `[多端]` 改造跨平台 E2E 回归脚本**
   - 改造 [`scripts/e2e-browser-walkthrough.mjs`](../scripts/e2e-browser-walkthrough.mjs#L189-L290)：去掉 `d:\draft\se` 与本机 Chrome 硬编码路径，替换失效的 `.sn-auth-demo` / `aside.sn-sidebar` 等旧选择器，覆盖桌面端与移动端窄屏真实交互断言（非注入 mock DOM）。

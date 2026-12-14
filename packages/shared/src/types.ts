@@ -48,6 +48,9 @@ export enum AuditAction {
   DOC_META_UPDATE = 'DOC_META_UPDATE',
   WORKSPACE_OWNER_TRANSFER = 'WORKSPACE_OWNER_TRANSFER',
   TRASH_EMPTY = 'TRASH_EMPTY',
+  TEMPLATE_CREATE = 'TEMPLATE_CREATE',
+  TEMPLATE_UPDATE = 'TEMPLATE_UPDATE',
+  TEMPLATE_DELETE = 'TEMPLATE_DELETE',
 }
 
 export interface ApiResponse<T = any> {
@@ -176,6 +179,7 @@ export interface UpdateDocumentTitleDto {
 export interface UpdateDocumentMetaDto {
   icon?: string | null;
   cover?: string | null;
+  reviewAt?: string | null;
 }
 
 export interface MoveDocumentDto {
@@ -196,6 +200,7 @@ export interface DocumentTreeNode {
   lockedBy: string | null;
   lockedAt?: string | null;
   lockReason?: string | null;
+  reviewAt?: string | null;
   icon?: string | null;
   cover?: string | null;
   createdBy?: string;
@@ -223,6 +228,7 @@ export interface DocumentDetailResponse {
   lockedByName?: string | null;
   lockedAt?: string | null;
   lockReason?: string | null;
+  reviewAt?: string | null;
   isDeleted: boolean;
   createdBy: string;
   effectivePermission: DocPermission;
@@ -235,6 +241,7 @@ export interface DocumentDetailResponse {
 
 export interface LockDocumentDto {
   reason?: string;
+  reviewAt?: string | null;
 }
 
 export interface LockDocumentResponse {
@@ -244,6 +251,7 @@ export interface LockDocumentResponse {
   lockedByName?: string | null;
   lockedAt: string;
   lockReason?: string | null;
+  reviewAt?: string | null;
 }
 
 export interface CreateVersionSnapshotDto {
@@ -381,6 +389,7 @@ export interface CreateShareDto {
   permission?: SharePermission;
   allowExport?: boolean;
   disableCopy?: boolean;
+  includeChildren?: boolean;
   expiresInDays?: number | null; // 1, 7, 30 或 null
 }
 
@@ -392,17 +401,20 @@ export interface ShareItemDto {
   permission: SharePermission;
   allowExport: boolean;
   disableCopy?: boolean;
+  includeChildren?: boolean;
   expiresAt: string | null;
   createdAt: string;
 }
 
 export interface PublicShareMetadata {
   shareToken: string;
+  rootDocId?: string;
   title: string;
   hasPassword: boolean;
   permission: SharePermission;
   allowExport: boolean;
   disableCopy?: boolean;
+  includeChildren?: boolean;
   expiresAt: string | null;
 }
 
@@ -412,10 +424,22 @@ export interface VerifySharePasswordDto {
 
 export interface ShareAuthResponse {
   shareAccessToken: string;
+  rootDocId?: string;
   expiresAt: string | null;
   permission: SharePermission;
   allowExport: boolean;
   disableCopy?: boolean;
+  includeChildren?: boolean;
+}
+
+export interface PublicShareTreeNodeDto {
+  id: string;
+  parentId: string | null;
+  title: string;
+  icon?: string | null;
+  rank: string;
+  isLocked: boolean;
+  updatedAt: string;
 }
 
 export interface PresignUploadDto {
@@ -459,21 +483,83 @@ export interface WorkspaceStorageStatsDto {
   topFiles: AttachmentDto[];
 }
 
+export type AttachmentCategory =
+  | 'all'
+  | 'document'
+  | 'image'
+  | 'spreadsheet'
+  | 'archive'
+  | 'other';
+
+export type AttachmentScope = 'all' | 'shared' | 'document';
+
+export interface WorkspaceAttachmentQueryDto {
+  search?: string;
+  category?: AttachmentCategory;
+  scope?: AttachmentScope;
+  uploaderId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface WorkspaceTemplateDto {
+  id: string;
+  workspaceId: string;
+  title: string;
+  description: string;
+  category: string;
+  icon: string | null;
+  contentAst: Record<string, any>;
+  createdBy: string;
+  creatorName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateWorkspaceTemplateDto {
+  title: string;
+  description?: string;
+  category?: string;
+  icon?: string | null;
+  contentAst?: Record<string, any>;
+  sourceDocId?: string;
+}
+
+export interface UpdateWorkspaceTemplateDto {
+  title?: string;
+  description?: string;
+  category?: string;
+  icon?: string | null;
+  contentAst?: Record<string, any>;
+}
+
 export interface AttachmentDownloadResponse {
   downloadUrl: string;
   filename: string;
 }
 
 export interface SearchQueryDto {
-  q: string;
+  q?: string;
   limit?: number;
+  tagId?: string;
+  isLocked?: boolean;
+  createdBy?: string;
+  updatedAfter?: string;
+  updatedBefore?: string;
 }
 
 export interface SearchResultItem {
   docId: string;
+  workspaceId?: string;
+  workspaceName?: string;
   title: string;
   highlightedTitle: string;
   highlightedContent: string;
+  isLocked?: boolean;
+  tagIds?: string[];
+  createdBy?: string;
+  treePath?: string;
+  reviewAt?: string | null;
   updatedAt: string;
 }
 

@@ -18,6 +18,9 @@ export interface PolicyAclEntry {
 
 export interface PolicyShareContext {
   docId: string;
+  rootDocId?: string;
+  includeChildren?: boolean;
+  workspaceId?: string;
   permission: string;
   shareToken?: string;
   allowExport?: boolean;
@@ -108,8 +111,21 @@ export function resolveDocumentAccess(
 
   // Public share links are strictly blocked on deleted or restricted documents/subtrees.
   if (share) {
-    if (doc.isDeleted || isRestrictedChain) return NONE_RESULT;
-    if (share.docId !== doc.id) return NONE_RESULT;
+    const hasDeletedAncestor = (input.ancestors || []).some(
+      (ancestor) => ancestor.isDeleted === true,
+    );
+    if (doc.isDeleted || isRestrictedChain || hasDeletedAncestor) {
+      return NONE_RESULT;
+    }
+    if (share.workspaceId && share.workspaceId !== doc.workspaceId) {
+      return NONE_RESULT;
+    }
+    const shareRootDocId = share.rootDocId || share.docId;
+    if (share.includeChildren === true) {
+      if (!pathIds.includes(shareRootDocId)) return NONE_RESULT;
+    } else if (shareRootDocId !== doc.id) {
+      return NONE_RESULT;
+    }
     if (share.expiresAt !== undefined && share.expiresAt !== null) {
       const expiresMs =
         typeof share.expiresAt === 'number'
