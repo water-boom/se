@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { AuditService } from '../audit/audit.service';
+import { SearchService } from '../search/search.service';
 import {
   AuditAction,
   DocPermission,
@@ -17,7 +18,12 @@ import {
   isAtLeastEdit,
   isDocAdmin,
 } from '@syncnote/shared';
-import { lockDocumentsForUpdate, runInTransaction } from '../../common';
+import {
+  formatReviewAt,
+  lockDocumentsForUpdate,
+  parseReviewAtInput,
+  runInTransaction,
+} from '../../common';
 
 @Injectable()
 export class LockService {
@@ -26,6 +32,7 @@ export class LockService {
     private readonly redis: RedisService,
     private readonly permissionGuard: DocumentPermissionGuard,
     @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly searchService?: SearchService,
   ) {}
 
   private async authorize(
@@ -51,7 +58,9 @@ export class LockService {
     docId: string,
     userId: string,
     reason?: string,
+    reviewAt?: string | null,
   ): Promise<LockDocumentResponse> {
+    const parsedReviewAt = parseReviewAtInput(reviewAt);
     await this.authorize(docId, userId, true);
 
     const lockedAt = new Date();
@@ -78,6 +87,7 @@ export class LockService {
           lockedBy: userId,
           lockedAt,
           lockReason,
+          ...(parsedReviewAt !== undefined && { reviewAt: parsedReviewAt }),
         },
       });
     });
@@ -106,9 +116,16 @@ export class LockService {
         userId,
         docId,
         action: AuditAction.DOC_LOCK,
-        details: { lockReason },
+        details: {
+          lockReason,
+          ...(parsedReviewAt !== undefined && {
+            reviewAt: parsedReviewAt ? parsedReviewAt.toISOString() : null,
+          }),
+        },
       })
       ?.catch?.(() => {});
+
+    this.searchService?.syncDocument(docId).catch(() => {});
 
     return {
       docId,
@@ -117,6 +134,7 @@ export class LockService {
       lockedByName: username,
       lockedAt: lockedAt.toISOString(),
       lockReason,
+      reviewAt: formatReviewAt(updated.reviewAt),
     };
   }
 
@@ -178,6 +196,8 @@ export class LockService {
       })
       ?.catch?.(() => {});
 
+    this.searchService?.syncDocument(docId).catch(() => {});
+
     return true;
   }
 
@@ -226,6 +246,8 @@ export class LockService {
         action: AuditAction.DOC_FORCE_UNLOCK,
       })
       ?.catch?.(() => {});
+
+    this.searchService?.syncDocument(docId).catch(() => {});
 
     return true;
   }

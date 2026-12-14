@@ -14,7 +14,7 @@ export class LockController {
     @CurrentUser('id') userId: string,
     @Body() dto?: LockDocumentRequestDto,
   ): Promise<LockDocumentResponse> {
-    return this.lockService.acquireLock(docId, userId, dto?.reason);
+    return this.lockService.acquireLock(docId, userId, dto?.reason, dto?.reviewAt);
   }
 
   @Post(':docId/unlock')

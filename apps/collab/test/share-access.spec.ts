@@ -20,6 +20,55 @@ describe('Live share access checks', () => {
     expect(await checkDocAccess('doc-1', undefined, payload)).toBe(DocPermission.NONE);
   });
 
+  it('allows non-restricted descendants for includeChildren=true and blocks restricted/deleted/outside docs', async () => {
+    const docs = new Map<string, any>([
+      ['root', { id: 'root', workspaceId: 'ws-1', parentId: null, treePath: '/root/', isDeleted: false, isRestricted: false }],
+      ['child', { id: 'child', workspaceId: 'ws-1', parentId: 'root', treePath: '/root/child/', isDeleted: false, isRestricted: false }],
+      ['secret', { id: 'secret', workspaceId: 'ws-1', parentId: 'root', treePath: '/root/secret/', isDeleted: false, isRestricted: true }],
+      ['secret-child', { id: 'secret-child', workspaceId: 'ws-1', parentId: 'secret', treePath: '/root/secret/secret-child/', isDeleted: false, isRestricted: false }],
+      ['deleted-parent', { id: 'deleted-parent', workspaceId: 'ws-1', parentId: 'root', treePath: '/root/deleted-parent/', isDeleted: true, isRestricted: false }],
+      ['orphan-child', { id: 'orphan-child', workspaceId: 'ws-1', parentId: 'deleted-parent', treePath: '/root/deleted-parent/orphan-child/', isDeleted: false, isRestricted: false }],
+      ['outside', { id: 'outside', workspaceId: 'ws-1', parentId: null, treePath: '/outside/', isDeleted: false, isRestricted: false }],
+    ]);
+    setPrismaClient({
+      documentShare: {
+        findUnique: async () => ({
+          docId: 'root',
+          shareToken: 'tk_dir',
+          permission: 'READ',
+          allowExport: true,
+          includeChildren: true,
+          expiresAt: null,
+          document: docs.get('root'),
+        }),
+      },
+      document: {
+        findUnique: async ({ where }: any) => docs.get(where.id) || null,
+        findMany: async ({ where }: any) => {
+          const ids = where.id?.in || [];
+          return ids.map((id: string) => docs.get(id)).filter(Boolean);
+        },
+      },
+    });
+
+    const dirPayload = {
+      docId: 'root',
+      rootDocId: 'root',
+      includeChildren: true,
+      workspaceId: 'ws-1',
+      shareToken: 'tk_dir',
+      permission: 'READ',
+      allowExport: true,
+      exp: Math.floor(Date.now() / 1000) + 60,
+    };
+
+    expect(await checkDocAccess('child', undefined, dirPayload)).toBe(DocPermission.READ);
+    expect(await checkDocAccess('secret', undefined, dirPayload)).toBe(DocPermission.NONE);
+    expect(await checkDocAccess('secret-child', undefined, dirPayload)).toBe(DocPermission.NONE);
+    expect(await checkDocAccess('orphan-child', undefined, dirPayload)).toBe(DocPermission.NONE);
+    expect(await checkDocAccess('outside', undefined, dirPayload)).toBe(DocPermission.NONE);
+  });
+
   it('closes a revoked share connection and leaves member connections untouched', async () => {
     setPrismaClient({ documentShare: { findUnique: async () => null } });
     const shared = { context: { sharePayload: { docId: 'doc-1', shareToken: 'token', permission: 'READ', allowExport: false } }, close: vi.fn() };

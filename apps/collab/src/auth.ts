@@ -22,10 +22,15 @@ export interface DecodedJwtPayload {
   email?: string;
   username?: string;
   tokenType?: string;
+  shareId?: string;
+  rootDocId?: string;
   docId?: string;
+  includeChildren?: boolean;
   permission?: string;
   shareToken?: string;
   allowExport?: boolean;
+  disableCopy?: boolean;
+  workspaceId?: string;
   exp?: number;
   iat?: number;
   sid?: string;
@@ -176,22 +181,25 @@ export function setCustomPermissionChecker(fn: PermissionCheckerFn | null) {
   customPermissionChecker = fn;
 }
 
-async function fetchRestrictedAncestors(
+async function fetchAncestors(
   treePath: string | null | undefined,
   docId: string,
+  includeAllForShare = false,
 ): Promise<PolicyDocumentNode[]> {
   const pathIds = parseTreePathIds(treePath, docId);
   if (pathIds.length === 0 || typeof (prisma as any).document?.findMany !== 'function') {
     return [];
   }
   const rows = await (prisma as any).document.findMany({
-    where: {
-      id: { in: pathIds },
-      isRestricted: true,
-    },
+    where: includeAllForShare
+      ? { id: { in: pathIds } }
+      : { id: { in: pathIds }, isRestricted: true },
     select: {
       id: true,
       workspaceId: true,
+      parentId: true,
+      treePath: true,
+      isDeleted: true,
       isRestricted: true,
       createdBy: true,
     },
@@ -199,7 +207,10 @@ async function fetchRestrictedAncestors(
   return (rows || []).map((a: any) => ({
     id: a.id,
     workspaceId: a.workspaceId ?? '',
-    isRestricted: a.isRestricted ?? true,
+    parentId: a.parentId,
+    treePath: a.treePath,
+    isDeleted: Boolean(a.isDeleted),
+    isRestricted: includeAllForShare ? Boolean(a.isRestricted) : (a.isRestricted ?? true),
     createdBy: a.createdBy,
   }));
 }
@@ -208,15 +219,24 @@ async function fetchRestrictedAncestors(
 export async function checkDocAccess(
   docId: string,
   userId?: string,
-  sharePayload?: { docId: string; permission: string; [key: string]: any },
+  sharePayload?: {
+    docId: string;
+    rootDocId?: string;
+    includeChildren?: boolean;
+    workspaceId?: string;
+    permission: string;
+    [key: string]: any;
+  },
 ): Promise<DocPermission> {
   if (customPermissionChecker) {
     return await customPermissionChecker(docId, userId, sharePayload);
   }
 
   if (sharePayload) {
+    const rootDocId = sharePayload.rootDocId || sharePayload.docId;
     if (
-      sharePayload.docId !== docId ||
+      !rootDocId ||
+      (!sharePayload.includeChildren && rootDocId !== docId) ||
       !sharePayload.shareToken ||
       (sharePayload.exp && Date.now() >= sharePayload.exp * MS_PER_SECOND)
     ) {
@@ -240,28 +260,58 @@ export async function checkDocAccess(
     });
     if (
       !share ||
-      share.docId !== docId ||
+      share.docId !== rootDocId ||
       !share.document ||
+      share.document.isDeleted ||
+      share.document.isRestricted ||
       share.permission !== sharePayload.permission ||
-      share.allowExport !== sharePayload.allowExport
+      share.allowExport !== sharePayload.allowExport ||
+      Boolean((share as any).includeChildren) !== Boolean(sharePayload.includeChildren)
     ) {
       return DocPermission.NONE;
     }
+
+    const includeChildren = Boolean((share as any).includeChildren);
+    let targetDoc: any = share.document;
+    if (docId !== share.docId) {
+      if (!includeChildren || typeof (prisma as any).document?.findUnique !== 'function') {
+        return DocPermission.NONE;
+      }
+      targetDoc = await prisma.document.findUnique({
+        where: { id: docId },
+        select: {
+          id: true,
+          workspaceId: true,
+          parentId: true,
+          treePath: true,
+          isDeleted: true,
+          isRestricted: true,
+          createdBy: true,
+        },
+      });
+      if (!targetDoc) {
+        return DocPermission.NONE;
+      }
+    }
+
     const shareDoc: PolicyDocumentNode = {
-      id: share.document.id ?? docId,
-      workspaceId: share.document.workspaceId ?? '',
-      parentId: share.document.parentId,
-      treePath: share.document.treePath,
-      isDeleted: share.document.isDeleted,
-      isRestricted: share.document.isRestricted ?? false,
-      createdBy: share.document.createdBy,
+      id: targetDoc.id ?? docId,
+      workspaceId: targetDoc.workspaceId ?? share.document.workspaceId ?? '',
+      parentId: targetDoc.parentId,
+      treePath: targetDoc.treePath,
+      isDeleted: targetDoc.isDeleted,
+      isRestricted: targetDoc.isRestricted ?? false,
+      createdBy: targetDoc.createdBy,
     };
-    const ancestors = await fetchRestrictedAncestors(shareDoc.treePath, docId);
+    const ancestors = await fetchAncestors(shareDoc.treePath, docId, true);
     return resolveDocumentAccess({
       doc: shareDoc,
       ancestors,
       share: {
         docId: share.docId,
+        rootDocId: share.docId,
+        includeChildren,
+        workspaceId: share.document.workspaceId ?? sharePayload.workspaceId,
         permission: share.permission,
         shareToken: share.shareToken,
         allowExport: share.allowExport,
@@ -297,7 +347,7 @@ export async function checkDocAccess(
 
   const pathIds = parseTreePathIds(doc.treePath, doc.id);
   const reversePathIds = [...pathIds].reverse();
-  const ancestors = await fetchRestrictedAncestors(doc.treePath, doc.id);
+  const ancestors = await fetchAncestors(doc.treePath, doc.id, false);
   const restrictedIdSet = new Set(ancestors.filter((a) => a.isRestricted).map((a) => a.id));
   if (doc.isRestricted) restrictedIdSet.add(doc.id);
   const nearestRestrictedId = reversePathIds.find((id) => restrictedIdSet.has(id));

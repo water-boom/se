@@ -13,6 +13,7 @@ import {
   DocumentDetailResponse,
   DocumentTreeNode,
   SetAclDto,
+  UpdateDocumentMetaDto,
   UserRole,
   astToMarkdown,
   canManageDocumentAcls,
@@ -30,8 +31,11 @@ import { CreateDocumentRequestDto } from './dto/create-document.dto';
 import { UpdateDocumentTitleRequestDto } from './dto/update-document-title.dto';
 import { MoveDocumentRequestDto } from './dto/move-document.dto';
 import {
+  formatReviewAt,
   lockDocumentsForUpdate,
   lockWorkspaceForUpdate,
+  parseReviewAtInput,
+  resolveLiveShareContext,
   runInTransaction,
 } from '../../common';
 
@@ -267,6 +271,7 @@ export class DocumentService {
         lockedBy: true,
         lockedAt: true,
         lockReason: true,
+        reviewAt: true,
         createdBy: true,
         contentAst: true,
         tags: {
@@ -344,6 +349,7 @@ export class DocumentService {
         lockedBy: doc.lockedBy,
         lockedAt: doc.lockedAt ? (typeof doc.lockedAt.toISOString === 'function' ? doc.lockedAt.toISOString() : String(doc.lockedAt)) : null,
         lockReason: doc.lockReason ?? null,
+        reviewAt: formatReviewAt(doc.reviewAt),
         icon: doc.icon ?? legacyMeta?.icon ?? null,
         cover: doc.cover ?? legacyMeta?.cover ?? null,
         tags: Array.isArray(doc.tags)
@@ -391,10 +397,17 @@ export class DocumentService {
       throw new NotFoundException('文档不存在或已被删除');
     }
 
+    const liveShare = sharePayload
+      ? await resolveLiveShareContext(this.prisma, sharePayload)
+      : undefined;
+    if (sharePayload && !liveShare) {
+      throw new NotFoundException('文档不存在或已被删除');
+    }
+
     const permission = await this.permissionGuard.resolveEffectivePermission(
       doc,
-      { userId },
-      sharePayload,
+      userId ? { userId } : undefined,
+      liveShare?.shareContext,
     );
     if (permission === DocPermission.NONE) {
       // 无权限时统一抛 NotFound，避免响应差异暴露文档 ID 存在性
@@ -853,6 +866,7 @@ export class DocumentService {
       lockedByName: doc.locker?.username ?? null,
       lockedAt: doc.lockedAt ? (typeof doc.lockedAt.toISOString === 'function' ? doc.lockedAt.toISOString() : String(doc.lockedAt)) : null,
       lockReason: doc.lockReason ?? null,
+      reviewAt: formatReviewAt(doc.reviewAt),
       isDeleted: doc.isDeleted,
       createdBy: doc.createdBy,
       effectivePermission: permission,
@@ -872,13 +886,15 @@ export class DocumentService {
     };
   }
 
-  /** 更新文档图标、封面元数据。 */
+  /** 更新文档图标、封面、复审周期等元数据。 */
   async updateDocumentMeta(
     docId: string,
     userId: string,
-    meta: { icon?: string | null; cover?: string | null },
+    meta: UpdateDocumentMetaDto,
     sharePayload?: any,
   ): Promise<DocumentDetailResponse> {
+    const parsedReviewAt = parseReviewAtInput(meta.reviewAt);
+
     const result = await runInTransaction(this.prisma, async (tx) => {
       await lockDocumentsForUpdate(tx, [docId]);
 
@@ -896,7 +912,7 @@ export class DocumentService {
 
       const permission = await this.permissionGuard.resolveEffectivePermission(
         doc,
-        { userId },
+        userId ? { userId } : undefined,
         sharePayload,
         tx,
       );
@@ -930,6 +946,7 @@ export class DocumentService {
         data: {
           ...(meta.icon !== undefined && { icon: meta.icon || null }),
           ...(meta.cover !== undefined && { cover: meta.cover || null }),
+          ...(parsedReviewAt !== undefined && { reviewAt: parsedReviewAt }),
           ...(cleanedAst && { contentAst: cleanedAst }),
         },
         include: {
@@ -951,9 +968,14 @@ export class DocumentService {
         details: {
           icon: meta.icon,
           cover: meta.cover !== undefined ? '[updated]' : undefined,
+          ...(parsedReviewAt !== undefined && {
+            reviewAt: parsedReviewAt ? parsedReviewAt.toISOString() : null,
+          }),
         },
       })
       ?.catch?.(() => {});
+
+    this.searchService?.syncDocument(docId).catch(() => {});
 
     return this.mapToDetailResponse(result.updatedDoc, result.permission);
   }
