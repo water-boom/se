@@ -19,10 +19,17 @@ import {
   Search,
   Eye,
   Pencil,
+  LayoutTemplate,
+  Copy,
+  CopyPlus,
+  History,
+  Printer,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { BreadcrumbItem, LockState } from '../../services/knowledgeBaseStore';
 import { CollabUser } from './CollabEditor';
 import { DocEmblemIcon } from './emblems';
+import { copyTextToClipboard } from '../../lib/clipboard';
 import {
   Button,
   Separator,
@@ -36,14 +43,15 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent,
 } from '../ui';
 import { cn, formatAvatarInitials } from '../../lib/utils';
 
+export type LockReviewPreset = 'none' | '30d' | '90d' | '180d' | 'custom';
+
 export interface EditorHeaderProps {
+  docId?: string;
   docEmoji: string;
   localTitle: string;
   workspaceName: string;
@@ -72,6 +80,8 @@ export interface EditorHeaderProps {
   commentCount?: number;
   lockPopoverOpen: boolean;
   lockReasonInput?: string;
+  lockReviewPreset?: LockReviewPreset;
+  lockReviewDateInput?: string;
   exportMenuOpen?: boolean;
   moreMenuOpen?: boolean;
   lockPopoverRef?: React.RefObject<HTMLDivElement>;
@@ -83,9 +93,16 @@ export interface EditorHeaderProps {
   onOpenSearch?: () => void;
   onToggleLockPopover: (e?: React.MouseEvent) => void;
   onLockReasonChange?: (val: string) => void;
+  onLockReviewPresetChange?: (preset: LockReviewPreset) => void;
+  onLockReviewDateChange?: (dateStr: string) => void;
   onLockConfirm: (e: React.FormEvent) => void;
   onCloseLockPopover: () => void;
   onUnlock: () => void;
+  canSaveAsTemplate?: boolean;
+  onOpenSaveAsTemplate?: () => void;
+  canDuplicate?: boolean;
+  onDuplicateDoc?: () => void;
+  onCopyPageLink?: () => void;
   onOpenShare?: () => void;
   onToggleFavorite?: () => void;
   onOpenComments?: () => void;
@@ -106,6 +123,7 @@ export interface EditorHeaderProps {
 }
 
 export const EditorHeader: React.FC<EditorHeaderProps> = ({
+  docId,
   docEmoji,
   localTitle,
   workspaceName,
@@ -133,7 +151,11 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   isFavorite,
   lockPopoverOpen,
   lockReasonInput,
+  lockReviewPreset = 'none',
+  lockReviewDateInput = '',
   onLockReasonChange,
+  onLockReviewPresetChange,
+  onLockReviewDateChange,
   onToggleSidebar,
   onNavigateHome,
   onSelectDoc,
@@ -142,8 +164,14 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   onLockConfirm,
   onCloseLockPopover,
   onUnlock,
+  canSaveAsTemplate = false,
+  onOpenSaveAsTemplate,
+  canDuplicate = false,
+  onDuplicateDoc,
+  onCopyPageLink,
   onOpenShare,
   onToggleFavorite,
+  onOpenVersions,
   onToggleFormattingBar,
   onToggleFullWidth,
   onToggleFocusMode,
@@ -154,10 +182,26 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   onOpenAttachments,
   onTriggerImportMarkdown,
 }) => {
+  const handleCopyPageLink = async () => {
+    if (onCopyPageLink) {
+      onCopyPageLink();
+      return;
+    }
+    const targetUrl = docId
+      ? `${window.location.origin}/?docId=${encodeURIComponent(docId)}`
+      : window.location.href;
+    const copied = await copyTextToClipboard(targetUrl);
+    if (copied) {
+      toast.success('已复制页面链接');
+    } else {
+      toast.error('复制失败：请检查浏览器剪贴板权限或手动复制地址栏链接');
+    }
+  };
+
   return (
-    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-[var(--nt-topbar)] px-3 sm:px-4 backdrop-blur-md">
+    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-line bg-[var(--nt-topbar)] px-2.5 sm:px-4 backdrop-blur-md">
       {/* Left: Sidebar Toggle (when collapsed) + Uncramped Breadcrumb Trail */}
-      <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+      <div className="flex min-w-[100px] flex-1 items-center gap-1.5 sm:gap-2 text-xs">
         {!isSidebarOpen && !isFocusMode && onToggleSidebar && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -168,6 +212,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                 aria-expanded={isSidebarOpen}
                 aria-controls="noter-left-sidebar"
                 aria-label="展开侧边栏"
+                className="shrink-0"
               >
                 <PanelLeftOpen size={14} />
               </Button>
@@ -176,9 +221,9 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
           </Tooltip>
         )}
 
-        <nav aria-label="文档面包屑导航" className="flex min-w-0 flex-1 items-center overflow-hidden">
-          <ol className="m-0 flex min-w-0 list-none items-center gap-1.5 p-0">
-            <li className="flex shrink-0 items-center gap-1.5">
+        <nav aria-label="文档面包屑导航" className="flex min-w-[100px] flex-1 items-center overflow-hidden">
+          <ol className="m-0 flex min-w-0 flex-1 list-none items-center gap-1.5 p-0">
+            <li className="hidden sm:flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={onNavigateHome}
@@ -192,21 +237,34 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
               breadcrumbs.map((item, idx) => {
                 const isLast = idx === breadcrumbs.length - 1;
                 return (
-                  <li key={item.id} className="flex min-w-0 items-center gap-1.5">
-                    <span aria-hidden="true" className="text-ink-subtle opacity-45 shrink-0">
+                  <li
+                    key={item.id}
+                    className={cn(
+                      'min-w-0 items-center gap-1.5',
+                      isLast ? 'flex flex-1 min-w-[100px]' : 'hidden sm:flex',
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'text-ink-subtle opacity-45 shrink-0',
+                        isLast && 'hidden sm:inline',
+                      )}
+                    >
                       /
                     </span>
                     {isLast ? (
                       <div
                         aria-current="page"
-                        className="flex min-w-0 items-center gap-1.5 font-medium text-ink"
+                        className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-ink"
+                        title={localTitle || item.title || '无标题知识页'}
                       >
                         <DocEmblemIcon
                           icon={docEmoji || item.icon}
                           size={13}
                           className="shrink-0 text-ink-muted"
                         />
-                        <span className="truncate max-w-[180px] sm:max-w-[260px] md:max-w-[340px]">
+                        <span className="truncate max-w-full sm:max-w-[260px] md:max-w-[340px]">
                           {localTitle || item.title || '无标题知识页'}
                         </span>
                       </div>
@@ -224,16 +282,17 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                 );
               })
             ) : (
-              <li className="flex min-w-0 items-center gap-1.5">
-                <span aria-hidden="true" className="text-ink-subtle opacity-45 shrink-0">
+              <li className="flex min-w-[100px] flex-1 items-center gap-1.5">
+                <span aria-hidden="true" className="hidden sm:inline text-ink-subtle opacity-45 shrink-0">
                   /
                 </span>
                 <div
                   aria-current="page"
-                  className="flex min-w-0 items-center gap-1.5 font-medium text-ink"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-ink"
+                  title={localTitle || '无标题知识页'}
                 >
                   <DocEmblemIcon icon={docEmoji} size={13} className="shrink-0 text-ink-muted" />
-                  <span className="truncate max-w-xs sm:max-w-md">
+                  <span className="truncate max-w-full sm:max-w-md">
                     {localTitle || '无标题知识页'}
                   </span>
                 </div>
@@ -312,40 +371,58 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
 
         {/* Reader / Editor Mode Toggle for writable collaborators */}
         {canSwitchReadMode && onToggleViewOnlyMode && (
-          <div
-            role="group"
-            aria-label="文档读写模式"
-            className="hidden sm:inline-flex items-center rounded-md border border-line bg-subtle p-0.5"
-          >
-            <button
-              type="button"
-              aria-pressed={isViewOnlyMode}
-              onClick={() => onToggleViewOnlyMode(true)}
-              className={cn(
-                'inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors',
-                isViewOnlyMode
-                  ? 'bg-surface text-ink shadow-ambient'
-                  : 'text-ink-muted hover:text-ink',
-              )}
+          <>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div
+                  role="group"
+                  aria-label="文档读写模式"
+                  className="hidden sm:inline-flex items-center rounded-md border border-line bg-subtle p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={isViewOnlyMode}
+                    onClick={() => onToggleViewOnlyMode(true)}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors',
+                      isViewOnlyMode
+                        ? 'bg-surface text-ink shadow-ambient'
+                        : 'text-ink-muted hover:text-ink',
+                    )}
+                  >
+                    <Eye size={11} />
+                    <span>阅读</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!isViewOnlyMode}
+                    onClick={() => onToggleViewOnlyMode(false)}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors',
+                      !isViewOnlyMode
+                        ? 'bg-surface text-ink shadow-ambient'
+                        : 'text-ink-muted hover:text-ink',
+                    )}
+                  >
+                    <Pencil size={11} />
+                    <span>编辑</span>
+                  </button>
+                </div>
+              </TooltipTrigger>
+              <TooltipContent>切换阅读 / 编辑模式 (Ctrl+E)</TooltipContent>
+            </Tooltip>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onToggleViewOnlyMode(!isViewOnlyMode)}
+              aria-label={isViewOnlyMode ? '进入编辑模式' : '切换只读模式'}
+              className="sm:hidden h-7 gap-1 px-2 text-[11px]"
             >
-              <Eye size={11} />
-              <span>阅读</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={!isViewOnlyMode}
-              onClick={() => onToggleViewOnlyMode(false)}
-              className={cn(
-                'inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors',
-                !isViewOnlyMode
-                  ? 'bg-surface text-ink shadow-ambient'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              <Pencil size={11} />
-              <span>编辑</span>
-            </button>
-          </div>
+              {isViewOnlyMode ? <Pencil size={11} /> : <Eye size={11} />}
+              <span>{isViewOnlyMode ? '编辑' : '阅读'}</span>
+            </Button>
+          </>
         )}
 
         {/* Governance Lock Action (Explicit, non-buried) */}
@@ -358,10 +435,11 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                   size="sm"
                   onClick={() => canUnlock && onUnlock()}
                   disabled={!canUnlock}
-                  className="mr-1 h-7 border-accent-border bg-accent-soft text-accent hover:bg-accent hover:text-white"
+                  aria-label="已定稿"
+                  className="mr-0.5 sm:mr-1 h-7 border-accent-border bg-accent-soft px-2 sm:px-2.5 text-accent hover:bg-accent hover:text-white"
                 >
                   <Lock size={11.5} />
-                  <span>已定稿</span>
+                  <span className="hidden sm:inline">已定稿</span>
                 </Button>
               </span>
             </TooltipTrigger>
@@ -397,7 +475,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                 <TooltipContent>定稿治理锁定（冻结文稿为全员只读）</TooltipContent>
               </Tooltip>
 
-              <PopoverContent align="end" className="w-60 p-3">
+              <PopoverContent align="end" className="w-72 p-3">
                 <form onSubmit={onLockConfirm} className="space-y-3">
                   <div className="text-xs font-semibold text-ink">冻结文稿为定稿只读</div>
                   <p className="text-[11px] leading-relaxed text-ink-muted">
@@ -405,6 +483,45 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
                   </p>
                   <input className="nt-input w-full" aria-label="定稿备注" placeholder="填写定稿备注（可选）"
                     value={lockReasonInput ?? ''} maxLength={200} onChange={(event) => onLockReasonChange?.(event.target.value)} />
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-ink-muted">设置复审到期日</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { id: 'none', label: '不设' },
+                          { id: '30d', label: '30天后' },
+                          { id: '90d', label: '90天后' },
+                          { id: '180d', label: '180天后' },
+                          { id: 'custom', label: '自定义日期' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={lockReviewPreset === opt.id}
+                          onClick={() => onLockReviewPresetChange?.(opt.id)}
+                          className={cn(
+                            'rounded border px-2 py-1 text-[11px] transition-colors',
+                            opt.id === 'custom' && 'col-span-2',
+                            lockReviewPreset === opt.id
+                              ? 'border-accent-border bg-accent-soft font-medium text-accent'
+                              : 'border-line bg-surface text-ink-muted hover:text-ink',
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    {lockReviewPreset === 'custom' && (
+                      <input
+                        type="date"
+                        aria-label="自定义复审到期日"
+                        value={lockReviewDateInput}
+                        onChange={(event) => onLockReviewDateChange?.(event.target.value)}
+                        className="nt-input h-8 w-full px-2 text-xs"
+                      />
+                    )}
+                  </div>
                   <div className="flex justify-end gap-1.5">
                     <Button type="button" variant="ghost" size="sm" onClick={onCloseLockPopover}>
                       取消
@@ -532,7 +649,31 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
               <MoreHorizontal size={14} strokeWidth={1.5} />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="w-56">
+            {canSwitchReadMode && onToggleViewOnlyMode && (
+              <DropdownMenuItem
+                onSelect={() => onToggleViewOnlyMode(!isViewOnlyMode)}
+                className="sm:hidden"
+              >
+                {isViewOnlyMode ? (
+                  <Pencil size={13} className="text-ink-muted" />
+                ) : (
+                  <Eye size={13} className="text-ink-muted" />
+                )}
+                <span>{isViewOnlyMode ? '进入编辑模式' : '切换为阅读模式'}</span>
+              </DropdownMenuItem>
+            )}
+
+            {!isLocked && canViewHistory && (
+              <DropdownMenuItem
+                onSelect={() => onToggleLockPopover()}
+                className="md:hidden"
+              >
+                <Lock size={13} className="text-ink-muted" />
+                <span>定稿治理锁定</span>
+              </DropdownMenuItem>
+            )}
+
             {onToggleFavorite && (
               <DropdownMenuItem onSelect={onToggleFavorite}>
                 <Star
@@ -543,6 +684,18 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
               </DropdownMenuItem>
             )}
 
+            <DropdownMenuItem onSelect={() => void handleCopyPageLink()}>
+              <Copy size={13} className="text-ink-muted" />
+              <span>复制页面链接</span>
+            </DropdownMenuItem>
+
+            {canDuplicate && onDuplicateDoc && (
+              <DropdownMenuItem onSelect={onDuplicateDoc}>
+                <CopyPlus size={13} className="text-ink-muted" />
+                <span>复制为新页面</span>
+              </DropdownMenuItem>
+            )}
+
             {!isEditorReadOnly && (
               <DropdownMenuItem onSelect={onToggleFormattingBar}>
                 <Pilcrow size={13} className="text-ink-muted" />
@@ -550,37 +703,41 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
               </DropdownMenuItem>
             )}
 
-            <DropdownMenuSeparator />
+            {canSaveAsTemplate && onOpenSaveAsTemplate && (
+              <DropdownMenuItem onSelect={onOpenSaveAsTemplate}>
+                <LayoutTemplate size={13} className="text-ink-muted" />
+                <span>存为空间模板</span>
+              </DropdownMenuItem>
+            )}
 
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <Download size={13} className="text-ink-muted" />
-                <span>导出文稿副本</span>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuItem onSelect={() => window.print()}>打印文档</DropdownMenuItem>
-                {(['markdown', 'html', 'pdf', 'docx'] as const).map((fmt) => (
-                  <DropdownMenuItem
-                    key={fmt}
-                    onSelect={() => onExport?.(fmt)}
-                    className="justify-between"
-                  >
-                    <span>
-                      {fmt === 'markdown'
-                        ? 'Markdown'
-                        : fmt === 'html'
-                          ? 'HTML 网页'
-                          : fmt === 'pdf'
-                            ? 'PDF 印本'
-                            : 'Word 文档'}
-                    </span>
-                    <span className="font-mono-tabular text-[10.5px] text-ink-subtle">
-                      .{fmt === 'markdown' ? 'md' : fmt}
-                    </span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>导出与打印</DropdownMenuLabel>
+            {(
+              [
+                { fmt: 'markdown', label: '导出 Markdown', ext: '.md' },
+                { fmt: 'html', label: '导出 HTML', ext: '.html' },
+                { fmt: 'pdf', label: '导出 PDF', ext: '.pdf' },
+                { fmt: 'docx', label: '导出 Word', ext: '.docx' },
+              ] as const
+            ).map((item) => (
+              <DropdownMenuItem
+                key={item.fmt}
+                onSelect={() => onExport?.(item.fmt)}
+                className="justify-between"
+              >
+                <span className="flex items-center gap-2">
+                  <Download size={13} className="text-ink-muted" />
+                  <span>{item.label}</span>
+                </span>
+                <span className="font-mono-tabular text-[10.5px] text-ink-subtle">
+                  {item.ext}
+                </span>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuItem onSelect={() => window.print()}>
+              <Printer size={13} className="text-ink-muted" />
+              <span>打印视图</span>
+            </DropdownMenuItem>
 
             {!isEditorReadOnly && (
               <DropdownMenuItem onSelect={onTriggerImportMarkdown}>
@@ -590,6 +747,13 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
             )}
 
             {(canViewHistory || onOpenAttachments) && <DropdownMenuSeparator />}
+
+            {canViewHistory && onOpenVersions && (
+              <DropdownMenuItem onSelect={onOpenVersions}>
+                <History size={13} className="text-ink-muted" />
+                <span>历史快照与对比</span>
+              </DropdownMenuItem>
+            )}
 
             {canViewHistory && onOpenAudit && (
               <DropdownMenuItem onSelect={onOpenAudit}>

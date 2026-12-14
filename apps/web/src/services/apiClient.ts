@@ -35,6 +35,13 @@ import {
   SetAclDto,
   AclItemDto,
   CreateDocumentDto,
+  UpdateDocumentMetaDto,
+  SearchQueryDto,
+  SearchResultItem,
+  WorkspaceAttachmentQueryDto,
+  WorkspaceTemplateDto,
+  CreateWorkspaceTemplateDto,
+  UpdateWorkspaceTemplateDto,
 } from '@syncnote/shared';
 
 export const API_BASE_URL = resolveApiBaseUrl();
@@ -332,7 +339,7 @@ export class ApiClient {
 
   async updateDocumentMeta(
     docId: string,
-    meta: { icon?: string | null; cover?: string | null },
+    meta: UpdateDocumentMetaDto,
   ): Promise<DocumentDetailResponse> {
     return this.request<DocumentDetailResponse>(`/documents/${docId}/meta`, {
       method: 'PATCH',
@@ -447,12 +454,19 @@ export class ApiClient {
     });
   }
 
-  async acquireLock(docId: string, reason?: string): Promise<LockDocumentResponse> {
+  async acquireLock(
+    docId: string,
+    reason?: string,
+    reviewAt?: string | null,
+  ): Promise<LockDocumentResponse> {
+    const body: Record<string, unknown> = {};
+    if (reason) body.reason = reason;
+    if (reviewAt !== undefined) body.reviewAt = reviewAt;
     return this.request<LockDocumentResponse>(
       `/documents/${docId}/lock`,
       {
         method: 'POST',
-        body: JSON.stringify(reason ? { reason } : {}),
+        body: JSON.stringify(body),
       },
     );
   }
@@ -547,8 +561,31 @@ export class ApiClient {
     });
   }
 
-    async search(wsId: string, query: string): Promise<any[]> {
-    return this.request<any[]>(`/workspaces/${wsId}/search?q=${encodeURIComponent(query)}`);
+  private buildSearchParams(query: SearchQueryDto): string {
+    const params = new URLSearchParams();
+    if (query.q !== undefined && query.q !== '') params.set('q', query.q);
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    if (query.tagId) params.set('tagId', query.tagId);
+    if (query.isLocked !== undefined) params.set('isLocked', String(query.isLocked));
+    if (query.createdBy) params.set('createdBy', query.createdBy);
+    if (query.updatedAfter) params.set('updatedAfter', query.updatedAfter);
+    if (query.updatedBefore) params.set('updatedBefore', query.updatedBefore);
+    return params.toString();
+  }
+
+  async search(wsId: string, query: string | SearchQueryDto): Promise<SearchResultItem[]> {
+    if (typeof query === 'string') {
+      return this.request<SearchResultItem[]>(
+        `/workspaces/${wsId}/search?q=${encodeURIComponent(query)}`,
+      );
+    }
+    const qs = this.buildSearchParams(query);
+    return this.request<SearchResultItem[]>(`/workspaces/${wsId}/search${qs ? `?${qs}` : ''}`);
+  }
+
+  async searchAllWorkspaces(query: SearchQueryDto): Promise<SearchResultItem[]> {
+    const qs = this.buildSearchParams(query);
+    return this.request<SearchResultItem[]>(`/search${qs ? `?${qs}` : ''}`);
   }
 
   async exportDoc(docId: string, format: string): Promise<Blob> {
@@ -619,18 +656,51 @@ export class ApiClient {
 
   async getWorkspaceAttachments(
     wsId: string,
-    query?: {
-      search?: string;
-      limit?: number;
-      offset?: number;
-    },
+    query?: WorkspaceAttachmentQueryDto,
   ): Promise<AttachmentDto[]> {
     const params = new URLSearchParams();
     if (query?.search) params.append('search', query.search);
+    if (query?.category && query.category !== 'all') params.append('category', query.category);
+    if (query?.scope && query.scope !== 'all') params.append('scope', query.scope);
+    if (query?.uploaderId) params.append('uploaderId', query.uploaderId);
     if (query?.limit !== undefined) params.append('limit', String(query.limit));
     if (query?.offset !== undefined) params.append('offset', String(query.offset));
     const qs = params.toString() ? `?${params.toString()}` : '';
     return this.request<AttachmentDto[]>(`/workspaces/${wsId}/attachments${qs}`);
+  }
+
+  async listWorkspaceTemplates(wsId: string): Promise<WorkspaceTemplateDto[]> {
+    return this.request<WorkspaceTemplateDto[]>(`/workspaces/${wsId}/templates`);
+  }
+
+  async createWorkspaceTemplate(
+    wsId: string,
+    dto: CreateWorkspaceTemplateDto,
+  ): Promise<WorkspaceTemplateDto> {
+    return this.request<WorkspaceTemplateDto>(`/workspaces/${wsId}/templates`, {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+  }
+
+  async updateWorkspaceTemplate(
+    wsId: string,
+    templateId: string,
+    dto: UpdateWorkspaceTemplateDto,
+  ): Promise<WorkspaceTemplateDto> {
+    return this.request<WorkspaceTemplateDto>(`/workspaces/${wsId}/templates/${templateId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(dto),
+    });
+  }
+
+  async deleteWorkspaceTemplate(
+    wsId: string,
+    templateId: string,
+  ): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/workspaces/${wsId}/templates/${templateId}`, {
+      method: 'DELETE',
+    });
   }
 
   async deleteAttachment(attId: string): Promise<{ success: boolean }> {

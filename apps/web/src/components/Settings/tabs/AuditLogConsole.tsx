@@ -8,7 +8,6 @@ import {
   FileText,
   ChevronLeft,
   ChevronRight,
-  AlertCircle,
   Code,
   Copy,
   Check,
@@ -24,6 +23,18 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 
 interface AuditLogConsoleProps {
   workspaceId?: string;
+}
+
+function isKbStoreOnline(): boolean {
+  const storeAny = kbStore as unknown as { isOnline?: () => boolean };
+  if (typeof storeAny.isOnline === 'function') {
+    return storeAny.isOnline();
+  }
+  return Boolean(
+    apiClient.getToken() &&
+      !kbStore.getIsDemoMode() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false),
+  );
 }
 
 const ACTION_LABELS: Record<string, { label: string; color: string; bg: string; border: string }> = {
@@ -57,6 +68,7 @@ const ACTION_LABELS: Record<string, { label: string; color: string; bg: string; 
 
 export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId }) => {
   const currentWsId = workspaceId || kbStore.getActiveWorkspace()?.id;
+  const isOnline = isKbStoreOnline();
   const [logs, setLogs] = useState<AuditLogDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -72,6 +84,13 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
   const fetchLogs = useCallback(
     async (currentPage: number, actionFilter: string) => {
       if (!currentWsId) return;
+      if (!isKbStoreOnline()) {
+        setLogs([]);
+        setHasMore(false);
+        setErrorMsg('');
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setErrorMsg('');
       try {
@@ -84,10 +103,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
           limit: pageSize + 1,
           offset,
         };
-        const result =
-          !kbStore.getIsDemoMode() && apiClient.getToken()
-            ? await apiClient.getAuditLogs(currentWsId, query)
-            : await kbStore.getAuditLogs(currentWsId, query);
+        const result = await apiClient.getAuditLogs(currentWsId, query);
 
         if (result.length > pageSize) {
           setHasMore(true);
@@ -271,37 +287,61 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         </div>
       )}
 
-      {/* Main Table */}
-      <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left text-xs">
-            <thead className="bg-[var(--nt-surface)] border-b border-[var(--nt-line)] text-[var(--nt-muted)] font-medium select-none">
-              <tr className="whitespace-nowrap">
-                <th className="py-2.5 px-3.5 whitespace-nowrap">时间</th>
-                <th className="py-2.5 px-3.5 whitespace-nowrap">操作者</th>
-                <th className="py-2.5 px-3.5 whitespace-nowrap">事件类型</th>
-                <th className="py-2.5 px-3.5 whitespace-nowrap">目标资源 / 页面</th>
-                <th className="py-2.5 px-3.5 whitespace-nowrap">IP 地址</th>
-                <th className="py-2.5 px-3.5 text-right whitespace-nowrap">详情</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--nt-line)] text-[var(--nt-ink)]">
-              {loading && logs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-[var(--nt-subtle)]">
-                    <RefreshCw size={18} className="animate-spin mx-auto mb-2 text-[var(--nt-accent)]" />
-                    正在拉取空间审计流水...
-                  </td>
+      {/* Main Table or Clean Empty State */}
+      {loading && logs.length === 0 ? (
+        <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl py-12 px-6 text-center text-xs text-[var(--nt-subtle)]">
+          <RefreshCw size={20} className="animate-spin mx-auto mb-2.5 text-[var(--nt-accent)]" />
+          <p>正在拉取空间审计流水...</p>
+        </div>
+      ) : logs.length === 0 ? (
+        <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
+          <div className="py-12 px-6 text-center text-xs text-[var(--nt-muted)]">
+            <Shield size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-[var(--nt-subtle)]" />
+            {!isOnline ? (
+              <>
+                <p className="font-medium text-[var(--nt-ink)]">本地离线体验模式</p>
+                <p className="mt-1 text-[var(--nt-subtle)]">
+                  当前为本地离线体验模式，启动后端服务后即可查看真实空间存储与操作审计流水
+                </p>
+              </>
+            ) : (
+              <p className="text-[var(--nt-subtle)]">当前筛选条件下暂无审计操作流水</p>
+            )}
+          </div>
+          {page > 1 && (
+            <div className="flex items-center justify-between px-4 py-2 bg-[var(--nt-surface)] border-t border-[var(--nt-line)] text-xs text-[var(--nt-muted)]">
+              <span>第 {page} 页</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handlePrevPage}
+                  disabled={page <= 1 || loading}
+                  className="p-1 rounded border border-[var(--nt-line)] bg-[var(--nt-canvas)] hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title="上一页"
+                  aria-label="上一页"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead className="bg-[var(--nt-surface)] border-b border-[var(--nt-line)] text-[var(--nt-muted)] font-medium select-none">
+                <tr className="whitespace-nowrap">
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">时间</th>
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">操作者</th>
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">事件类型</th>
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">目标资源 / 页面</th>
+                  <th className="py-2.5 px-3.5 whitespace-nowrap">IP 地址</th>
+                  <th className="py-2.5 px-3.5 text-right whitespace-nowrap">详情</th>
                 </tr>
-              ) : logs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-[var(--nt-subtle)]">
-                    <AlertCircle size={18} className="mx-auto mb-2 text-[var(--nt-subtle)]" />
-                    当前筛选条件下暂无审计操作流水
-                  </td>
-                </tr>
-              ) : (
-                logs.map((log) => {
+              </thead>
+              <tbody className="divide-y divide-[var(--nt-line)] text-[var(--nt-ink)]">
+                {logs.map((log) => {
                   const meta = ACTION_LABELS[log.action] || {
                     label: log.action,
                     color: 'text-[var(--nt-ink)]',
@@ -389,42 +429,42 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </tbody>
+            </table>
+          </div>
 
-        {/* Pagination Bar */}
-        <div className="flex items-center justify-between px-4 py-2 bg-[var(--nt-surface)] border-t border-[var(--nt-line)] text-xs text-[var(--nt-muted)]">
-          <div>
-            <span>第 {page} 页</span>
-            {logs.length > 0 && <span className="ml-1">（展示 {logs.length} 条记录）</span>}
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handlePrevPage}
-              disabled={page <= 1 || loading}
-              className="p-1 rounded border border-[var(--nt-line)] bg-[var(--nt-canvas)] hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              title="上一页"
-              aria-label="上一页"
-            >
-              <ChevronLeft size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={handleNextPage}
-              disabled={!hasMore || loading}
-              className="p-1 rounded border border-[var(--nt-line)] bg-[var(--nt-canvas)] hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              title="下一页"
-              aria-label="下一页"
-            >
-              <ChevronRight size={14} />
-            </button>
+          {/* Pagination Bar */}
+          <div className="flex items-center justify-between px-4 py-2 bg-[var(--nt-surface)] border-t border-[var(--nt-line)] text-xs text-[var(--nt-muted)]">
+            <div>
+              <span>第 {page} 页</span>
+              {logs.length > 0 && <span className="ml-1">（展示 {logs.length} 条记录）</span>}
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handlePrevPage}
+                disabled={page <= 1 || loading}
+                className="p-1 rounded border border-[var(--nt-line)] bg-[var(--nt-canvas)] hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="上一页"
+                aria-label="上一页"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={handleNextPage}
+                disabled={!hasMore || loading}
+                className="p-1 rounded border border-[var(--nt-line)] bg-[var(--nt-canvas)] hover:bg-[var(--nt-hover)] text-[var(--nt-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="下一页"
+                aria-label="下一页"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* JSON Details Dialog */}
       <Dialog

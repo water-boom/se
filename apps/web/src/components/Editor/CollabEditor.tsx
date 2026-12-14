@@ -13,6 +13,7 @@ import {
   CommentDto,
   DocPermission,
   UserRole,
+  WorkspaceTemplateDto,
   canResolveComment,
   canViewHistoryOrAudit,
   isAtLeastEdit,
@@ -25,23 +26,78 @@ import { CalloutType } from './extensions/CalloutExtension';
 import { buildContentExtensions } from './extensions';
 import { DocumentOutline, InspectorTab } from '../Outline/DocumentOutline';
 import { markdownToHtml } from './markdownToHtml';
-import { DocumentMetaBar } from './DocumentMetaBar';
+import { DocumentMetaBar, computeReviewAtAfterDays, dateInputToReviewAtIso } from './DocumentMetaBar';
 import { SubpageGallery } from './SubpageGallery';
+import { RelatedTagDocs } from './RelatedTagDocs';
 import { SlashMenu, type SlashAnchor, type SlashCommandItem } from './SlashMenu';
 import { BubbleToolbar } from './BubbleToolbar';
 import { BlockDragHandle } from './BlockDragHandle';
 import { getTopLevelBlockRanges } from './blockReorder';
-import { EditorHeader } from './EditorHeader';
+import { EditorHeader, type LockReviewPreset } from './EditorHeader';
 import { FormattingToolbar } from './FormattingToolbar';
 import { InlineCommentThreadCard } from './InlineCommentPopover';
 import { buildSlashCommands, flattenSlashCommands } from './slashCommands';
 import { useTheme } from '../../stores/themeStore';
 import { CoverPlateArt, COVER_PLATE_OPTIONS } from './coverPlates';
 import { copyTextToClipboard } from '../../lib/clipboard';
+import { formatApiErrorMessage } from '../../lib/errorMessage';
 import { resolveCollabWsUrl } from '../../config/endpoints';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, Button, Input } from '../ui';
 
 export { markdownToHtml };
 export type { SlashCommandItem };
+
+export const READ_FIRST_STORAGE_KEY = 'noter_read_first_mode';
+export const SHOW_TOOLBAR_STORAGE_KEY = 'noter_show_toolbar';
+export const OFFLINE_TEMPLATES_STORAGE_KEY = 'noter_offline_templates';
+export const SAVE_TEMPLATE_CATEGORIES = [
+  '团队规范',
+  '技术方案',
+  '产品需求',
+  '事故复盘',
+  '会议纪要',
+  '其他',
+] as const;
+
+export function getShowToolbarPreference(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    const raw = window.localStorage.getItem(SHOW_TOOLBAR_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setShowToolbarPreference(enabled: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(SHOW_TOOLBAR_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore storage errors in restricted environments
+  }
+}
+
+export function getReadFirstPreference(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    const raw = window.localStorage.getItem(READ_FIRST_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setReadFirstPreference(enabled: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(READ_FIRST_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore storage errors in restricted environments
+  }
+}
 
 const PROVIDER_RETRY_DELAY_MS = 2000;
 const COPY_FEEDBACK_DURATION_MS = 1500;
@@ -64,6 +120,7 @@ export interface CollabEditorProps {
   ydoc?: Y.Doc;
   provider?: HocuspocusProvider;
   readOnly?: boolean;
+  initialEditMode?: boolean;
   isFavorite?: boolean;
   workspaceName?: string;
   isSidebarOpen?: boolean;
@@ -85,10 +142,12 @@ export interface CollabEditorProps {
   onInspectorDrawerChange?: (tab: InspectorTab | null) => void;
   onDismissRequestedInspectorTab?: () => void;
   onCreateSubpage?: () => void;
+  onDuplicateDoc?: () => void;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
   onOpenSearch?: () => void;
   onOpenTemplates?: (parentId?: string | null) => void;
+  onOpenTopology?: () => void;
 }
 
 const defaultWsUrl = resolveCollabWsUrl();
@@ -103,6 +162,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   ydoc: externalDoc,
   provider: externalProvider,
   readOnly: forceReadOnly = false,
+  initialEditMode = false,
   isFavorite = false,
   workspaceName = '团队空间',
   isSidebarOpen = true,
@@ -125,9 +185,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onDismissRequestedInspectorTab,
   onSelectDoc,
   onCreateSubpage,
+  onDuplicateDoc,
   onNavigateHome,
   onOpenSearch,
   onOpenTemplates,
+  onOpenTopology,
 }) => {
   const [internalYdoc, setInternalYdoc] = useState(() => externalDoc || new Y.Doc());
   const [serverReadOnly, setServerReadOnly] = useState(false);
@@ -158,7 +220,22 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     prev: ExtendedDocNode | null;
     next: ExtendedDocNode | null;
   }>(() => kbStore.getAdjacentDocs(docId));
-  const [isViewOnlyMode, setIsViewOnlyMode] = useState(false);
+  const [readFirstEnabled, setReadFirstEnabled] = useState<boolean>(() =>
+    getReadFirstPreference(),
+  );
+  const [isViewOnlyMode, setIsViewOnlyMode] = useState<boolean>(() =>
+    initialEditMode ? false : getReadFirstPreference(),
+  );
+  const prevDocIdRef = useRef(docId);
+
+  useEffect(() => {
+    if (prevDocIdRef.current !== docId) {
+      prevDocIdRef.current = docId;
+      const pref = getReadFirstPreference();
+      setReadFirstEnabled(pref);
+      setIsViewOnlyMode(initialEditMode ? false : pref);
+    }
+  }, [docId, initialEditMode]);
 
   const resolveDocOwnerName = useCallback(() => {
     const doc = kbStore.findDoc(docId);
@@ -174,6 +251,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   const [docOwnerName, setDocOwnerName] = useState<string>(() => resolveDocOwnerName());
 
+  const [docReviewAt, setDocReviewAt] = useState<string | null>(
+    () => kbStore.findDoc(docId)?.reviewAt ?? kbStore.getLockState(docId).reviewAt ?? null,
+  );
+
   useEffect(() => {
     const syncStore = () => {
       const currentNode = kbStore.findDoc(docId);
@@ -183,6 +264,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       setIsRestrictedDoc(Boolean(currentNode?.isRestricted));
       setAdjacentDocs(kbStore.getAdjacentDocs(docId));
       setDocOwnerName(resolveDocOwnerName());
+      setDocReviewAt(currentNode?.reviewAt ?? kbStore.getLockState(docId).reviewAt ?? null);
     };
     syncStore();
     return kbStore.subscribe(syncStore);
@@ -190,7 +272,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   const [lockState, setLockState] = useState<LockState>(() => kbStore.getLockState(docId));
   const [lockReasonInput, setLockReasonInput] = useState('');
+  const [lockReviewPreset, setLockReviewPreset] = useState<LockReviewPreset>('none');
+  const [lockReviewDateInput, setLockReviewDateInput] = useState('');
   const [lockPopoverOpen, setLockPopoverOpen] = useState(false);
+
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [templateTitle, setTemplateTitle] = useState('');
+  const [templateCategory, setTemplateCategory] = useState<string>(SAVE_TEMPLATE_CATEGORIES[0]);
+  const [templateDescription, setTemplateDescription] = useState('');
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [saveTemplateError, setSaveTemplateError] = useState('');
 
   const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [slashMenuPos, setSlashMenuPos] = useState<SlashAnchor | null>(null);
@@ -339,6 +430,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       isDocAdmin(effectivePerm) ||
       currentUserRole === UserRole.OWNER ||
       currentUserRole === UserRole.ADMIN);
+
+  const canSaveAsTemplate =
+    !forceReadOnly &&
+    (currentUserRole === UserRole.EDITOR ||
+      currentUserRole === UserRole.ADMIN ||
+      currentUserRole === UserRole.OWNER);
 
   const canSwitchReadMode =
     !forceReadOnly &&
@@ -664,7 +761,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   }, [docId, internalYdoc, isEditorReadOnly, provider, token]);
 
   const [charCount, setCharCount] = useState<number>(0);
-  const [showFormattingBar, setShowFormattingBar] = useState(false);
+  const [showFormattingBar, setShowFormattingBar] = useState<boolean>(() =>
+    getShowToolbarPreference(),
+  );
+  const isHydratingRef = useRef(false);
   const [isFullWidth, setIsFullWidth] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -782,8 +882,18 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       },
       onUpdate: ({ editor: ed }) => {
         setCharCount(ed.state.doc.textContent.length);
-        const text = ed.getText();
-        if (text !== undefined) kbStore.updateContentMd(docId, text);
+        const canPersistOfflineContent =
+          !isHydratingRef.current &&
+          ed.isEditable &&
+          (seededYdocsRef.current.has(internalYdoc) ||
+            Boolean(provider) ||
+            Boolean(externalProvider) ||
+            ed.getText().trim().length > 0);
+        if (canPersistOfflineContent) {
+          const text = ed.getText();
+          const json = ed.getJSON();
+          if (text !== undefined) kbStore.updateDocContent(docId, text, json);
+        }
 
         if (!ed.isFocused) return;
         const { from } = ed.state.selection;
@@ -970,35 +1080,184 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const seededYdocsRef = useRef<WeakSet<Y.Doc>>(new WeakSet());
 
   useEffect(() => {
-    if (!editor || token || externalProvider || provider) return;
+    if (!editor || externalProvider || provider) return;
+    if (token && kbStore.isOnline()) return;
     if (seededYdocsRef.current.has(internalYdoc)) return;
     if (editor.state.doc.textContent.trim().length > 0) {
       seededYdocsRef.current.add(internalYdoc);
       return;
     }
+    const contentAst = kbStore.getDocContentAst(docId);
     const docNode = kbStore.findDoc(docId);
     const md = docNode?.contentMd?.trim();
-    if (!md) return;
+    const validAst =
+      contentAst &&
+      contentAst.type === 'doc' &&
+      Array.isArray(contentAst.content) &&
+      contentAst.content.length > 0
+        ? contentAst
+        : null;
+    if (!validAst && !md) return;
     seededYdocsRef.current.add(internalYdoc);
+    isHydratingRef.current = true;
+    const wasEditable = editor.isEditable;
     try {
-      const html = mdImporter.render(md);
-      editor.commands.setContent(html, { emitUpdate: false });
+      if (!wasEditable) {
+        editor.setEditable(true, false);
+      }
+      const initialContent = validAst ?? mdImporter.render(md!);
+      editor.commands.setContent(initialContent, { emitUpdate: true });
       setCharCount(editor.state.doc.textContent.length);
     } catch {
-      // Ignore malformed demo markdown fallback
+      // Ignore malformed demo content fallback
+    } finally {
+      if (!wasEditable && !editor.isDestroyed) {
+        editor.setEditable(false, false);
+      }
+      queueMicrotask(() => {
+        isHydratingRef.current = false;
+      });
     }
   }, [editor, docId, internalYdoc, token, externalProvider, provider]);
 
+  useEffect(() => {
+    if (!canSwitchReadMode) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'e'
+      ) {
+        if (
+          lockPopoverOpen ||
+          saveTemplateOpen ||
+          document.querySelector('[role="dialog"]:not(#noter-left-sidebar)')
+        ) {
+          return;
+        }
+        event.preventDefault();
+        setIsViewOnlyMode((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [canSwitchReadMode, lockPopoverOpen, saveTemplateOpen]);
+
   const handleLockConfirm = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    let resolvedReviewAt: string | undefined;
+    if (lockReviewPreset === '30d') {
+      resolvedReviewAt = computeReviewAtAfterDays(30);
+    } else if (lockReviewPreset === '90d') {
+      resolvedReviewAt = computeReviewAtAfterDays(90);
+    } else if (lockReviewPreset === '180d') {
+      resolvedReviewAt = computeReviewAtAfterDays(180);
+    } else if (lockReviewPreset === 'custom') {
+      const iso = dateInputToReviewAtIso(lockReviewDateInput);
+      if (!iso) {
+        toast.error('请选择有效的自定义复审到期日');
+        return;
+      }
+      resolvedReviewAt = iso;
+    }
+
     try {
-      await kbStore.acquireLock(docId, myUserId, currentUser.name, lockReasonInput.trim() || undefined);
+      await kbStore.acquireLock(
+        docId,
+        myUserId,
+        currentUser.name,
+        lockReasonInput.trim() || undefined,
+        resolvedReviewAt,
+      );
       setLockReasonInput('');
-      setLockState({ ...kbStore.getLockState(docId) });
+      setLockReviewPreset('none');
+      setLockReviewDateInput('');
+      const updatedLock = kbStore.getLockState(docId);
+      setLockState({ ...updatedLock });
+      setDocReviewAt(kbStore.findDoc(docId)?.reviewAt ?? updatedLock.reviewAt ?? null);
       setLockPopoverOpen(false);
       toast.success('已开启定稿治理锁定');
     } catch (error) {
       toast.error(`定稿锁定失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    }
+  };
+
+  const handleOpenSaveAsTemplate = () => {
+    setTemplateTitle(localTitle.trim() || title || '未命名模板');
+    setTemplateCategory(SAVE_TEMPLATE_CATEGORIES[0]);
+    setTemplateDescription('');
+    setSaveTemplateError('');
+    setSaveTemplateOpen(true);
+  };
+
+  const handleSaveAsTemplateSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (savingTemplate) return;
+    const cleanTitle = templateTitle.trim();
+    if (!cleanTitle) {
+      setSaveTemplateError('请填写模板名称');
+      return;
+    }
+    const workspaceId = kbStore.findDoc(docId)?.workspaceId || kbStore.getActiveWorkspace()?.id || 'ws-default';
+    if (!kbStore.isOnline()) {
+      setSavingTemplate(true);
+      setSaveTemplateError('');
+      try {
+        const now = new Date().toISOString();
+        const offlineTemplate: WorkspaceTemplateDto = {
+          id: `offline-tpl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          workspaceId,
+          title: cleanTitle,
+          description: templateDescription.trim(),
+          category: templateCategory,
+          icon: docEmoji || kbStore.findDoc(docId)?.icon || null,
+          contentAst: editor?.getJSON() || kbStore.getDocContentAst(docId) || { type: 'doc', content: [] },
+          createdBy: myUserId,
+          creatorName: currentUser.name,
+          createdAt: now,
+          updatedAt: now,
+        };
+        let existing: WorkspaceTemplateDto[] = [];
+        try {
+          const raw = window.localStorage.getItem(OFFLINE_TEMPLATES_STORAGE_KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(parsed)) existing = parsed;
+        } catch {
+          existing = [];
+        }
+        window.localStorage.setItem(
+          OFFLINE_TEMPLATES_STORAGE_KEY,
+          JSON.stringify([offlineTemplate, ...existing]),
+        );
+        setSaveTemplateOpen(false);
+        toast.success('已保存为本地体验模板');
+      } catch {
+        setSaveTemplateError('保存本地体验模板失败，请检查浏览器本地存储空间');
+      } finally {
+        setSavingTemplate(false);
+      }
+      return;
+    }
+
+    setSavingTemplate(true);
+    setSaveTemplateError('');
+    try {
+      await apiClient.createWorkspaceTemplate(workspaceId, {
+        sourceDocId: docId,
+        title: cleanTitle,
+        category: templateCategory,
+        description: templateDescription.trim() || undefined,
+        icon: docEmoji || kbStore.findDoc(docId)?.icon || null,
+      });
+      setSaveTemplateOpen(false);
+      toast.success('已保存为空间模板');
+    } catch (error) {
+      const message = formatApiErrorMessage(error, '保存空间模板失败，请稍后重试');
+      setSaveTemplateError(message);
+      toast.error(message);
+    } finally {
+      setSavingTemplate(false);
     }
   };
 
@@ -1282,6 +1541,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       )}
 
       <EditorHeader
+        docId={docId}
         docEmoji={docEmoji}
         localTitle={localTitle}
         workspaceName={workspaceName}
@@ -1309,7 +1569,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         isFavorite={isFavorite}
         lockPopoverOpen={lockPopoverOpen}
         lockReasonInput={lockReasonInput}
+        lockReviewPreset={lockReviewPreset}
+        lockReviewDateInput={lockReviewDateInput}
         onLockReasonChange={setLockReasonInput}
+        onLockReviewPresetChange={setLockReviewPreset}
+        onLockReviewDateChange={setLockReviewDateInput}
         onToggleSidebar={onToggleSidebar}
         onNavigateHome={onNavigateHome}
         onSelectDoc={onSelectDoc}
@@ -1319,11 +1583,35 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           setLockPopoverOpen((prev) => !prev);
         }}
         onLockConfirm={handleLockConfirm}
-        onCloseLockPopover={() => setLockPopoverOpen(false)}
+        onCloseLockPopover={() => {
+          setLockPopoverOpen(false);
+          setLockReviewPreset('none');
+          setLockReviewDateInput('');
+        }}
         onUnlock={() => void handleUnlock()}
+        canSaveAsTemplate={canSaveAsTemplate}
+        onOpenSaveAsTemplate={handleOpenSaveAsTemplate}
+        canDuplicate={!forceReadOnly && isAtLeastEdit(effectivePerm)}
+        onDuplicateDoc={
+          onDuplicateDoc
+            ? () => {
+                if (editor) {
+                  kbStore.updateDocContent(docId, editor.getText(), editor.getJSON());
+                }
+                onDuplicateDoc();
+              }
+            : undefined
+        }
         onOpenShare={onOpenShare}
         onToggleFavorite={onToggleFavorite}
-        onToggleFormattingBar={() => setShowFormattingBar((prev) => !prev)}
+        onOpenVersions={onOpenVersions ? () => onOpenVersions() : undefined}
+        onToggleFormattingBar={() =>
+          setShowFormattingBar((prev) => {
+            const next = !prev;
+            setShowToolbarPreference(next);
+            return next;
+          })
+        }
         onToggleFullWidth={toggleFullWidth}
         onToggleFocusMode={onToggleFocusMode}
         onToggleTheme={toggleTheme}
@@ -1428,14 +1716,30 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   <Eye size={13} className="text-accent" aria-hidden="true" />
                   <span>当前处于防误触阅读模式，可专注查阅与批注讨论。</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setIsViewOnlyMode(false)}
-                  className="inline-flex items-center gap-1 rounded border border-line-strong bg-surface px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:border-accent-border hover:text-accent"
-                >
-                  <Pencil size={11} />
-                  <span>进入编辑</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-[11px] text-ink-muted hover:text-ink">
+                    <input
+                      type="checkbox"
+                      checked={readFirstEnabled}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setReadFirstEnabled(next);
+                        setReadFirstPreference(next);
+                      }}
+                      className="h-3.5 w-3.5 rounded border-line-strong accent-[var(--nt-accent)]"
+                    />
+                    <span>默认以阅读模式打开已有文档</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsViewOnlyMode(false)}
+                    title="进入编辑 (Ctrl+E)"
+                    className="inline-flex items-center gap-1 rounded border border-line-strong bg-surface px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:border-accent-border hover:text-accent"
+                  >
+                    <Pencil size={11} />
+                    <span>进入编辑</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1444,11 +1748,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               coverGradient={coverGradient}
               localTitle={localTitle}
               isEditorReadOnly={isEditorReadOnly}
+              canEdit={!isEditorReadOnly}
               charCount={charCount}
               isConnected={isConnected}
               isSynced={isSynced}
               lockState={lockState}
               canUnlock={canUnlock}
+              reviewAt={docReviewAt}
               workspaceTags={workspaceTags}
               attachedTagIds={attachedTagIds}
               ownerName={docOwnerName}
@@ -1458,6 +1764,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               onOpenAttachments={onOpenAttachments}
               onOpenVersions={onOpenVersions ? () => onOpenVersions() : undefined}
               onOpenAudit={onOpenAudit}
+              onUpdateReviewAt={(nextReviewAt) => {
+                setDocReviewAt(nextReviewAt);
+                kbStore.updateDocMeta(docId, { reviewAt: nextReviewAt });
+              }}
               onSelectEmoji={handleEmojiSelect}
               onSelectCover={handleCoverSelect}
               onTitleChange={handleTitleChange}
@@ -1563,6 +1873,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               onSelectDoc={onSelectDoc}
               onOpenTemplates={onOpenTemplates ? () => onOpenTemplates(docId) : undefined}
               readOnly={isEditorReadOnly}
+            />
+
+            <RelatedTagDocs
+              docId={docId}
+              onSelectDoc={onSelectDoc}
+              onOpenTopology={onOpenTopology}
             />
 
             {(adjacentDocs.prev || adjacentDocs.next) && onSelectDoc && (
@@ -1752,6 +2068,89 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           />
         );
       })()}
+      <Dialog open={saveTemplateOpen} onOpenChange={(open) => !savingTemplate && setSaveTemplateOpen(open)}>
+        <DialogContent className="max-w-md p-0 overflow-hidden">
+          <div className="border-b border-line bg-surface px-5 py-4 pr-10">
+            <DialogTitle className="text-sm font-semibold text-ink">存为空间模板</DialogTitle>
+            <DialogDescription className="mt-1 text-xs text-ink-muted">
+              将当前文档正文结构沉淀为团队可复用的空间自定义模板。
+            </DialogDescription>
+          </div>
+          <form onSubmit={handleSaveAsTemplateSubmit} className="space-y-3.5 p-5">
+            <div className="space-y-1.5">
+              <label htmlFor="save-tpl-title" className="block text-xs font-medium text-ink-muted">
+                模板名称
+              </label>
+              <Input
+                id="save-tpl-title"
+                type="text"
+                maxLength={80}
+                value={templateTitle}
+                onChange={(e) => setTemplateTitle(e.target.value)}
+                placeholder="输入模板名称"
+                disabled={savingTemplate}
+                required
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="save-tpl-category" className="block text-xs font-medium text-ink-muted">
+                模板分类
+              </label>
+              <select
+                id="save-tpl-category"
+                value={templateCategory}
+                onChange={(e) => setTemplateCategory(e.target.value)}
+                disabled={savingTemplate}
+                className="nt-input h-9 w-full px-2.5 text-xs"
+              >
+                {SAVE_TEMPLATE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="save-tpl-desc" className="block text-xs font-medium text-ink-muted">
+                适用场景描述（可选）
+              </label>
+              <textarea
+                id="save-tpl-desc"
+                rows={2}
+                maxLength={240}
+                value={templateDescription}
+                onChange={(e) => setTemplateDescription(e.target.value)}
+                placeholder="简要说明何时使用该模板及包含的章节结构"
+                disabled={savingTemplate}
+                className="nt-input w-full resize-none px-2.5 py-2 text-xs"
+              />
+            </div>
+
+            {saveTemplateError && (
+              <p role="alert" className="rounded border border-accent-border bg-accent-soft px-3 py-1.5 text-xs text-accent">
+                {saveTemplateError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={savingTemplate}
+                onClick={() => setSaveTemplateOpen(false)}
+              >
+                取消
+              </Button>
+              <Button type="submit" variant="accent" size="sm" disabled={savingTemplate}>
+                {savingTemplate ? '保存中…' : '保存为空间模板'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

@@ -13,11 +13,12 @@ import {
   PanelLeftClose,
   LayoutDashboard,
   LayoutTemplate,
+  Network,
   Filter,
   LogOut,
   X,
 } from 'lucide-react';
-import { WorkspaceSummary } from '@syncnote/shared';
+import { UserRole, WorkspaceSummary } from '@syncnote/shared';
 import { DirectoryTree } from '../Tree/DirectoryTree';
 import { ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
 import { CollabUser } from '../Editor/CollabEditor';
@@ -67,10 +68,12 @@ export interface LeftSidebarProps {
   onOpenSettings: (tab: SettingsTab) => void;
   onNavigateHome: () => void;
   onOpenSearch: () => void;
+  onOpenTopology?: () => void;
   onToggleFocusMode: () => void;
   onSelectTagFilter: (tagId: string) => void;
   onSelectDoc: (docId: string) => void;
   onAddDoc: (parentId: string | null, isRestricted?: boolean) => void;
+  onDuplicateDoc?: (docId: string) => void;
   onOpenTemplates?: (parentId?: string | null) => void;
   onMoveDoc: (
     docId: string,
@@ -83,6 +86,7 @@ export interface LeftSidebarProps {
   onToggleFavorite: (docId: string) => void;
   onToggleLock: (docId: string) => void;
   onToggleRestricted: (docId: string) => void;
+  onOpenShare?: (docId: string) => void;
   onOpenTrash: () => void;
   onLogout: () => void;
   onSplitterMouseDown: (e: React.MouseEvent) => void;
@@ -111,9 +115,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onOpenSettings,
   onNavigateHome,
   onOpenSearch,
+  onOpenTopology,
   onSelectTagFilter,
   onSelectDoc,
   onAddDoc,
+  onDuplicateDoc,
   onOpenTemplates,
   onMoveDoc,
   onRenameDoc,
@@ -121,6 +127,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onToggleFavorite,
   onToggleLock,
   onToggleRestricted,
+  onOpenShare,
   onOpenTrash,
   onLogout,
   onSplitterMouseDown,
@@ -200,6 +207,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   }, [favorites]);
 
   const activeTag = tags.find((t) => t.id === selectedTagFilter);
+  const workspaceDisplayName = activeWorkspace?.name || '研发工坊';
+  const switcherLabel = workspaceDisplayName.startsWith('Noter')
+    ? workspaceDisplayName
+    : `Noter · ${workspaceDisplayName}`;
 
   return (
     <>
@@ -207,7 +218,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         <button
           type="button"
           tabIndex={-1}
-          className="sn-sidebar-backdrop"
+          className={cn(
+            'sn-sidebar-backdrop',
+            isMobileDrawerOpen && 'fixed inset-0 z-40 block bg-black/40',
+          )}
           aria-label="关闭侧边栏"
           onClick={onCloseSidebar}
         />
@@ -223,6 +237,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         style={{ '--sn-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
         className={cn(
           'sn-sidebar-drawer relative flex h-full shrink-0 flex-col justify-between overflow-hidden bg-sidebar z-30',
+          isMobileDrawerOpen && 'fixed inset-y-0 left-0 z-50 h-[100svh] shadow-float',
           isResizing ? 'transition-none select-none' : 'transition-[width] duration-200 ease-out',
           isOpen ? 'border-r border-line' : 'border-r-0',
         )}
@@ -230,20 +245,20 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         <div className="sn-sidebar-drawer-inner flex h-full min-h-0 flex-col justify-between select-none">
           <div className="flex min-h-0 flex-1 flex-col">
             {/* Single Compact 48px Header: Brand + Workspace Switcher + Collapse */}
-            <div className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-line px-3">
+            <div className="flex h-12 shrink-0 items-center justify-between gap-1 border-b border-line px-2.5">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
                     aria-label="Noter 空间切换"
-                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    title={workspaceDisplayName}
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                   >
                     <BrandMark />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1 text-[12.5px] font-semibold tracking-tight text-ink">
-                        <span className="shrink-0">Noter</span>
-                        <span className="text-ink-subtle font-normal truncate">
-                          · {activeWorkspace?.name || '研发工坊'}
+                        <span className="truncate" title={workspaceDisplayName}>
+                          {switcherLabel}
                         </span>
                         <ChevronDown size={11} className="shrink-0 text-ink-subtle" />
                       </div>
@@ -366,6 +381,17 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 </span>
                 <Kbd>Ctrl K</Kbd>
               </button>
+
+              {onOpenTopology && (
+                <button
+                  type="button"
+                  onClick={onOpenTopology}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+                >
+                  <Network size={13.5} className="text-ink-subtle shrink-0" />
+                  <span>知识拓扑图谱</span>
+                </button>
+              )}
             </div>
 
             {/* Scrollable Directory Partition using Radix ScrollArea */}
@@ -424,7 +450,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                               size={13}
                               className={isFavActive ? 'text-accent shrink-0' : 'text-ink-subtle shrink-0'}
                             />
-                            <span className="min-w-0 flex-1 truncate">{fav.title || '无标题知识页'}</span>
+                            <span
+                              className="min-w-0 flex-1 truncate"
+                              title={fav.title || '无标题知识页'}
+                            >
+                              {fav.title || '无标题知识页'}
+                            </span>
                           </button>
                         );
                       })}
@@ -514,8 +545,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   selectedDocId={selectedDocId}
                   currentUserId={currentUser.id}
                   tags={tags}
+                  canEditWorkspace={activeWorkspace?.role !== UserRole.VIEWER}
                   onSelectDoc={onSelectDoc}
                   onAddDoc={onAddDoc}
+                  onDuplicateDoc={onDuplicateDoc}
                   isCreatingDoc={isCreatingDoc}
                   onMoveDoc={onMoveDoc}
                   onRenameDoc={onRenameDoc}
@@ -523,6 +556,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   onToggleFavorite={onToggleFavorite}
                   onToggleLock={onToggleLock}
                   onToggleRestricted={onToggleRestricted}
+                  onOpenShare={onOpenShare}
                 />
               </div>
             </ScrollArea>

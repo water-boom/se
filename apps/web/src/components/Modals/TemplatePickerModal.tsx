@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useId } from 'react';
-import { LayoutTemplate, ArrowRight, Sparkles, Upload } from 'lucide-react';
+import { LayoutTemplate, ArrowRight, Sparkles, Upload, Trash2, Users } from 'lucide-react';
 import MarkdownIt from 'markdown-it';
 import { generateJSON } from '@tiptap/core';
+import { UserRole, WorkspaceTemplateDto } from '@syncnote/shared';
 import { KB_TEMPLATES, KbTemplate } from '../../config/kbTemplates';
+import { apiClient } from '../../services/apiClient';
+import { kbStore } from '../../services/knowledgeBaseStore';
 import { buildContentExtensions } from '../Editor/extensions';
 import { DocEmblemIcon } from '../Editor/emblems';
 import {
@@ -17,11 +20,68 @@ import {
 } from '../ui';
 
 const mdParser = new MarkdownIt({ html: false, breaks: true });
+const OFFLINE_TEMPLATES_STORAGE_KEY = 'noter_offline_templates';
+
+function isKbStoreOnline(): boolean {
+  const storeAny = kbStore as unknown as { isOnline?: () => boolean };
+  if (typeof storeAny.isOnline === 'function') {
+    return storeAny.isOnline();
+  }
+  return Boolean(
+    apiClient.getToken() &&
+      !kbStore.getIsDemoMode() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false),
+  );
+}
+
+function readOfflineTemplates(workspaceId?: string): WorkspaceTemplateDto[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_TEMPLATES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is WorkspaceTemplateDto =>
+        Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string') &&
+        (!workspaceId || !item.workspaceId || item.workspaceId === workspaceId),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function canDeleteWorkspaceTemplate(
+  tpl: Pick<WorkspaceTemplateDto, 'createdBy'>,
+  role?: UserRole,
+  userId?: string,
+): boolean {
+  if (role === UserRole.ADMIN || role === UserRole.OWNER) return true;
+  return role === UserRole.EDITOR && Boolean(userId && tpl.createdBy === userId);
+}
+
+export function workspaceTemplateToKbTemplate(tpl: WorkspaceTemplateDto): KbTemplate {
+  return {
+    id: tpl.id,
+    name: tpl.title,
+    category: tpl.category || '团队模板',
+    description: tpl.description || '团队沉淀的自定义知识模板',
+    defaultTitle: tpl.title,
+    icon: tpl.icon || 'emblem:folio',
+    sections: tpl.creatorName ? [`创建者：${tpl.creatorName}`] : ['团队自定义'],
+    initialAst: tpl.contentAst,
+    contentMd: '',
+  };
+}
 
 export interface TemplatePickerModalProps {
   isOpen: boolean;
   parentTitle?: string | null;
   isCreating?: boolean;
+  workspaceId?: string;
+  currentUserRole?: UserRole;
+  currentUserId?: string;
+  initialCustomTemplates?: WorkspaceTemplateDto[];
   onClose: () => void;
   onSelectTemplate: (template: KbTemplate, customTitle?: string) => void | Promise<void>;
 }
@@ -30,6 +90,10 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
   isOpen,
   parentTitle,
   isCreating = false,
+  workspaceId,
+  currentUserRole,
+  currentUserId,
+  initialCustomTemplates = [],
   onClose,
   onSelectTemplate,
 }) => {
@@ -38,24 +102,97 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
   const [mdFile, setMdFile] = useState<File | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState('');
+  const [customTemplates, setCustomTemplates] = useState<WorkspaceTemplateDto[]>(
+    initialCustomTemplates,
+  );
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [deletingTemplateId, setDeletingTemplateId] = useState<string | null>(null);
   const titleInputId = useId();
   const fileInputId = useId();
 
+  const activeWorkspace = kbStore.getActiveWorkspace();
+  const resolvedWorkspaceId = workspaceId || activeWorkspace?.id;
+  const resolvedRole = currentUserRole ?? activeWorkspace?.role;
+  const resolvedUserId = currentUserId ?? apiClient.getCurrentUser()?.id;
+
   const isImportMode = selectedId === 'import-md';
-  const selectedTemplate =
-    KB_TEMPLATES.find((tpl) => tpl.id === selectedId) || KB_TEMPLATES[0];
+  const selectedCustomTemplate = selectedId.startsWith('custom:')
+    ? customTemplates.find((tpl) => `custom:${tpl.id}` === selectedId) || null
+    : null;
+  const selectedTemplate = selectedCustomTemplate
+    ? workspaceTemplateToKbTemplate(selectedCustomTemplate)
+    : KB_TEMPLATES.find((tpl) => tpl.id === selectedId) || KB_TEMPLATES[0];
 
   useEffect(() => {
-    if (isOpen) {
-      setSelectedId('sop');
-      setCustomTitle('');
-      setMdFile(null);
-      setPreparing(false);
-      setError('');
+    if (!isOpen) return;
+    setSelectedId('sop');
+    setCustomTitle('');
+    setMdFile(null);
+    setPreparing(false);
+    setError('');
+    setDeletingTemplateId(null);
+
+    if (!resolvedWorkspaceId || !apiClient.getToken() || !isKbStoreOnline()) {
+      const offlineTemplates = readOfflineTemplates(resolvedWorkspaceId);
+      setCustomTemplates(
+        offlineTemplates.length > 0 ? offlineTemplates : initialCustomTemplates,
+      );
+      setLoadingTemplates(false);
+      return;
     }
-  }, [isOpen]);
+
+    let active = true;
+    setLoadingTemplates(true);
+    apiClient
+      .listWorkspaceTemplates(resolvedWorkspaceId)
+      .then((list) => {
+        if (active) setCustomTemplates(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (active) setCustomTemplates([]);
+      })
+      .finally(() => {
+        if (active) setLoadingTemplates(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, resolvedWorkspaceId]);
 
   const busy = isCreating || preparing;
+
+  const handleDeleteCustomTemplate = async (
+    event: React.MouseEvent,
+    tpl: WorkspaceTemplateDto,
+  ) => {
+    event.stopPropagation();
+    if (!resolvedWorkspaceId || deletingTemplateId) return;
+    setDeletingTemplateId(tpl.id);
+    setError('');
+    try {
+      if (!apiClient.getToken() || !isKbStoreOnline()) {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          const remaining = readOfflineTemplates().filter((item) => item.id !== tpl.id);
+          window.localStorage.setItem(OFFLINE_TEMPLATES_STORAGE_KEY, JSON.stringify(remaining));
+        }
+        setCustomTemplates((prev) => prev.filter((item) => item.id !== tpl.id));
+        if (selectedId === `custom:${tpl.id}`) {
+          setSelectedId('sop');
+        }
+        return;
+      }
+      await apiClient.deleteWorkspaceTemplate(resolvedWorkspaceId, tpl.id);
+      setCustomTemplates((prev) => prev.filter((item) => item.id !== tpl.id));
+      if (selectedId === `custom:${tpl.id}`) {
+        setSelectedId('sop');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '删除团队模板失败，请重试');
+    } finally {
+      setDeletingTemplateId(null);
+    }
+  };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -138,7 +275,10 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
             />
           </div>
 
-          <ScrollArea className="max-h-[380px] overscroll-contain px-5 py-4">
+          <ScrollArea
+            className="max-h-[380px] overscroll-contain"
+            viewportClassName="max-h-[380px] px-5 py-4"
+          >
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {KB_TEMPLATES.map((tpl) => {
                 const active = tpl.id === selectedId;
@@ -237,6 +377,96 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
                 </div>
               </button>
             </div>
+
+            {/* 团队自定义模板 */}
+            {(loadingTemplates || customTemplates.length > 0 || resolvedWorkspaceId) && (
+              <div className="mt-5 space-y-2.5 border-t border-line pt-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <Users size={13} className="text-accent" aria-hidden="true" />
+                    <span>团队自定义模板</span>
+                    <Badge variant="neutral" className="px-1.5 py-0 text-[10px]">
+                      {customTemplates.length}
+                    </Badge>
+                  </div>
+                  {loadingTemplates && (
+                    <span className="text-[11px] text-ink-subtle">加载中…</span>
+                  )}
+                </div>
+
+                {customTemplates.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {customTemplates.map((tpl) => {
+                      const customKey = `custom:${tpl.id}`;
+                      const active = selectedId === customKey;
+                      const canDelete = canDeleteWorkspaceTemplate(tpl, resolvedRole, resolvedUserId);
+                      return (
+                        <div
+                          key={tpl.id}
+                          className={`group relative flex flex-col justify-between rounded-lg border transition-all ${
+                            active
+                              ? 'border-accent bg-accent-soft/60 shadow-ambient'
+                              : 'border-line bg-surface hover:border-line-strong hover:bg-hover'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              setSelectedId(customKey);
+                              setError('');
+                            }}
+                            className="flex h-full w-full flex-col justify-between rounded-lg p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            <div>
+                              <div className="mb-2 flex items-center justify-between gap-2 pr-6">
+                                <span
+                                  className={`inline-flex h-8 w-8 items-center justify-center rounded-md border ${
+                                    active
+                                      ? 'border-accent-border bg-accent-soft text-accent'
+                                      : 'border-line bg-subtle text-ink-muted'
+                                  }`}
+                                >
+                                  <DocEmblemIcon icon={tpl.icon || 'emblem:folio'} size={15} />
+                                </span>
+                                <Badge variant={active ? 'accent' : 'neutral'} className="text-[10.5px]">
+                                  {tpl.category || '团队模板'}
+                                </Badge>
+                              </div>
+                              <div className="text-[13.5px] font-semibold text-ink">{tpl.title}</div>
+                              <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-ink-muted">
+                                {tpl.description || '团队沉淀的自定义知识模板'}
+                              </p>
+                            </div>
+
+                            <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/70 pt-2 text-[10.5px] text-ink-subtle">
+                              <span>创建者：{tpl.creatorName || '团队成员'}</span>
+                            </div>
+                          </button>
+
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={(e) => void handleDeleteCustomTemplate(e, tpl)}
+                              disabled={deletingTemplateId === tpl.id}
+                              aria-label={`删除团队模板 ${tpl.title}`}
+                              title="删除团队模板"
+                              className="absolute right-2.5 top-2.5 rounded p-1 text-ink-subtle transition-colors hover:bg-rose-500/10 hover:text-rose-600 disabled:opacity-40 dark:hover:text-rose-400"
+                            >
+                              <Trash2 size={12.5} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : !loadingTemplates ? (
+                  <p className="rounded-md border border-dashed border-line bg-surface px-3 py-2.5 text-[11.5px] text-ink-subtle">
+                    暂无团队自定义模板，可在文档右上角菜单中将常用页面「保存为模板」。
+                  </p>
+                ) : null}
+              </div>
+            )}
 
             {isImportMode && (
               <div className="mt-3 rounded-lg border border-line bg-subtle/60 p-3">

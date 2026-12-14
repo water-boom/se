@@ -1,4 +1,4 @@
-import type { DocumentTreeNode, SharePermission } from '@syncnote/shared';
+import type { DocumentTreeNode, ShareItemDto } from '@syncnote/shared';
 
 export interface ExtendedDocNode extends Omit<DocumentTreeNode, 'children' | 'tags'> {
   contentMd?: string;
@@ -23,17 +23,7 @@ export interface TrashItem {
   deletedAt: string;
 }
 
-export interface DocShareItem {
-  id: string;
-  docId: string;
-  shareToken: string;
-  permission: SharePermission;
-  allowExport: boolean;
-  disableCopy?: boolean;
-  hasPassword: boolean;
-  expiresAt: string | null;
-  createdAt: string;
-}
+export type DocShareItem = ShareItemDto;
 
 export interface LockState {
   docId: string;
@@ -42,6 +32,7 @@ export interface LockState {
   lockedByName: string | null;
   lockedAt: string | null;
   lockReason: string | null;
+  reviewAt?: string | null;
 }
 
 export interface TagItem {

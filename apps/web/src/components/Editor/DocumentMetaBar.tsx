@@ -1,21 +1,53 @@
 import React, { useState } from 'react';
-import { Image as ImageIcon, Tag as TagIcon, Plus, X, Lock, Unlock, Paperclip, History, Clock, ShieldAlert } from 'lucide-react';
+import {
+  Image as ImageIcon,
+  Tag as TagIcon,
+  Plus,
+  X,
+  Lock,
+  Unlock,
+  ShieldAlert,
+  CalendarClock,
+  AlertCircle,
+} from 'lucide-react';
 import { TagItem, LockState } from '../../services/knowledgeBaseStore';
+import { isDocReviewDue } from '../Dashboard/dashboardInsights';
 import { COVER_PLATE_OPTIONS } from './coverPlates';
 import { GEOMETRIC_EMBLEMS, DocEmblemIcon } from './emblems';
 import { Button, Badge, Popover, PopoverTrigger, PopoverContent } from '../ui';
 import { cn } from '../../lib/utils';
+
+export function formatReviewAtDate(reviewAt: string | null | undefined): string {
+  if (!reviewAt) return '';
+  const parsed = new Date(reviewAt);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toISOString().slice(0, 10);
+}
+
+export function computeReviewAtAfterDays(days: number, nowMs = Date.now()): string {
+  return new Date(nowMs + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function dateInputToReviewAtIso(dateValue: string): string | null {
+  const trimmed = dateValue.trim();
+  if (!trimmed) return null;
+  const parsed = new Date(`${trimmed}T23:59:59.000Z`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+}
 
 export interface DocumentMetaBarProps {
   docEmoji: string;
   coverGradient: string | null;
   localTitle: string;
   isEditorReadOnly: boolean;
+  canEdit?: boolean;
   charCount: number;
   isConnected: boolean;
   isSynced: boolean;
   lockState: LockState;
   canUnlock: boolean;
+  reviewAt?: string | null;
   workspaceTags: TagItem[];
   attachedTagIds: string[];
   ownerName?: string;
@@ -25,6 +57,7 @@ export interface DocumentMetaBarProps {
   onOpenAttachments?: () => void;
   onOpenVersions?: () => void;
   onOpenAudit?: () => void;
+  onUpdateReviewAt?: (reviewAt: string | null) => void;
   showEmojiPicker?: boolean;
   showCoverPicker?: boolean;
   onToggleEmojiPicker?: (e: React.MouseEvent) => void;
@@ -49,20 +82,19 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   coverGradient,
   localTitle,
   isEditorReadOnly,
+  canEdit,
   charCount,
   isConnected,
   isSynced,
   lockState,
   canUnlock,
+  reviewAt,
   workspaceTags,
   attachedTagIds,
   ownerName = '当前协作者',
   workspaceName,
   isRestricted = false,
-  canViewHistory = false,
-  onOpenAttachments,
-  onOpenVersions,
-  onOpenAudit,
+  onUpdateReviewAt,
   onSelectEmoji,
   onSelectCover,
   onTitleChange,
@@ -78,9 +110,16 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   const [emblemOpen, setEmblemOpen] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
   const [tagOpen, setTagOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [tagName, setTagName] = useState('');
   const [tagError, setTagError] = useState('');
   const [savingTag, setSavingTag] = useState(false);
+
+  const effectiveReviewAt = reviewAt !== undefined ? reviewAt : lockState.reviewAt;
+  const reviewDateStr = formatReviewAtDate(effectiveReviewAt);
+  const isReviewOverdue = isDocReviewDue(effectiveReviewAt);
+  const canEditReview =
+    (canEdit ?? !isEditorReadOnly) && !lockState.isLocked && Boolean(onUpdateReviewAt);
 
   const attachedTags = workspaceTags.filter((t) => attachedTagIds.includes(t.id));
   const availableTags = workspaceTags.filter((t) => !attachedTagIds.includes(t.id));
@@ -416,43 +455,89 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
           </span>
         </div>
 
-        {(onOpenAttachments || (canViewHistory && (onOpenVersions || onOpenAudit))) && (
-          <div className="flex min-h-[24px] flex-wrap items-center gap-2 sm:col-span-2 pt-0.5">
-            <span className="w-11 shrink-0 text-[11.5px] text-ink-subtle">资产</span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {onOpenAttachments && (
-                <button
-                  type="button"
-                  onClick={onOpenAttachments}
-                  className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-muted transition-colors hover:border-accent-border hover:text-ink"
-                >
-                  <Paperclip size={11} />
-                  <span>文档附件资产</span>
-                </button>
-              )}
-              {canViewHistory && onOpenVersions && (
-                <button
-                  type="button"
-                  onClick={onOpenVersions}
-                  className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-muted transition-colors hover:border-accent-border hover:text-ink"
-                >
-                  <History size={11} />
-                  <span>历史快照与对比</span>
-                </button>
-              )}
-              {canViewHistory && onOpenAudit && (
-                <button
-                  type="button"
-                  onClick={onOpenAudit}
-                  className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-muted transition-colors hover:border-accent-border hover:text-ink"
-                >
-                  <Clock size={11} />
-                  <span>修改记录轨迹</span>
-                </button>
-              )}
-            </div>
+        <div className="flex min-h-[24px] items-center gap-3.5">
+          <span className="flex w-11 shrink-0 items-center gap-1 text-[11.5px] text-ink-subtle">
+            <CalendarClock size={11} />
+            <span>复审</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {reviewDateStr ? (
+              <Badge
+                variant="neutral"
+                className={cn(
+                  'gap-1 py-0.5 text-[11px]',
+                  isReviewOverdue
+                    ? 'border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                    : 'border border-line bg-subtle text-ink-muted',
+                )}
+              >
+                {isReviewOverdue && <AlertCircle size={10} />}
+                <span>
+                  {isReviewOverdue
+                    ? `已到复审期 · ${reviewDateStr}`
+                    : `下次复审 · ${reviewDateStr}`}
+                </span>
+              </Badge>
+            ) : (
+              !canEditReview && (
+                <span className="text-[11px] text-ink-subtle">未设定</span>
+              )
+            )}
+
+            {canEditReview && (
+              <Popover open={reviewOpen} onOpenChange={setReviewOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-dashed border-line px-1.5 py-0.5 text-[11px] text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
+                  >
+                    <CalendarClock size={10} />
+                    <span>{reviewDateStr ? '调整' : '设置复审'}</span>
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
+                  <div className="text-[11px] font-medium text-ink">设置知识复审到期日</div>
+                  <input
+                    type="date"
+                    aria-label="复审到期日"
+                    value={reviewDateStr}
+                    onChange={(event) => {
+                      const nextIso = dateInputToReviewAtIso(event.target.value);
+                      onUpdateReviewAt?.(nextIso);
+                    }}
+                    className="nt-input h-8 w-full px-2 text-xs"
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {([30, 90, 180] as const).map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() => {
+                          onUpdateReviewAt?.(computeReviewAtAfterDays(days));
+                          setReviewOpen(false);
+                        }}
+                        className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-muted transition-colors hover:border-accent-border hover:text-accent"
+                      >
+                        +{days}天
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateReviewAt?.(null);
+                        setReviewOpen(false);
+                      }}
+                      className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-subtle transition-colors hover:text-ink"
+                    >
+                      清除
+                    </button>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
           </div>
-        )}
+        </div>
+
       </section>
     </div>
   );

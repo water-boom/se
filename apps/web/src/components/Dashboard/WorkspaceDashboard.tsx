@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  Activity,
+  AlertCircle,
   BookOpen,
   Users,
   ShieldCheck,
@@ -15,21 +17,62 @@ import {
   Moon,
   Lock,
   LayoutTemplate,
+  Network,
   Tag as TagIcon,
   ScrollText,
   Trash2,
   Star,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { AuditLogDto, UserRole, WorkspaceTemplateDto } from '@syncnote/shared';
 import { kbStore, ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
 import { countDescendantsInTree } from '../../services/store/treeHelpers';
 import { apiClient } from '../../services/apiClient';
 import { KB_TEMPLATES, KbTemplate } from '../../config/kbTemplates';
+import { workspaceTemplateToKbTemplate } from '../Modals/TemplatePickerModal';
 import { SettingsTab } from '../Settings/SettingsModal';
 import { DocEmblemIcon } from '../Editor/emblems';
 import { useTheme } from '../../stores/themeStore';
 import { Button, Card, Badge, ScrollArea, Tooltip, TooltipTrigger, TooltipContent } from '../ui';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
+import {
+  STALE_DOC_DAYS,
+  computeKnowledgeHealth,
+  formatTeamActivityEntry,
+  isDocReviewDue,
+  isDocStale,
+} from './dashboardInsights';
+
+const OFFLINE_TEMPLATES_STORAGE_KEY = 'noter_offline_templates';
+
+function isKbStoreOnline(): boolean {
+  const storeAny = kbStore as unknown as { isOnline?: () => boolean };
+  if (typeof storeAny.isOnline === 'function') {
+    return storeAny.isOnline();
+  }
+  return Boolean(
+    apiClient.getToken() &&
+      !kbStore.getIsDemoMode() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false),
+  );
+}
+
+function readOfflineTemplates(workspaceId?: string): WorkspaceTemplateDto[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_TEMPLATES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is WorkspaceTemplateDto =>
+        Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string') &&
+        (!workspaceId || !item.workspaceId || item.workspaceId === workspaceId),
+    );
+  } catch {
+    return [];
+  }
+}
 
 export interface WorkspaceDashboardProps {
   onCreateRootDoc?: () => void;
@@ -37,6 +80,7 @@ export interface WorkspaceDashboardProps {
   onOpenSettings?: (tab?: SettingsTab) => void;
   onOpenSearch?: () => void;
   onOpenTemplates?: () => void;
+  onOpenTopology?: () => void;
   onOpenTrash?: () => void;
   onCreateFromTemplate?: (template: KbTemplate) => void;
   onToggleSidebar?: () => void;
@@ -49,6 +93,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   onOpenSettings,
   onOpenSearch,
   onOpenTemplates,
+  onOpenTopology,
   onOpenTrash,
   onCreateFromTemplate,
   onToggleSidebar,
@@ -63,7 +108,9 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const [favorites, setFavorites] = useState<ExtendedDocNode[]>(() => [...kbStore.getFavorites()]);
   const [tags, setTags] = useState<TagItem[]>(() => [...kbStore.getTags()]);
   const [selectedTagId, setSelectedTagId] = useState<string>('');
-  const [onlyLockedDirectory, setOnlyLockedDirectory] = useState(false);
+  const [catalogStatusFilter, setCatalogStatusFilter] = useState<'all' | 'locked' | 'stale' | 'untagged'>('all');
+  const [recentActivities, setRecentActivities] = useState<AuditLogDto[]>([]);
+  const [customTemplates, setCustomTemplates] = useState<WorkspaceTemplateDto[]>([]);
   const [membersCount, setMembersCount] = useState<number>(() => {
     const ws = kbStore.getActiveWorkspace();
     if (!ws) return 1;
@@ -73,6 +120,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const [storageUsed, setStorageUsed] = useState<string>('0 MB');
   const [storagePercentage, setStoragePercentage] = useState<number>(0);
   const [isCreatingRoot, setIsCreatingRoot] = useState(false);
+  const isAdminOrOwner =
+    activeWorkspace?.role === UserRole.OWNER || activeWorkspace?.role === UserRole.ADMIN;
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -103,25 +152,45 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     setStorageUsed('0 MB');
     setStoragePercentage(0);
     setSelectedTagId('');
-    setOnlyLockedDirectory(false);
+    setCatalogStatusFilter('all');
+    setRecentActivities([]);
+    setCustomTemplates([]);
 
-    if (activeWorkspace?.id && apiClient.getToken() && !kbStore.getIsDemoMode()) {
-      kbStore
-        .getStorageStats(activeWorkspace.id)
-        .then((stats) => {
-          if (!active) return;
-          const mb = (stats.totalBytes / (1024 * 1024)).toFixed(1);
-          setStorageUsed(`${mb} MB`);
-          setStoragePercentage(stats.usedPercentage);
+    if (activeWorkspace?.id && apiClient.getToken() && isKbStoreOnline()) {
+      apiClient
+        .listWorkspaceTemplates(activeWorkspace.id)
+        .then((list) => {
+          if (active) setCustomTemplates(Array.isArray(list) ? list : []);
         })
         .catch(() => {});
+
+      if (isAdminOrOwner) {
+        kbStore
+          .getStorageStats(activeWorkspace.id)
+          .then((stats) => {
+            if (!active) return;
+            const mb = (stats.totalBytes / (1024 * 1024)).toFixed(1);
+            setStorageUsed(`${mb} MB`);
+            setStoragePercentage(stats.usedPercentage);
+          })
+          .catch(() => {});
+
+        apiClient
+          .getAuditLogs(activeWorkspace.id, { limit: 6 })
+          .then((logs) => {
+            if (active) setRecentActivities(logs);
+          })
+          .catch(() => {});
+      }
+    } else {
+      setCustomTemplates(readOfflineTemplates(activeWorkspace?.id));
     }
 
     return () => {
       active = false;
       unsub();
     };
-  }, [activeWorkspace?.id]);
+  }, [activeWorkspace?.id, isAdminOrOwner]);
 
   const handleCreateRootDoc = async () => {
     if (isCreatingRoot || activeWorkspace?.role === 'VIEWER') return;
@@ -227,14 +296,21 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     return map;
   }, [allDocs]);
 
+  const healthSummary = useMemo(() => computeKnowledgeHealth(allDocs), [allDocs]);
+
   const displayedCatalogDocs = useMemo(() => {
-    if (!selectedTagId && !onlyLockedDirectory) return rootDocs;
+    if (!selectedTagId && catalogStatusFilter === 'all') return rootDocs;
     return allDocs.filter((doc) => {
       if (selectedTagId && !(doc.tags || []).includes(selectedTagId)) return false;
-      if (onlyLockedDirectory && !doc.isLocked) return false;
+      if (catalogStatusFilter === 'locked' && !doc.isLocked) return false;
+      if (catalogStatusFilter === 'stale' && (doc.isLocked || isDocReviewDue(doc.reviewAt) || !isDocStale(doc.updatedAt))) return false;
+      if (catalogStatusFilter === 'untagged' && (doc.tags?.length || 0) > 0) return false;
       return true;
     });
-  }, [allDocs, rootDocs, selectedTagId, onlyLockedDirectory]);
+  }, [allDocs, rootDocs, selectedTagId, catalogStatusFilter]);
+
+  const onlyLockedDirectory = catalogStatusFilter === 'locked';
+  const hasActiveCatalogFilter = Boolean(selectedTagId) || catalogStatusFilter !== 'all';
 
   const structuredTemplates = useMemo(
     () => KB_TEMPLATES.filter((t) => t.id !== 'blank'),
@@ -255,7 +331,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       unit: '篇',
       icon: ShieldCheck,
       hint: lockedDocs.length > 0 ? '点击筛选查看已定稿文档' : '定稿锁定后集中呈现于此',
-      action: () => setOnlyLockedDirectory((prev) => !prev),
+      action: () => setCatalogStatusFilter((prev) => (prev === 'locked' ? 'all' : 'locked')),
     },
     {
       label: '协作成员与角色',
@@ -267,10 +343,12 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     },
     {
       label: '共享附件与配额',
-      value: storageUsed,
+      value: isAdminOrOwner ? storageUsed : '文件库',
       unit: '',
       icon: HardDrive,
-      hint: `已用配额 ${storagePercentage.toFixed(1)}% · 查看空间资产`,
+      hint: isAdminOrOwner
+        ? `已用 ${storagePercentage.toFixed(1)}% · 查看空间资产`
+        : '点击浏览空间内文档附件',
       action: () => onOpenSettings?.('storage'),
     },
   ];
@@ -378,9 +456,9 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   {getGreeting()}，{currentUser?.username || '协作者'} · {activeWorkspace?.name || '团队空间'}
                 </span>
               </div>
-              <h1 className="font-serif-editorial text-[clamp(24px,2.5vw,32px)] font-semibold leading-[1.34] tracking-[-0.02em] text-ink">
+              <h1 className="font-serif-editorial text-[clamp(21px,2.4vw,32px)] font-semibold leading-[1.34] tracking-[-0.02em] text-ink">
                 组织沉淀、目录导航与
-                <span className="text-accent">定稿级团队知识库。</span>
+                <span className="inline-block whitespace-nowrap text-accent">定稿级团队知识库。</span>
               </h1>
               <p className="mt-2.5 text-[13px] leading-relaxed text-ink-muted">
                 按结构化目录浏览团队规范与方案，通过定稿治理锁标识权威版本，在空间内安全共享附件资产并按需外链发布。
@@ -407,15 +485,10 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                     <span>全局检索</span>
                   </Button>
                 )}
-                {onOpenSettings && (
-                  <Button
-                    variant="ghost"
-                    size="lg"
-                    onClick={() => onOpenSettings('storage')}
-                    className="text-ink-muted"
-                  >
-                    <HardDrive size={14} />
-                    <span>附件与存储</span>
+                {onOpenTopology && (
+                  <Button variant="outline" size="lg" onClick={onOpenTopology}>
+                    <Network size={14} className="text-accent" />
+                    <span>知识拓扑图谱</span>
                   </Button>
                 )}
               </div>
@@ -462,9 +535,9 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       className={action ? 'text-ink-subtle transition-colors group-hover:text-accent' : 'text-ink-subtle'}
                     />
                   </div>
-                  <div className="font-mono-tabular mt-2.5 text-2xl font-bold tracking-tight text-ink">
-                    {value}
-                    {unit && <span className="ml-1.5 text-xs font-normal text-ink-muted">{unit}</span>}
+                  <div className="font-mono-tabular mt-2.5 flex items-baseline gap-1 text-2xl font-bold tracking-tight text-ink">
+                    <span>{value}</span>
+                    {unit && <span className="text-xs font-normal text-ink-muted">{unit}</span>}
                   </div>
                   <p className="mt-1.5 text-[11.5px] text-ink-subtle">{hint}</p>
                 </>
@@ -511,7 +584,40 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+              {customTemplates.map((customTpl) => {
+                const tpl = workspaceTemplateToKbTemplate(customTpl);
+                return (
+                  <button
+                    key={`custom-${customTpl.id}`}
+                    type="button"
+                    disabled={isCreatingRoot}
+                    onClick={() => void handleQuickTemplate(tpl)}
+                    className="group flex flex-col justify-between rounded-lg border border-accent-border/50 bg-surface p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <div>
+                      <div className="mb-2 flex items-center justify-between gap-1.5">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-accent-soft text-accent transition-colors">
+                          <DocEmblemIcon icon={tpl.icon} size={14} />
+                        </span>
+                        <span className="truncate rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                          团队自定义 · {tpl.category}
+                        </span>
+                      </div>
+                      <strong className="block truncate text-[13px] font-semibold text-ink">
+                        {tpl.name}
+                      </strong>
+                      <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-ink-muted">
+                        {tpl.description}
+                      </p>
+                    </div>
+                    <div className="mt-2.5 flex items-center gap-1 text-[11px] font-medium text-accent opacity-80 group-hover:opacity-100">
+                      <Plus size={11} />
+                      <span>一键应用</span>
+                    </div>
+                  </button>
+                );
+              })}
               {structuredTemplates.map((tpl) => (
                 <button
                   key={tpl.id}
@@ -557,7 +663,15 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             </div>
 
             {lockedDocs.length > 0 ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div
+                className={`grid grid-cols-1 gap-3 ${
+                  favoriteDocs.length === 1
+                    ? ''
+                    : favoriteDocs.length === 2
+                      ? 'sm:grid-cols-2'
+                      : 'sm:grid-cols-2 lg:grid-cols-3'
+                }`}
+              >
                 {lockedDocs.slice(0, 6).map((doc) => (
                   <button
                     key={doc.id}
@@ -618,7 +732,15 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div
+                className={`grid grid-cols-1 gap-3 ${
+                  favoriteDocs.length === 1
+                    ? ''
+                    : favoriteDocs.length === 2
+                      ? 'sm:grid-cols-2'
+                      : 'sm:grid-cols-2 lg:grid-cols-3'
+                }`}
+              >
                 {favoriteDocs.map((doc) => (
                   <Card
                     key={doc.id}
@@ -666,7 +788,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 <div className="flex items-center gap-2">
                   <FolderTree size={15} className="text-ink-muted" aria-hidden="true" />
                   <h2 className="text-[15px] font-semibold tracking-tight text-ink">
-                    {selectedTagId || onlyLockedDirectory ? '筛选结果目录' : '知识目录体系'}
+                    {hasActiveCatalogFilter ? '筛选结果目录' : '知识目录体系'}
                   </h2>
                   <Badge variant="neutral" className="font-mono-tabular">
                     {displayedCatalogDocs.length}
@@ -674,13 +796,13 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {(selectedTagId || onlyLockedDirectory) && (
+                  {hasActiveCatalogFilter && (
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => {
                         setSelectedTagId('');
-                        setOnlyLockedDirectory(false);
+                        setCatalogStatusFilter('all');
                       }}
                     >
                       重置筛选
@@ -699,17 +821,17 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               </div>
 
               {/* Tag & Status Filter Bar */}
-              {(tags.length > 0 || lockedDocs.length > 0) && (
+              {(tags.length > 0 || lockedDocs.length > 0 || healthSummary.staleDocs.length > 0 || healthSummary.untaggedDocs.length > 0) && (
                 <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="知识目录筛选">
                   <button
                     type="button"
-                    aria-pressed={!selectedTagId && !onlyLockedDirectory}
+                    aria-pressed={!hasActiveCatalogFilter}
                     onClick={() => {
                       setSelectedTagId('');
-                      setOnlyLockedDirectory(false);
+                      setCatalogStatusFilter('all');
                     }}
                     className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
-                      !selectedTagId && !onlyLockedDirectory
+                      !hasActiveCatalogFilter
                         ? 'border-accent-border bg-accent-soft text-accent'
                         : 'border-line bg-surface text-ink-muted hover:text-ink'
                     }`}
@@ -721,7 +843,9 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                     <button
                       type="button"
                       aria-pressed={onlyLockedDirectory}
-                      onClick={() => setOnlyLockedDirectory((prev) => !prev)}
+                      onClick={() =>
+                        setCatalogStatusFilter((prev) => (prev === 'locked' ? 'all' : 'locked'))
+                      }
                       className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                         onlyLockedDirectory
                           ? 'border-accent-border bg-accent-soft text-accent'
@@ -730,6 +854,42 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                     >
                       <Lock size={10.5} />
                       <span>仅已定稿 ({lockedDocs.length})</span>
+                    </button>
+                  )}
+
+                  {healthSummary.staleDocs.length > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={catalogStatusFilter === 'stale'}
+                      onClick={() =>
+                        setCatalogStatusFilter((prev) => (prev === 'stale' ? 'all' : 'stale'))
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                        catalogStatusFilter === 'stale'
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                          : 'border-line bg-surface text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <AlertCircle size={10.5} />
+                      <span>待复核 &gt;{STALE_DOC_DAYS}天 ({healthSummary.staleDocs.length})</span>
+                    </button>
+                  )}
+
+                  {healthSummary.untaggedDocs.length > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={catalogStatusFilter === 'untagged'}
+                      onClick={() =>
+                        setCatalogStatusFilter((prev) => (prev === 'untagged' ? 'all' : 'untagged'))
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                        catalogStatusFilter === 'untagged'
+                          ? 'border-accent-border bg-accent-soft text-accent'
+                          : 'border-line bg-surface text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <TagIcon size={10.5} />
+                      <span>未归类标签 ({healthSummary.untaggedDocs.length})</span>
                     </button>
                   )}
 
@@ -760,7 +920,11 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div
+                className={`grid grid-cols-1 gap-3.5 ${
+                  displayedCatalogDocs.length === 1 && hasActiveCatalogFilter ? '' : 'sm:grid-cols-2'
+                }`}
+              >
                 {displayedCatalogDocs.map((node) => {
                   const directChildren = node.children || [];
                   const totalDescendants = countDescendantsInTree(node);
@@ -833,25 +997,31 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   );
                 })}
 
-                {!selectedTagId && !onlyLockedDirectory && (
+                {!hasActiveCatalogFilter && (
                   <button
                     type="button"
                     onClick={onOpenTemplates || handleCreateRootDoc}
                     disabled={isCreatingRoot}
-                    className="flex min-h-[164px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface/60 p-4 text-center transition-colors hover:border-accent hover:bg-accent/10"
+                    className={`flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface/60 p-4 text-center transition-colors hover:border-accent hover:bg-accent/10 ${
+                      displayedCatalogDocs.length % 2 === 0
+                        ? 'sm:col-span-2 min-h-[112px] sm:flex-row sm:gap-3.5 sm:px-6'
+                        : 'min-h-[164px]'
+                    }`}
                   >
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-accent text-accent">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dashed border-accent text-accent">
                       <Plus size={16} />
                     </span>
-                    <strong className="text-[13px] font-semibold text-ink">沉淀新的知识专栏</strong>
-                    <span className="text-[11px] text-ink-subtle">
-                      {onOpenTemplates ? '选择团队标准模板或空白结构' : '创建空白知识目录页'}
-                    </span>
+                    <div className={displayedCatalogDocs.length % 2 === 0 ? 'sm:text-left' : ''}>
+                      <strong className="block text-[13px] font-semibold text-ink">沉淀新的知识专栏</strong>
+                      <span className="text-[11px] text-ink-subtle">
+                        {onOpenTemplates ? '选择团队标准模板或空白结构' : '创建空白知识目录页'}
+                      </span>
+                    </div>
                   </button>
                 )}
               </div>
 
-              {displayedCatalogDocs.length === 0 && (selectedTagId || onlyLockedDirectory) && (
+              {displayedCatalogDocs.length === 0 && hasActiveCatalogFilter && (
                 <Card className="px-5 py-8 text-center text-xs text-ink-muted">
                   当前筛选条件下暂无匹配的知识页面。
                 </Card>
@@ -867,6 +1037,19 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   <ShieldCheck size={14} className="text-ink-subtle" />
                 </div>
                 <Card className="divide-y divide-line overflow-hidden">
+                  {onOpenTopology && (
+                    <button
+                      type="button"
+                      onClick={onOpenTopology}
+                      className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-hover"
+                    >
+                      <span className="flex items-center gap-2.5 font-medium text-ink">
+                        <Network size={14} className="text-accent" />
+                        <span>空间知识拓扑图谱</span>
+                      </span>
+                      <ChevronRight size={13} className="text-ink-subtle" />
+                    </button>
+                  )}
                   {onOpenSettings && (
                     <>
                       <button
@@ -879,7 +1062,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                           <span>空间附件与存储配额</span>
                         </span>
                         <span className="font-mono-tabular text-[11px] text-ink-subtle">
-                          {storageUsed}
+                          {isAdminOrOwner ? storageUsed : '浏览资料'}
                         </span>
                       </button>
                       <button
@@ -923,6 +1106,170 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   )}
                 </Card>
               </div>
+
+              {/* Knowledge Health & Maintenance Radar */}
+              {allDocs.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-ink">知识库健康度</h2>
+                    <Badge
+                      variant={healthSummary.lockedCount === 0 ? 'subtle' : 'accent'}
+                      className="font-mono-tabular text-[11px]"
+                    >
+                      定稿率 {healthSummary.authorityRatio}%
+                    </Badge>
+                  </div>
+                  <Card className="space-y-3 p-3.5">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11.5px] text-ink-muted">
+                        <span>定稿权威基准覆盖</span>
+                        <span className="font-mono-tabular text-ink">
+                          {healthSummary.lockedCount} / {healthSummary.totalCount} 篇
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+                        <div
+                          className="h-full rounded-full bg-accent transition-[width] duration-200"
+                          style={{ width: `${healthSummary.authorityRatio}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCatalogStatusFilter((prev) => (prev === 'stale' ? 'all' : 'stale'))
+                        }
+                        className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                          catalogStatusFilter === 'stale'
+                            ? 'border-amber-500/40 bg-amber-500/10'
+                            : 'border-line bg-subtle/40 hover:bg-hover'
+                        }`}
+                      >
+                        <div className="text-[11px] text-ink-muted">超 {STALE_DOC_DAYS} 天未更新</div>
+                        <div className="mt-0.5 font-mono-tabular text-sm font-semibold text-ink">
+                          {healthSummary.staleDocs.length} 篇
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCatalogStatusFilter((prev) => (prev === 'untagged' ? 'all' : 'untagged'))
+                        }
+                        className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                          catalogStatusFilter === 'untagged'
+                            ? 'border-accent-border bg-accent-soft'
+                            : 'border-line bg-subtle/40 hover:bg-hover'
+                        }`}
+                      >
+                        <div className="text-[11px] text-ink-muted">未补充标签</div>
+                        <div className="mt-0.5 font-mono-tabular text-sm font-semibold text-ink">
+                          {healthSummary.untaggedDocs.length} 篇
+                        </div>
+                      </button>
+                    </div>
+
+                    {/* 到期待复审（含已定稿） */}
+                    <div className="border-t border-line pt-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-ink">
+                          <AlertCircle
+                            size={12.5}
+                            className={
+                              healthSummary.reviewDueDocs.length > 0
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-ink-subtle'
+                            }
+                          />
+                          <span>到期待复审（含已定稿）</span>
+                        </span>
+                        <Badge
+                          variant={healthSummary.reviewDueDocs.length > 0 ? 'wip' : 'neutral'}
+                          className="font-mono-tabular text-[10px]"
+                        >
+                          {healthSummary.reviewDueDocs.length} 篇
+                        </Badge>
+                      </div>
+                      {healthSummary.reviewDueDocs.length > 0 ? (
+                        <div className="space-y-1.5">
+                          {healthSummary.reviewDueDocs.slice(0, 5).map((doc) => (
+                            <button
+                              key={doc.id}
+                              type="button"
+                              onClick={() => onSelectDoc(doc.id)}
+                              className="flex w-full items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-left text-xs transition-colors hover:border-amber-500/50"
+                            >
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate font-medium text-ink">
+                                  {doc.title || '无标题知识页'}
+                                </span>
+                                {doc.isLocked && (
+                                  <Badge variant="accent" className="shrink-0 gap-0.5 px-1.5 py-0 text-[9.5px]">
+                                    <Lock size={9} />
+                                    <span>已定稿</span>
+                                  </Badge>
+                                )}
+                              </div>
+                              <span className="shrink-0 font-mono-tabular text-[10.5px] text-amber-700 dark:text-amber-300">
+                                {doc.reviewAt ? doc.reviewAt.slice(0, 10) : ''}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-ink-subtle">暂无已到复审期限的知识文档</p>
+                      )}
+                    </div>
+                  </Card>
+                </div>
+              )}
+
+              {/* Team Audit Activity Feed (ADMIN/OWNER) */}
+              {isAdminOrOwner && recentActivities.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-ink">团队协作动态</h2>
+                    <Activity size={14} className="text-ink-subtle" />
+                  </div>
+                  <Card className="divide-y divide-line overflow-hidden">
+                    {recentActivities.map((rawLog) => {
+                      const entry = formatTeamActivityEntry(rawLog);
+                      const docExists = Boolean(
+                        entry.docId && allDocs.some((item) => item.id === entry.docId),
+                      );
+                      return (
+                        <div key={entry.id} className="px-3.5 py-2.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-ink truncate">{entry.actorName}</span>
+                            <span className="font-mono-tabular text-[10.5px] text-ink-subtle shrink-0">
+                              {formatRelativeTime(entry.createdAt)}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11.5px] text-ink-muted leading-snug">
+                            <span>{entry.verb}</span>
+                            {entry.targetTitle && (
+                              <>
+                                {' '}
+                                {docExists && entry.docId ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectDoc(entry.docId!)}
+                                    className="font-medium text-accent hover:underline"
+                                  >
+                                    《{entry.targetTitle}》
+                                  </button>
+                                ) : (
+                                  <span className="font-medium text-ink">《{entry.targetTitle}》</span>
+                                )}
+                              </>
+                            )}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </Card>
+                </div>
+              )}
 
               {/* Recent Updates */}
               <div className="space-y-2.5">
@@ -974,7 +1321,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       {tags.length} 个团队知识标签
                     </strong>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-ink-subtle">
-                      使用顶部标签栏与 Ctrl+K 检索可跨目录定位同类规范与复盘文档。
+                      使用左侧边栏标签筛选与 Ctrl+K 全局检索，快速定位团队沉淀的权威规范。
                     </p>
                   </div>
                 </div>

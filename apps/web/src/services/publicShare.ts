@@ -1,13 +1,33 @@
-import { AttachmentDto, CommentDto, DocumentDetailResponse, PublicShareMetadata, ShareAuthResponse } from '@syncnote/shared';
+import {
+  AttachmentDto,
+  CommentDto,
+  DocumentDetailResponse,
+  PublicShareMetadata,
+  PublicShareTreeNodeDto,
+  ShareAuthResponse,
+} from '@syncnote/shared';
 import { resolveApiAssetUrl } from '../config/endpoints';
 import { API_BASE_URL } from './apiClient';
 import { readApiResponse } from './httpTransport';
 const sessions = new Map<string, string>();
+const sessionAuthMeta = new Map<string, ShareAuthResponse>();
 
 export function shareHeaders(token: string): Record<string, string> {
   const credential = sessions.get(token);
   if (!credential) throw new Error('请先验证分享链接');
   return { Authorization: `Bearer ${credential}` };
+}
+
+export function getShareAuthMeta(token: string): ShareAuthResponse | undefined {
+  return sessionAuthMeta.get(token);
+}
+
+export function getShareTree(token: string): Promise<PublicShareTreeNodeDto[]> {
+  return request(`/shares/${encodeURIComponent(token)}/tree`, { headers: shareHeaders(token) });
+}
+
+export function openShareDocument(token: string, docId: string): Promise<DocumentDetailResponse> {
+  return request(`/documents/${encodeURIComponent(docId)}`, { headers: shareHeaders(token) });
 }
 
 export function getShareComments(token: string, docId: string): Promise<CommentDto[]> {
@@ -76,19 +96,27 @@ export function getShareMetadata(token: string): Promise<PublicShareMetadata> {
   return request(`/shares/${encodeURIComponent(token)}`);
 }
 
+function decodeShareTokenDocId(accessToken: string): string {
+  const encoded = accessToken.split('.')[1];
+  if (!encoded) throw new Error('分享凭证格式错误');
+  let decoded: { docId?: unknown; rootDocId?: unknown };
+  try {
+    decoded = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')));
+  } catch {
+    throw new Error('分享凭证格式错误');
+  }
+  const docId = typeof decoded.rootDocId === 'string' && decoded.rootDocId ? decoded.rootDocId : decoded.docId;
+  if (typeof docId !== 'string' || !docId) throw new Error('分享凭证缺少文档信息');
+  return docId;
+}
+
 export async function openShare(token: string, password?: string): Promise<DocumentDetailResponse> {
   const auth = await request<ShareAuthResponse>(`/shares/${encodeURIComponent(token)}/verify`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
   });
   sessions.set(token, auth.shareAccessToken);
+  sessionAuthMeta.set(token, auth);
   // The decoded ID selects the endpoint only; the server validates the signed credential and document scope.
-  const encoded = auth.shareAccessToken.split('.')[1];
-  if (!encoded) throw new Error('分享凭证格式错误');
-  let docId: unknown;
-  try { docId = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/'))).docId; }
-  catch { throw new Error('分享凭证格式错误'); }
-  if (typeof docId !== 'string' || !docId) throw new Error('分享凭证缺少文档信息');
-  return request(`/documents/${encodeURIComponent(docId)}`, {
-    headers: { Authorization: `Bearer ${auth.shareAccessToken}` },
-  });
+  const docId = auth.rootDocId || decodeShareTokenDocId(auth.shareAccessToken);
+  return openShareDocument(token, docId);
 }

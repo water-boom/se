@@ -283,8 +283,10 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
     );
 
     expect(metaHtml).toContain('权威定稿章节');
-    expect(metaHtml).toContain('文档附件资产');
-    expect(metaHtml).toContain('历史快照与对比');
+    expect(metaHtml).toContain('1,280');
+    expect(metaHtml).toContain('工程院知识库');
+    expect(metaHtml).not.toContain('文档附件资产');
+    expect(metaHtml).not.toContain('修改记录轨迹');
     expect(metaHtml).not.toContain('协同手稿');
   });
 

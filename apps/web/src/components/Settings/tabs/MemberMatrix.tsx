@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Loader2,
   Crown,
+  Search,
 } from 'lucide-react';
 import { UserRole, WorkspaceMemberDto } from '@syncnote/shared';
 import { kbStore } from '../../../services/knowledgeBaseStore';
@@ -25,6 +26,8 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
 
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<UserRole>(UserRole.EDITOR);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'ALL' | UserRole>('ALL');
   const [members, setMembers] = useState<WorkspaceMemberDto[]>(() =>
     kbStore.getMembers(currentWsId),
   );
@@ -42,6 +45,15 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
 
   const canManageMembers =
     userRole === UserRole.OWNER || userRole === UserRole.ADMIN;
+  const normalizedMemberQuery = memberQuery.trim().toLowerCase();
+  const filteredMembers = members.filter((m) => {
+    if (roleFilter !== 'ALL' && m.role !== roleFilter) return false;
+    if (!normalizedMemberQuery) return true;
+    return (
+      (m.username || '').toLowerCase().includes(normalizedMemberQuery) ||
+      (m.email || '').toLowerCase().includes(normalizedMemberQuery)
+    );
+  });
 
   const loadMembers = () => {
     if (!currentWsId) return;
@@ -202,13 +214,20 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
 
           <div className="flex flex-col sm:flex-row gap-2">
             <div className="relative flex-1">
+              <label htmlFor="member-invite-email" className="sr-only">
+                被邀请成员邮箱
+              </label>
               <Mail
                 size={14}
                 className="absolute left-3 top-2 text-[var(--nt-subtle)] pointer-events-none"
+                aria-hidden="true"
               />
               <input
+                id="member-invite-email"
                 type="email"
                 required
+                autoCorrect="off"
+                spellCheck={false}
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 placeholder="输入被邀请人账号邮箱 (如 colleague@noter.local)..."
@@ -216,7 +235,11 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
               />
             </div>
 
+            <label htmlFor="member-invite-role" className="sr-only">
+              受邀成员初始角色
+            </label>
             <select
+              id="member-invite-role"
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as UserRole)}
               className="nt-input px-2.5 py-1.5 text-xs font-medium"
@@ -244,9 +267,29 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
         </form>
       )}
 
+      {/* Role Capability Summary */}
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--nt-line)] bg-[var(--nt-surface)] p-3 text-[11px] sm:grid-cols-4">
+        <div>
+          <span className="font-semibold text-amber-700 dark:text-amber-300">所有者 (Owner)</span>
+          <p className="mt-0.5 text-[var(--nt-muted)]">空间设置、配额与删除、所有权转让</p>
+        </div>
+        <div>
+          <span className="font-semibold text-[var(--nt-ink)]">管理员 (Admin)</span>
+          <p className="mt-0.5 text-[var(--nt-muted)]">成员管理、审计日志、存储配额统计</p>
+        </div>
+        <div>
+          <span className="font-semibold text-[var(--nt-ink)]">可编辑 (Editor)</span>
+          <p className="mt-0.5 text-[var(--nt-muted)]">新建编辑文稿、标签管理、上传附件</p>
+        </div>
+        <div>
+          <span className="font-semibold text-[var(--nt-ink)]">仅只读 (Viewer)</span>
+          <p className="mt-0.5 text-[var(--nt-muted)]">阅读公开文档、发表评论与下载附件</p>
+        </div>
+      </div>
+
       {/* Member List */}
       <div>
-        <div className="flex items-center justify-between mb-2">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-xs font-semibold text-[var(--nt-muted)] uppercase tracking-wider flex items-center gap-1.5">
             <Users size={13} className="text-[var(--nt-subtle)]" />
             <span>现有空间成员 ({members.length})</span>
@@ -259,8 +302,64 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
           )}
         </div>
 
+        {/* Search & Role Filter */}
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1">
+            <label htmlFor="member-filter-search" className="sr-only">
+              筛选成员姓名或邮箱
+            </label>
+            <Search
+              size={13}
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--nt-subtle)]"
+              aria-hidden="true"
+            />
+            <input
+              id="member-filter-search"
+              type="search"
+              autoCorrect="off"
+              spellCheck={false}
+              value={memberQuery}
+              onChange={(e) => setMemberQuery(e.target.value)}
+              placeholder="按姓名或邮箱检索成员..."
+              className="nt-input w-full py-1.5 pl-8 pr-3 text-xs"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="按成员角色筛选">
+            {(
+              [
+                { value: 'ALL', label: `全部 (${members.length})` },
+                { value: UserRole.OWNER, label: '所有者' },
+                { value: UserRole.ADMIN, label: '管理员' },
+                { value: UserRole.EDITOR, label: '可编辑' },
+                { value: UserRole.VIEWER, label: '仅只读' },
+              ] as const
+            ).map((opt) => {
+              const active = roleFilter === opt.value;
+              const count =
+                opt.value === 'ALL'
+                  ? members.length
+                  : members.filter((m) => m.role === opt.value).length;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setRoleFilter(opt.value)}
+                  className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? 'border-accent bg-accent-soft text-accent'
+                      : 'border-[var(--nt-line)] bg-[var(--nt-surface)] text-[var(--nt-muted)] hover:text-[var(--nt-ink)]'
+                  }`}
+                >
+                  {opt.value === 'ALL' ? opt.label : `${opt.label} (${count})`}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="divide-y divide-[var(--nt-line)] border border-[var(--nt-line)] rounded-xl overflow-hidden bg-[var(--nt-canvas)]">
-          {members.map((m) => {
+          {filteredMembers.map((m) => {
             const isOwner = m.role === UserRole.OWNER;
             const isMe = currentUser && m.userId === currentUser.id;
 
@@ -357,6 +456,23 @@ export const MemberMatrix: React.FC<MemberMatrixProps> = ({ workspaceId }) => {
               </div>
             );
           })}
+          {filteredMembers.length === 0 && (
+            <div className="flex flex-col items-center gap-2 py-6 text-center text-xs text-[var(--nt-muted)]">
+              <span>未找到匹配的团队成员</span>
+              {(memberQuery || roleFilter !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMemberQuery('');
+                    setRoleFilter('ALL');
+                  }}
+                  className="text-[11px] font-medium text-accent hover:underline"
+                >
+                  清除筛选条件
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {confirmTransferMember && (

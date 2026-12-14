@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { Focus } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
-import { CollabEditor, CollabUser } from './components/Editor/CollabEditor';
+import { CollabEditor, CollabUser, markdownToHtml } from './components/Editor/CollabEditor';
 import { SearchModal } from './components/Modals/SearchModal';
 import { ShareModal } from './components/Modals/ShareModal';
 import { TemplatePickerModal } from './components/Modals/TemplatePickerModal';
+import { KnowledgeTopologyModal } from './components/Topology/KnowledgeTopologyModal';
 import { RightDrawerHost } from './components/Drawers/RightDrawerHost';
 import { TrashModal } from './components/Modals/TrashModal';
 import { SettingsModal, SettingsTab } from './components/Settings/SettingsModal';
@@ -21,6 +22,7 @@ import { AuthScreen } from './components/AuthScreen';
 import {
   UserProfile,
   UserRole,
+  astToMarkdown,
   canViewHistoryOrAudit,
   isAtLeastEdit,
 } from '@syncnote/shared';
@@ -198,17 +200,25 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [isCreatingDoc, setIsCreatingDoc] = useState(false);
   const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
   const creatingDocRef = useRef(false);
+  const workspaceNavSeqRef = useRef(0);
   const [favorites, setFavorites] = useState<ExtendedDocNode[]>(() => kbStore.getFavorites());
   const [trashCount, setTrashCount] = useState<number>(() => kbStore.getTrash().length);
+  const [autoEditDocId, setAutoEditDocId] = useState<string>('');
 
   // Instant clean navigation without full-screen ViewTransition ghosting
   const navigateToDoc = (id: string) => {
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) setIsSidebarOpen(false);
+    workspaceNavSeqRef.current += 1;
+    if (typeof window !== 'undefined' && window.innerWidth < 768) setIsSidebarOpen(false);
+    if (id !== autoEditDocId) {
+      setAutoEditDocId('');
+    }
     setSelectedDocId(id);
   };
 
   const [searchOpen, setSearchOpen] = useState(false);
+  const [topologyOpen, setTopologyOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(() => initialModal === 'share');
+  const [shareTargetDocId, setShareTargetDocId] = useState<string>('');
   const { activeDrawer, versionFocus, setActiveDrawer, toggleDrawer, closeDrawer } = useDrawerStore();
   const [attachmentListRevision, setAttachmentListRevision] = useState(0);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('');
@@ -233,6 +243,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   };
 
   const selectedNode = kbStore.findDoc(selectedDocId);
+  const resolvedShareDocId = shareTargetDocId || selectedDocId;
+  const resolvedShareNode = resolvedShareDocId ? kbStore.findDoc(resolvedShareDocId) : undefined;
   const selectedDocPerm = kbStore.getDocEffectivePermission(selectedDocId);
   const canViewDocHistory = canViewHistoryOrAudit(selectedDocPerm, false);
   const canEditDoc = isAtLeastEdit(selectedDocPerm);
@@ -306,15 +318,37 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     return () => unsubscribe();
   }, []);
 
-  const handleSelectWorkspace = async (wsId: string) => {
+  const switchWorkspace = async (wsId: string, seq: number): Promise<boolean> => {
     await kbStore.setActiveWorkspace(wsId);
+    if (
+      seq !== workspaceNavSeqRef.current ||
+      kbStore.getActiveWorkspace()?.id !== wsId
+    ) {
+      return false;
+    }
     setActiveWorkspace(kbStore.getActiveWorkspace());
     const newTree = kbStore.getTree();
     setTreeData(newTree);
     setSelectedTagFilter('');
+    setAutoEditDocId('');
     setSelectedDocId('');
     setWsDropdownOpen(false);
     refreshTree();
+    return true;
+  };
+
+  const handleSelectWorkspace = async (wsId: string) => {
+    const seq = ++workspaceNavSeqRef.current;
+    await switchWorkspace(wsId, seq);
+  };
+
+  const handleSelectCrossWorkspaceDoc = async (workspaceId: string, docId: string) => {
+    const seq = ++workspaceNavSeqRef.current;
+    if (workspaceId && workspaceId !== activeWorkspace?.id) {
+      const ok = await switchWorkspace(workspaceId, seq);
+      if (!ok) return;
+    }
+    navigateToDoc(docId);
   };
 
   const handleCreateWorkspace = async (e: React.FormEvent) => {
@@ -326,6 +360,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       setAllWorkspaces([...kbStore.getWorkspaces()]);
       setActiveWorkspace(ws);
       setSelectedTagFilter('');
+      setAutoEditDocId('');
       setSelectedDocId('');
       setNewWsName('');
       setNewWsSlug('');
@@ -357,7 +392,10 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       );
       if (kbStore.getActiveWorkspace()?.id === doc.workspaceId) {
         refreshTree();
-        if (kbStore.findDoc(doc.id)) setSelectedDocId(doc.id);
+        if (kbStore.findDoc(doc.id)) {
+          setAutoEditDocId(doc.id);
+          setSelectedDocId(doc.id);
+        }
       }
       setTemplateModalState({ open: false, parentId: null });
     } catch (error) {
@@ -378,6 +416,50 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       icon: template.icon,
       contentMd: template.contentMd,
     });
+  };
+
+  const handleDuplicateDoc = async (docId: string) => {
+    if (creatingDocRef.current || activeWorkspace?.role === UserRole.VIEWER) return;
+    const source = kbStore.findDoc(docId);
+    if (!source) return;
+    creatingDocRef.current = true;
+    setIsCreatingDoc(true);
+    try {
+      let initialAst = kbStore.getDocContentAst(docId);
+      let contentMd = source.contentMd;
+      if (!initialAst && kbStore.isOnline()) {
+        try {
+          const detail = await apiClient.getDocument(docId);
+          initialAst = detail.contentAst;
+          contentMd = detail.contentMd || contentMd;
+        } catch {
+          // fallback to local metadata if detail fetch fails
+        }
+      }
+      const duplicated = await kbStore.createDoc(
+        source.parentId ?? null,
+        `${source.title || '未命名知识页'} (副本)`,
+        Boolean(source.isRestricted),
+        {
+          ...(initialAst ? { initialAst } : {}),
+          ...(source.icon !== undefined ? { icon: source.icon } : {}),
+          ...(contentMd ? { contentMd } : {}),
+        },
+      );
+      if (kbStore.getActiveWorkspace()?.id === duplicated.workspaceId) {
+        refreshTree();
+        if (kbStore.findDoc(duplicated.id)) {
+          setAutoEditDocId(duplicated.id);
+          setSelectedDocId(duplicated.id);
+        }
+      }
+      toast.success('已复制为新页面');
+    } catch (error) {
+      toast.error(`复制页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+    } finally {
+      creatingDocRef.current = false;
+      setIsCreatingDoc(false);
+    }
   };
 
   const handleToggleRestricted = async (docId: string) => {
@@ -419,6 +501,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     try {
       await kbStore.deleteDoc(docId);
       refreshTree();
+      if (docId === autoEditDocId) setAutoEditDocId('');
       if (!kbStore.findDoc(selectedDocId)) setSelectedDocId('');
       toast.success('已移入回收站');
     } catch (error) {
@@ -464,6 +547,54 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
   const handleExport = async (format: ExportFormat) => {
     if (!selectedNode) return;
+    if (!kbStore.isOnline()) {
+      const contentAst = kbStore.getDocContentAst(selectedNode.id);
+      const md =
+        selectedNode.contentMd ||
+        (contentAst ? astToMarkdown(contentAst) : '');
+      const baseName = selectedNode.title || 'Noter文稿';
+      if (format === 'markdown') {
+        const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${baseName}.md`;
+        try {
+          document.body.appendChild(link);
+          link.click();
+        } finally {
+          link.remove();
+          URL.revokeObjectURL(url);
+        }
+        toast.success(`已导出《${baseName}》`);
+        return;
+      }
+      if (format === 'html') {
+        const bodyHtml = markdownToHtml(md);
+        const docHtml = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${baseName}</title></head><body><h1>${baseName}</h1>${bodyHtml}</body></html>`;
+        const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${baseName}.html`;
+        try {
+          document.body.appendChild(link);
+          link.click();
+        } finally {
+          link.remove();
+          URL.revokeObjectURL(url);
+        }
+        toast.success(`已导出《${baseName}》`);
+        return;
+      }
+      if (format === 'pdf') {
+        window.print();
+        return;
+      }
+      toast.info('Word (.docx) 导出需连接后端服务，离线模式可使用 Markdown / HTML / 打印视图');
+      return;
+    }
+
     try {
       await downloadDocument(selectedNode.id, selectedNode.title, format);
       toast.success(`已导出《${selectedNode.title}》`);
@@ -473,7 +604,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   };
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(
-    () => typeof window === 'undefined' || window.innerWidth >= 1024,
+    () => typeof window === 'undefined' || window.innerWidth >= 768,
   );
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -484,10 +615,21 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(max-width: 767px)');
-    const syncViewport = () => setIsMobileViewport(mq.matches);
-    syncViewport();
-    mq.addEventListener('change', syncViewport);
-    return () => mq.removeEventListener('change', syncViewport);
+    const applyInitial = () => {
+      setIsMobileViewport(mq.matches);
+      if (mq.matches) {
+        setIsSidebarOpen(false);
+      }
+    };
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      setIsMobileViewport(event.matches);
+      if (event.matches) {
+        setIsSidebarOpen(false);
+      }
+    };
+    applyInitial();
+    mq.addEventListener('change', handleBreakpointChange);
+    return () => mq.removeEventListener('change', handleBreakpointChange);
   }, []);
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -608,13 +750,15 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onNavigateHome={() => {
           setIsFocusMode(false);
           setSelectedDocId('');
-          if (window.innerWidth < 1024) setIsSidebarOpen(false);
+          if (window.innerWidth < 768) setIsSidebarOpen(false);
         }}
         onOpenSearch={() => setSearchOpen(true)}
+        onOpenTopology={() => setTopologyOpen(true)}
         onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
         onSelectTagFilter={setSelectedTagFilter}
         onSelectDoc={navigateToDoc}
         onAddDoc={(parentId, isRestricted) => handleAddDoc(parentId, isRestricted)}
+        onDuplicateDoc={(docId) => void handleDuplicateDoc(docId)}
         onOpenTemplates={(parentId = null) => setTemplateModalState({ open: true, parentId })}
         onMoveDoc={handleMoveDoc}
         onRenameDoc={handleRenameDoc}
@@ -622,6 +766,10 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onToggleFavorite={handleToggleFavorite}
         onToggleLock={handleToggleLock}
         onToggleRestricted={handleToggleRestricted}
+        onOpenShare={(docId) => {
+          setShareTargetDocId(docId);
+          setShareOpen(true);
+        }}
         onOpenTrash={() => setTrashOpen(true)}
         onLogout={onLogout}
         onSplitterMouseDown={handleSplitterMouseDown}
@@ -671,6 +819,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             title={selectedNode.title || '无标题文稿'}
             currentUser={currentUser}
             currentUserRole={activeWorkspace?.role}
+            initialEditMode={selectedDocId === autoEditDocId}
             isFavorite={selectedNode.isFavorite}
             workspaceName={activeWorkspace?.name || 'Noter 工作空间'}
             isSidebarOpen={isSidebarOpen}
@@ -695,10 +844,12 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             onOpenSearch={() => setSearchOpen(true)}
             onExport={handleExport}
             onCreateSubpage={() => handleAddDoc(selectedDocId)}
+            onDuplicateDoc={() => void handleDuplicateDoc(selectedDocId)}
             commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
             onSelectDoc={navigateToDoc}
             onNavigateHome={() => navigateToDoc('')}
             onOpenTemplates={(parentId = null) => setTemplateModalState({ open: true, parentId })}
+            onOpenTopology={() => setTopologyOpen(true)}
           />
         ) : (
           <WorkspaceDashboard
@@ -710,6 +861,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             }}
             onOpenSearch={() => setSearchOpen(true)}
             onOpenTemplates={() => setTemplateModalState({ open: true, parentId: null })}
+            onOpenTopology={() => setTopologyOpen(true)}
             onOpenTrash={() => setTrashOpen(true)}
             onCreateFromTemplate={(tpl) => void handleCreateFromTemplate(tpl, undefined, null)}
             onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
@@ -722,9 +874,11 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}
         onSelectDoc={navigateToDoc}
+        onSelectCrossWorkspaceDoc={(wsId, docId) => void handleSelectCrossWorkspaceDoc(wsId, docId)}
         onNavigateHome={() => navigateToDoc('')}
         onCreateDoc={() => void handleAddDoc(null)}
         onOpenTemplates={() => setTemplateModalState({ open: true, parentId: null })}
+        onOpenTopology={() => setTopologyOpen(true)}
         onOpenSettings={() => {
           setSettingsTab('general');
           setSettingsOpen(true);
@@ -739,18 +893,36 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             : null
         }
         isCreating={isCreatingDoc}
+        workspaceId={activeWorkspace?.id}
+        currentUserRole={activeWorkspace?.role}
+        currentUserId={currentUser.id}
         onClose={() => setTemplateModalState({ open: false, parentId: null })}
         onSelectTemplate={(tpl, customTitle) =>
           void handleCreateFromTemplate(tpl, customTitle, templateModalState.parentId)
         }
       />
 
+      <KnowledgeTopologyModal
+        isOpen={topologyOpen}
+        initialFocusDocId={selectedDocId || undefined}
+        onClose={() => setTopologyOpen(false)}
+        onSelectDoc={navigateToDoc}
+        onOpenShare={(docId) => {
+          setShareTargetDocId(docId);
+          setShareOpen(true);
+        }}
+      />
+
       <ShareModal
         isOpen={shareOpen}
-        docId={selectedDocId}
-        docTitle={selectedNode?.title || '当前文档'}
-        isLocked={Boolean(selectedNode?.isLocked)}
-        onClose={() => setShareOpen(false)}
+        docId={resolvedShareDocId}
+        docTitle={resolvedShareNode?.title || '当前文档'}
+        isLocked={Boolean(resolvedShareNode?.isLocked)}
+        onRestrictionChanged={refreshTree}
+        onClose={() => {
+          setShareOpen(false);
+          setShareTargetDocId('');
+        }}
       />
 
       <RightDrawerHost
@@ -770,6 +942,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         isOpen={settingsOpen}
         initialTab={settingsTab}
         activeWorkspace={activeWorkspace}
+        onSelectDoc={navigateToDoc}
         onClose={() => setSettingsOpen(false)}
         onProfileUpdated={(user) => {
           setCurrentUser({

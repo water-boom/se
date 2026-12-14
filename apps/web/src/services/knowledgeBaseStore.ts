@@ -13,6 +13,8 @@ import {
   WorkspaceStorageStatsDto,
   AttachmentDto,
   AclItemDto,
+  UpdateDocumentMetaDto,
+  WorkspaceAttachmentQueryDto,
   normalizeDocPermission,
 } from '@syncnote/shared';
 import { apiClient, ApiRequestError } from './apiClient';
@@ -42,6 +44,430 @@ export interface CreateDocOptions {
   icon?: string | null;
   cover?: string | null;
   contentMd?: string;
+}
+
+type DocNodeWithAst = ExtendedDocNode & { contentAst?: Record<string, any> };
+
+interface DemoDocEnrichment {
+  contentAst: Record<string, any>;
+  contentMd: string;
+  isLocked?: boolean;
+  lockReason?: string;
+  reviewDaysAhead?: number;
+}
+
+function buildDemoAstText(text: string, marks?: Array<{ type: string }>) {
+  return marks ? { type: 'text', text, marks } : { type: 'text', text };
+}
+
+function buildDemoParagraph(
+  parts: Array<string | { text: string; marks?: Array<{ type: string }> }>,
+) {
+  return {
+    type: 'paragraph',
+    content: parts.map((p) =>
+      typeof p === 'string' ? buildDemoAstText(p) : buildDemoAstText(p.text, p.marks),
+    ),
+  };
+}
+
+function buildDemoHeading(level: 2 | 3, text: string) {
+  return {
+    type: 'heading',
+    attrs: { level },
+    content: [buildDemoAstText(text)],
+  };
+}
+
+function buildDemoTable(headers: string[], rows: string[][]) {
+  return {
+    type: 'table',
+    content: [
+      {
+        type: 'tableRow',
+        content: headers.map((h) => ({
+          type: 'tableHeader',
+          content: [buildDemoParagraph([h])],
+        })),
+      },
+      ...rows.map((row) => ({
+        type: 'tableRow',
+        content: row.map((cell) => ({
+          type: 'tableCell',
+          content: [buildDemoParagraph([cell])],
+        })),
+      })),
+    ],
+  };
+}
+
+function buildDemoEnrichments(): Record<string, DemoDocEnrichment> {
+  return {
+    'doc-welcome': {
+      contentAst: {
+        type: 'doc',
+        content: [
+          {
+            type: 'callout',
+            attrs: { type: 'info', icon: '💡' },
+            content: [
+              buildDemoParagraph([
+                { text: 'Noter 协作工坊 · 离线体验模式：', marks: [{ type: 'bold' }] },
+                '当前所有文档均支持富文本编辑、大纲目录跳转、本地复制与导出预览。',
+              ]),
+            ],
+          },
+          buildDemoParagraph([
+            '一座经得起时间考验的团队知识库，应当如精装建筑年鉴般静谧、克制而秩序井然。Noter 将本地优先协同引擎与编辑级排版融合，让深度写作与团队评审回归文字本身。',
+          ]),
+          buildDemoHeading(2, '一、核心架构原则'),
+          buildDemoHeading(3, '1.1 本地优先 CRDT 协同'),
+          {
+            type: 'bulletList',
+            content: [
+              {
+                type: 'listItem',
+                content: [
+                  buildDemoParagraph([
+                    { text: '实时协同编辑：', marks: [{ type: 'bold' }] },
+                    '基于 Yjs 状态向量与 WebSocket 协同网关实现亚秒级多端状态收敛。',
+                  ]),
+                ],
+              },
+              {
+                type: 'listItem',
+                content: [
+                  buildDemoParagraph([
+                    { text: '层级知识目录：', marks: [{ type: 'bold' }] },
+                    '采用无冒号 Base-36 LexoRank 排序算法，支持任意层级拖拽与成环校验。',
+                  ]),
+                ],
+              },
+              {
+                type: 'listItem',
+                content: [
+                  buildDemoParagraph([
+                    { text: '前向版本回溯：', marks: [{ type: 'bold' }] },
+                    '历史版本恢复始终前向生成 V(n+1) 快照，完整保留中间审阅轨迹。',
+                  ]),
+                ],
+              },
+            ],
+          },
+          buildDemoHeading(3, '1.2 三层复合权限模型'),
+          {
+            type: 'orderedList',
+            content: [
+              {
+                type: 'listItem',
+                content: [buildDemoParagraph(['空间角色兜底（OWNER / ADMIN / EDITOR / VIEWER）'])],
+              },
+              {
+                type: 'listItem',
+                content: [buildDemoParagraph(['最近受限边界 ACL 白名单与创建者准入隔离'])],
+              },
+              {
+                type: 'listItem',
+                content: [buildDemoParagraph(['正交定稿治理锁（冻结正文、元数据与移动写入）'])],
+              },
+            ],
+          },
+          buildDemoHeading(2, '二、核心能力矩阵'),
+          buildDemoTable(
+            ['能力模块', '技术方案', '治理保障'],
+            [
+              ['协同正文', 'Tiptap v3 + Yjs', '断网草稿缓存与重连自动合并'],
+              ['目录排序', 'Base-36 LexoRank', 'O(1) 插入定位与移动成环校验'],
+              ['定稿治理', '独立锁态 + 复审周期', '锁定后阻断 REST 与 WS 双端写入'],
+            ],
+          ),
+          buildDemoHeading(2, '三、2026 Q1 演进核查清单'),
+          {
+            type: 'taskList',
+            content: [
+              {
+                type: 'taskItem',
+                attrs: { checked: true },
+                content: [buildDemoParagraph(['完成三层权限模型与 404 隐身边界统一收敛'])],
+              },
+              {
+                type: 'taskItem',
+                attrs: { checked: true },
+                content: [buildDemoParagraph(['上线定稿锁定与定期知识复审（reviewAt）提醒'])],
+              },
+              {
+                type: 'taskItem',
+                attrs: { checked: false },
+                content: [buildDemoParagraph(['推进离线检索索引与跨空间知识拓扑视图联调'])],
+              },
+            ],
+          },
+          {
+            type: 'codeBlock',
+            attrs: { language: 'typescript' },
+            content: [
+              buildDemoAstText(
+                "// 统一权限解析入口：packages/shared/src/policy.ts\nconst perm = resolveEffectivePermission({ spaceRole, ancestors, docAcl, isLocked });\nif (!isAtLeastEdit(perm)) throw new NotFoundException();",
+              ),
+            ],
+          },
+        ],
+      },
+      contentMd: [
+        '> [!INFO] Noter 协作工坊 · 离线体验模式：当前所有文档均支持富文本编辑、大纲目录跳转、本地复制与导出预览。',
+        '',
+        '一座经得起时间考验的团队知识库，应当如精装建筑年鉴般静谧、克制而秩序井然。Noter 将本地优先协同引擎与编辑级排版融合，让深度写作与团队评审回归文字本身。',
+        '',
+        '## 一、核心架构原则',
+        '',
+        '### 1.1 本地优先 CRDT 协同',
+        '- **实时协同编辑**：基于 Yjs 状态向量与 WebSocket 协同网关实现亚秒级多端状态收敛。',
+        '- **层级知识目录**：采用无冒号 Base-36 LexoRank 排序算法，支持任意层级拖拽与成环校验。',
+        '- **前向版本回溯**：历史版本恢复始终前向生成 V(n+1) 快照，完整保留中间审阅轨迹。',
+        '',
+        '### 1.2 三层复合权限模型',
+        '1. 空间角色兜底（OWNER / ADMIN / EDITOR / VIEWER）',
+        '2. 最近受限边界 ACL 白名单与创建者准入隔离',
+        '3. 正交定稿治理锁（冻结正文、元数据与移动写入）',
+        '',
+        '## 二、核心能力矩阵',
+        '| 能力模块 | 技术方案 | 治理保障 |',
+        '| --- | --- | --- |',
+        '| 协同正文 | Tiptap v3 + Yjs | 断网草稿缓存与重连自动合并 |',
+        '| 目录排序 | Base-36 LexoRank | O(1) 插入定位与移动成环校验 |',
+        '| 定稿治理 | 独立锁态 + 复审周期 | 锁定后阻断 REST 与 WS 双端写入 |',
+        '',
+        '## 三、2026 Q1 演进核查清单',
+        '- [x] 完成三层权限模型与 404 隐身边界统一收敛',
+        '- [x] 上线定稿锁定与定期知识复审（reviewAt）提醒',
+        '- [ ] 推进离线检索索引与跨空间知识拓扑视图联调',
+        '',
+        '```typescript',
+        '// 统一权限解析入口：packages/shared/src/policy.ts',
+        'const perm = resolveEffectivePermission({ spaceRole, ancestors, docAcl, isLocked });',
+        'if (!isAtLeastEdit(perm)) throw new NotFoundException();',
+        '```',
+      ].join('\n'),
+    },
+    'doc-arch': {
+      isLocked: true,
+      lockReason: '2026 Q1 架构评审定稿基准',
+      reviewDaysAhead: 30,
+      contentAst: {
+        type: 'doc',
+        content: [
+          {
+            type: 'callout',
+            attrs: { type: 'warning', icon: '⚠️' },
+            content: [
+              buildDemoParagraph([
+                { text: '权威定稿基准：', marks: [{ type: 'bold' }] },
+                '本文档已启用定稿治理锁定（2026 Q1 架构评审定稿基准），所有协同与接口写入均处于只读保护态。',
+              ]),
+            ],
+          },
+          buildDemoHeading(2, '一、无中心 CRDT 状态收敛'),
+          buildDemoParagraph([
+            '基于 Yjs 状态向量（State Vector）与 Redis Pub/Sub 跨实例事件总线，确保多节点部署下的断网重连与编辑状态最终一致性。',
+          ]),
+          buildDemoHeading(3, '1.1 协同鉴权与版本屏障'),
+          {
+            type: 'orderedList',
+            content: [
+              {
+                type: 'listItem',
+                content: [
+                  buildDemoParagraph([
+                    '连接握手阶段校验 JWT 与文档 ',
+                    { text: 'collabRevision', marks: [{ type: 'code' }] },
+                    '，防止历史恢复后的陈旧离线草稿覆盖新版本。',
+                  ]),
+                ],
+              },
+              {
+                type: 'listItem',
+                content: [
+                  buildDemoParagraph([
+                    '文档定稿期间，Hocuspocus ',
+                    { text: 'onChange', marks: [{ type: 'code' }] },
+                    ' 钩子即时向客户端下发 ',
+                    { text: 'DOCUMENT_LOCK_REJECTED', marks: [{ type: 'code' }] },
+                    ' 通知。',
+                  ]),
+                ],
+              },
+            ],
+          },
+          buildDemoHeading(2, '二、存储与生命周期契约'),
+          buildDemoTable(
+            ['层级', '持久化介质', '一致性机制'],
+            [
+              ['浏览器端', 'IndexedDB (y-indexeddb)', '按 collabRevision 隔离草稿分片'],
+              ['协同网关', 'Yjs Memory + Redis Stream', '定期快照落盘 PostgreSQL'],
+              ['附件资产', 'MinIO 对象存储', 'SHA-256 去重与引用计数归零 GC'],
+            ],
+          ),
+          buildDemoHeading(3, '2.1 快照持久化校验'),
+          {
+            type: 'codeBlock',
+            attrs: { language: 'typescript' },
+            content: [
+              buildDemoAstText(
+                "// 前向版本恢复：绝不覆盖中间快照\nawait restoreVersionForward({ docId, targetVersionId, backupCurrent: true });",
+              ),
+            ],
+          },
+          {
+            type: 'taskList',
+            content: [
+              {
+                type: 'taskItem',
+                attrs: { checked: true },
+                content: [buildDemoParagraph(['协同网关与 REST 服务复用同一权限解析器 policy.ts'])],
+              },
+              {
+                type: 'taskItem',
+                attrs: { checked: true },
+                content: [buildDemoParagraph(['定稿锁期间拒绝正文、标签、元数据与目录移动'])],
+              },
+            ],
+          },
+        ],
+      },
+      contentMd: [
+        '> [!WARNING] 权威定稿基准：本文档已启用定稿治理锁定（2026 Q1 架构评审定稿基准），所有协同与接口写入均处于只读保护态。',
+        '',
+        '## 一、无中心 CRDT 状态收敛',
+        '基于 Yjs 状态向量（State Vector）与 Redis Pub/Sub 跨实例事件总线，确保多节点部署下的断网重连与编辑状态最终一致性。',
+        '',
+        '### 1.1 协同鉴权与版本屏障',
+        '1. 连接握手阶段校验 JWT 与文档 `collabRevision`，防止历史恢复后的陈旧离线草稿覆盖新版本。',
+        '2. 文档定稿期间，Hocuspocus `onChange` 钩子即时向客户端下发 `DOCUMENT_LOCK_REJECTED` 通知。',
+        '',
+        '## 二、存储与生命周期契约',
+        '| 层级 | 持久化介质 | 一致性机制 |',
+        '| --- | --- | --- |',
+        '| 浏览器端 | IndexedDB (y-indexeddb) | 按 collabRevision 隔离草稿分片 |',
+        '| 协同网关 | Yjs Memory + Redis Stream | 定期快照落盘 PostgreSQL |',
+        '| 附件资产 | MinIO 对象存储 | SHA-256 去重与引用计数归零 GC |',
+        '',
+        '### 2.1 快照持久化校验',
+        '```typescript',
+        '// 前向版本恢复：绝不覆盖中间快照',
+        'await restoreVersionForward({ docId, targetVersionId, backupCurrent: true });',
+        '```',
+        '',
+        '- [x] 协同网关与 REST 服务复用同一权限解析器 policy.ts',
+        '- [x] 定稿锁期间拒绝正文、标签、元数据与目录移动',
+      ].join('\n'),
+    },
+    'doc-guide': {
+      contentAst: {
+        type: 'doc',
+        content: [
+          {
+            type: 'callout',
+            attrs: { type: 'success', icon: '✅' },
+            content: [
+              buildDemoParagraph([
+                { text: '防误触阅读模式：', marks: [{ type: 'bold' }] },
+                '打开文档默认以静谧阅读态呈现，按下 ',
+                { text: 'Ctrl+E', marks: [{ type: 'code' }] },
+                '（Mac 为 ',
+                { text: '⌘E', marks: [{ type: 'code' }] },
+                '）或点击顶栏「编辑」即可随时切换写作模式。',
+              ]),
+            ],
+          },
+          buildDemoHeading(2, '一、常用排版与交互入口'),
+          {
+            type: 'bulletList',
+            content: [
+              {
+                type: 'listItem',
+                content: [
+                  buildDemoParagraph([
+                    '在段落行首键入 ',
+                    { text: '/', marks: [{ type: 'code' }] },
+                    ' 呼出排版块指令菜单，快速插入标题、表格、代码块与任务清单。',
+                  ]),
+                ],
+              },
+              {
+                type: 'listItem',
+                content: [
+                  buildDemoParagraph([
+                    '选中正文文字后，可在浮动气泡工具栏中设置格式或发起行内划词批注。',
+                  ]),
+                ],
+              },
+            ],
+          },
+          buildDemoHeading(3, '1.1 常用快捷键速查'),
+          buildDemoTable(
+            ['快捷键', '功能说明', '适用范围'],
+            [
+              ['Ctrl / Cmd + E', '切换阅读模式与编辑模式', '有编辑权限的文档'],
+              ['Ctrl / Cmd + K', '呼出全局检索与命令面板', '全局工作台'],
+              ['Ctrl / Cmd + .', '进入 / 退出专注写作模式', '编辑器视图'],
+              ['Ctrl / Cmd + \\', '展开或收起左侧知识库目录', '全局工作台'],
+            ],
+          ),
+          buildDemoHeading(2, '二、本地体验操作清单'),
+          {
+            type: 'taskList',
+            content: [
+              {
+                type: 'taskItem',
+                attrs: { checked: false },
+                content: [buildDemoParagraph(['按 Ctrl+E 进入编辑态，试用顶部格式化工具栏与 / 斜杠菜单'])],
+              },
+              {
+                type: 'taskItem',
+                attrs: { checked: false },
+                content: [buildDemoParagraph(['点击右上角「···」将当前页面复制为新页面或存为本地模板'])],
+              },
+            ],
+          },
+          {
+            type: 'codeBlock',
+            attrs: { language: 'markdown' },
+            content: [
+              buildDemoAstText(
+                '# Markdown 快捷输入示例\n## 二级标题\n- [ ] 待办任务\n> 引用或 [!INFO] 提示块',
+              ),
+            ],
+          },
+        ],
+      },
+      contentMd: [
+        '> [!SUCCESS] 防误触阅读模式：打开文档默认以静谧阅读态呈现，按下 `Ctrl+E`（Mac 为 `⌘E`）或点击顶栏「编辑」即可随时切换写作模式。',
+        '',
+        '## 一、常用排版与交互入口',
+        '- 在段落行首键入 `/` 呼出排版块指令菜单，快速插入标题、表格、代码块与任务清单。',
+        '- 选中正文文字后，可在浮动气泡工具栏中设置格式或发起行内划词批注。',
+        '',
+        '### 1.1 常用快捷键速查',
+        '| 快捷键 | 功能说明 | 适用范围 |',
+        '| --- | --- | --- |',
+        '| Ctrl / Cmd + E | 切换阅读模式与编辑模式 | 有编辑权限的文档 |',
+        '| Ctrl / Cmd + K | 呼出全局检索与命令面板 | 全局工作台 |',
+        '| Ctrl / Cmd + . | 进入 / 退出专注写作模式 | 编辑器视图 |',
+        '| Ctrl / Cmd + \\ | 展开或收起左侧知识库目录 | 全局工作台 |',
+        '',
+        '## 二、本地体验操作清单',
+        '- [ ] 按 Ctrl+E 进入编辑态，试用顶部格式化工具栏与 / 斜杠菜单',
+        '- [ ] 点击右上角「···」将当前页面复制为新页面或存为本地模板',
+        '',
+        '```markdown',
+        '# Markdown 快捷输入示例',
+        '## 二级标题',
+        '- [ ] 待办任务',
+        '> 引用或 [!INFO] 提示块',
+        '```',
+      ].join('\n'),
+    },
+  };
 }
 
 function isCreateDocOptions(value: unknown): value is CreateDocOptions {
@@ -136,6 +562,12 @@ export class KnowledgeBaseStore {
     return this.isDemoMode;
   }
 
+  public isOnline(): boolean {
+    if (this.isDemoMode || !apiClient.getToken()) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    return true;
+  }
+
   /**
    * 仅在显式体验模式或未绑真实账号的离线单测沙箱下允许本地兜底，已登录真实会话不伪造虚假 ID/数据。
    */
@@ -214,7 +646,7 @@ export class KnowledgeBaseStore {
   }
 
   public getToken(): string {
-    return apiClient.getToken();
+    return this.isDemoMode ? '' : apiClient.getToken();
   }
 
   public init(): Promise<void> {
@@ -268,6 +700,64 @@ export class KnowledgeBaseStore {
     }
   }
 
+  private applyDemoEnrichmentsToTree(nodes: ExtendedDocNode[], forceLockDefaults: boolean): boolean {
+    const enrichments = buildDemoEnrichments();
+    let changed = false;
+    const visit = (list: ExtendedDocNode[]) => {
+      for (const node of list) {
+        const spec = enrichments[node.id];
+        if (spec) {
+          const typedNode = node as DocNodeWithAst;
+          const isAstEffectivelyEmpty =
+            !typedNode.contentAst ||
+            !Array.isArray(typedNode.contentAst.content) ||
+            typedNode.contentAst.content.length === 0 ||
+            (!node.contentMd?.trim() &&
+              typedNode.contentAst.content.every(
+                (child: any) =>
+                  child?.type === 'paragraph' &&
+                  (!Array.isArray(child.content) || child.content.length === 0),
+              ));
+          if (isAstEffectivelyEmpty) {
+            typedNode.contentAst = spec.contentAst;
+            typedNode.contentMd = spec.contentMd;
+            changed = true;
+          }
+          if (
+            spec.isLocked &&
+            (forceLockDefaults || node.reviewAt === undefined)
+          ) {
+            const lockedAt = node.lockedAt || new Date().toISOString();
+            const reviewAt =
+              spec.reviewDaysAhead !== undefined
+                ? new Date(Date.now() + spec.reviewDaysAhead * 24 * 60 * 60 * 1000).toISOString()
+                : null;
+            node.isLocked = true;
+            node.lockedBy = node.lockedBy || 'user-demo';
+            node.lockedAt = lockedAt;
+            node.lockReason = spec.lockReason || null;
+            node.reviewAt = reviewAt;
+            this.locks[node.id] = {
+              docId: node.id,
+              isLocked: true,
+              lockedBy: node.lockedBy,
+              lockedByName: '体验用户',
+              lockedAt,
+              lockReason: node.lockReason,
+              reviewAt,
+            };
+            changed = true;
+          }
+        }
+        if (node.children?.length) {
+          visit(node.children);
+        }
+      }
+    };
+    visit(nodes);
+    return changed;
+  }
+
   private seedDemoWorkspaceIfEmpty(): void {
     if (this.workspaces.length === 0) {
       const demoWs = createDemoWorkspace();
@@ -276,6 +766,7 @@ export class KnowledgeBaseStore {
     }
     if (this.tree.length === 0) {
       this.tree = createDemoTree(this.activeWorkspaceId);
+      this.applyDemoEnrichmentsToTree(this.tree, true);
       this.favorites = [this.tree[0]];
       this.comments['doc-welcome'] = [
         {
@@ -304,6 +795,8 @@ export class KnowledgeBaseStore {
           joinedAt: new Date().toISOString(),
         },
       ];
+    } else if (this.applyDemoEnrichmentsToTree(this.tree, false)) {
+      this.saveToStorage();
     }
   }
 
@@ -335,6 +828,7 @@ export class KnowledgeBaseStore {
                 lockedByName: this.locks[n.id]?.lockedByName || '协作者',
                 lockedAt: n.lockedAt ?? null,
                 lockReason: n.lockReason ?? null,
+                reviewAt: n.reviewAt ?? null,
               }
             : {
                 docId: n.id,
@@ -343,6 +837,7 @@ export class KnowledgeBaseStore {
                 lockedByName: null,
                 lockedAt: null,
                 lockReason: null,
+                reviewAt: n.reviewAt ?? null,
               };
           if (n.children?.length) initLocks(n.children);
         }
@@ -529,7 +1024,7 @@ export class KnowledgeBaseStore {
 
   public async getWorkspaceAttachments(
     wsId?: string,
-    query?: { search?: string; limit?: number; offset?: number },
+    query?: WorkspaceAttachmentQueryDto,
   ): Promise<AttachmentDto[]> {
     const targetWsId = wsId || this.activeWorkspaceId;
     if (!targetWsId || this.isDemoMode) return [];
@@ -597,26 +1092,12 @@ export class KnowledgeBaseStore {
     }
 
     const wsId = this.activeWorkspaceId || this.workspaces[0]?.id || 'ws-default';
-    let created: any;
-    try {
-      created = await apiClient.createDocument({
-        workspaceId: wsId,
-        parentId,
-        title: title || '未命名知识页',
-        ...(isRestricted ? { isRestricted: true } : {}),
-        ...(options?.initialAst ? { initialAst: options.initialAst } : {}),
-        ...(options?.icon !== undefined ? { icon: options.icon } : {}),
-        ...(options?.cover !== undefined ? { cover: options.cover } : {}),
-      });
-    } catch (err: any) {
-      if (!this.canUseOfflineFallback(err)) {
-        throw err;
-      }
+    const buildOfflineCreated = () => {
       const newId = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const offlineContentMd =
         options?.contentMd ||
         (options?.initialAst ? astToMarkdown(options.initialAst) : undefined);
-      created = {
+      return {
         id: newId,
         parentId: parentId || null,
         workspaceId: wsId,
@@ -628,6 +1109,7 @@ export class KnowledgeBaseStore {
         ...(options?.icon !== undefined ? { icon: options.icon } : {}),
         ...(options?.cover !== undefined ? { cover: options.cover } : {}),
         ...(offlineContentMd ? { contentMd: offlineContentMd } : {}),
+        ...(options?.initialAst ? { contentAst: options.initialAst } : {}),
         isRestricted: Boolean(isRestricted),
         isLocked: false,
         lockedBy: null,
@@ -635,6 +1117,28 @@ export class KnowledgeBaseStore {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
+    };
+
+    let created: any;
+    if (this.isDemoMode) {
+      created = buildOfflineCreated();
+    } else {
+      try {
+        created = await apiClient.createDocument({
+          workspaceId: wsId,
+          parentId,
+          title: title || '未命名知识页',
+          ...(isRestricted ? { isRestricted: true } : {}),
+          ...(options?.initialAst ? { initialAst: options.initialAst } : {}),
+          ...(options?.icon !== undefined ? { icon: options.icon } : {}),
+          ...(options?.cover !== undefined ? { cover: options.cover } : {}),
+        });
+      } catch (err: any) {
+        if (!this.canUseOfflineFallback(err)) {
+          throw err;
+        }
+        created = buildOfflineCreated();
+      }
     }
 
     const resolvedIcon = created.icon !== undefined ? created.icon : options?.icon;
@@ -643,8 +1147,9 @@ export class KnowledgeBaseStore {
       created.contentMd ||
       options?.contentMd ||
       (options?.initialAst ? astToMarkdown(options.initialAst) : undefined);
+    const resolvedContentAst = created.contentAst || options?.initialAst;
 
-    const newNode: ExtendedDocNode = {
+    const newNode: DocNodeWithAst = {
       id: created.id,
       parentId: created.parentId,
       workspaceId: created.workspaceId,
@@ -654,9 +1159,11 @@ export class KnowledgeBaseStore {
       ...(resolvedIcon !== undefined ? { icon: resolvedIcon } : {}),
       ...(resolvedCover !== undefined ? { cover: resolvedCover } : {}),
       ...(resolvedContentMd ? { contentMd: resolvedContentMd } : {}),
+      ...(resolvedContentAst ? { contentAst: resolvedContentAst } : {}),
       isRestricted: created.isRestricted,
       isLocked: created.isLocked,
       lockedBy: created.lockedBy,
+      ...(created.reviewAt !== undefined ? { reviewAt: created.reviewAt } : {}),
       children: [],
       createdAt: created.createdAt,
       updatedAt: created.updatedAt,
@@ -699,12 +1206,14 @@ export class KnowledgeBaseStore {
         if (generation !== this.sessionGeneration) throw new Error('账号已切换，请重新操作');
         let resultTitle = title;
         let resultUpdatedAt = new Date().toISOString();
-        try {
-          const result = await apiClient.updateDocumentTitle(id, title);
-          resultTitle = result.title;
-          resultUpdatedAt = result.updatedAt;
-        } catch (err) {
-          if (!this.canUseOfflineFallback(err)) throw err;
+        if (!this.isDemoMode) {
+          try {
+            const result = await apiClient.updateDocumentTitle(id, title);
+            resultTitle = result.title;
+            resultUpdatedAt = result.updatedAt;
+          } catch (err) {
+            if (!this.canUseOfflineFallback(err)) throw err;
+          }
         }
         if (generation !== this.sessionGeneration) return;
         const node = this.findDoc(id);
@@ -725,7 +1234,7 @@ export class KnowledgeBaseStore {
   /** 仅同步本地视图树预览，不发冗余 REST 请求（用于远端 CRDT 元数据广播）。 */
   public applyRemoteDocMeta(
     id: string,
-    meta: { icon?: string | null; cover?: string | null },
+    meta: UpdateDocumentMetaDto,
   ): void {
     const node = this.findDoc(id);
     if (!node) return;
@@ -738,35 +1247,56 @@ export class KnowledgeBaseStore {
       node.cover = meta.cover ?? null;
       changed = true;
     }
+    if (meta.reviewAt !== undefined && meta.reviewAt !== node.reviewAt) {
+      node.reviewAt = meta.reviewAt ?? null;
+      if (this.locks[id]) {
+        this.locks[id].reviewAt = node.reviewAt;
+      }
+      changed = true;
+    }
     if (changed) {
       node.updatedAt = new Date().toISOString();
       this.notify();
     }
   }
 
-  public updateDocMeta(id: string, meta: { icon?: string | null; cover?: string | null }): void {
+  public updateDocMeta(id: string, meta: UpdateDocumentMetaDto): void {
     const node = this.findDoc(id);
     if (!node) return;
 
     const iconChanged = meta.icon !== undefined && meta.icon !== node.icon;
     const coverChanged = meta.cover !== undefined && meta.cover !== node.cover;
-    if (!iconChanged && !coverChanged) return;
+    const reviewAtChanged = meta.reviewAt !== undefined && meta.reviewAt !== node.reviewAt;
+    if (!iconChanged && !coverChanged && !reviewAtChanged) return;
 
     const prevIcon = node.icon;
     const prevCover = node.cover;
+    const prevReviewAt = node.reviewAt;
     const prevUpdatedAt = node.updatedAt;
 
     if (iconChanged) node.icon = meta.icon ?? null;
     if (coverChanged) node.cover = meta.cover ?? null;
+    if (reviewAtChanged) {
+      node.reviewAt = meta.reviewAt ?? null;
+      if (this.locks[id]) {
+        this.locks[id].reviewAt = node.reviewAt;
+      }
+    }
     node.updatedAt = new Date().toISOString();
     this.notify();
+
+    if (this.isDemoMode) return;
 
     apiClient.updateDocumentMeta(id, meta).catch((err) => {
       if (this.canUseOfflineFallback(err)) return;
       node.icon = prevIcon;
       node.cover = prevCover;
+      node.reviewAt = prevReviewAt;
+      if (this.locks[id]) {
+        this.locks[id].reviewAt = prevReviewAt ?? null;
+      }
       node.updatedAt = prevUpdatedAt;
-      this.lastError = err instanceof Error ? err.message : '更新文档图标或封面失败';
+      this.lastError = err instanceof Error ? err.message : '更新文档图标、封面或复审日期失败';
       this.notify();
     });
   }
@@ -825,13 +1355,25 @@ export class KnowledgeBaseStore {
     this.notify();
   }
 
-  public updateContentMd(id: string, contentMd: string): void {
-    const node = this.findDoc(id);
+  public getDocContentAst(id: string): Record<string, any> | undefined {
+    const node = this.findDoc(id) as DocNodeWithAst | null;
+    return node?.contentAst;
+  }
+
+  public updateDocContent(id: string, contentMd: string, contentAst?: Record<string, any>): void {
+    const node = this.findDoc(id) as DocNodeWithAst | null;
     if (node) {
       node.contentMd = contentMd;
+      if (contentAst !== undefined) {
+        node.contentAst = contentAst;
+      }
       node.updatedAt = new Date().toISOString();
       this.notify();
     }
+  }
+
+  public updateContentMd(id: string, contentMd: string): void {
+    this.updateDocContent(id, contentMd);
   }
 
   public async moveDoc(
@@ -1156,9 +1698,15 @@ export class KnowledgeBaseStore {
       username?: string;
       lockedAt?: string;
       lockReason?: string | null;
+      reviewAt?: string | null;
     },
   ): void {
     const locked = event.type === 'DOC_LOCKED';
+    const node = this.findDoc(docId);
+    const resolvedReviewAt =
+      event.reviewAt !== undefined
+        ? event.reviewAt
+        : (this.locks[docId]?.reviewAt ?? node?.reviewAt ?? null);
     this.locks[docId] = {
       docId,
       isLocked: locked,
@@ -1166,13 +1714,16 @@ export class KnowledgeBaseStore {
       lockedByName: locked ? event.username || '其他成员' : null,
       lockedAt: locked ? event.lockedAt || new Date().toISOString() : null,
       lockReason: locked ? event.lockReason ?? null : null,
+      reviewAt: resolvedReviewAt,
     };
-    const node = this.findDoc(docId);
     if (node) {
       node.isLocked = locked;
       node.lockedBy = this.locks[docId].lockedBy;
       node.lockedAt = this.locks[docId].lockedAt;
       node.lockReason = this.locks[docId].lockReason;
+      if (event.reviewAt !== undefined) {
+        node.reviewAt = event.reviewAt;
+      }
     }
     this.notify();
   }
@@ -1187,6 +1738,7 @@ export class KnowledgeBaseStore {
         lockedByName: doc?.isLocked ? '协作者' : null,
         lockedAt: doc?.lockedAt ?? null,
         lockReason: doc?.lockReason ?? null,
+        reviewAt: doc?.reviewAt ?? null,
       };
     }
     return this.locks[docId];
@@ -1197,11 +1749,51 @@ export class KnowledgeBaseStore {
     _userId?: string,
     userName?: string,
     reason?: string,
+    reviewAt?: string | null,
   ): Promise<void> {
-    const res = await apiClient.acquireLock(docId, reason);
+    const node = this.findDoc(docId);
+    if (this.isDemoMode) {
+      const resolvedLockedBy = _userId || 'user-demo';
+      const lockedAt = new Date().toISOString();
+      const resolvedReviewAt =
+        reviewAt !== undefined
+          ? reviewAt
+          : (this.locks[docId]?.reviewAt ?? node?.reviewAt ?? null);
+      this.locks[docId] = {
+        docId,
+        isLocked: true,
+        lockedBy: resolvedLockedBy,
+        lockedByName: userName || '体验用户',
+        lockedAt,
+        lockReason: reason ?? null,
+        reviewAt: resolvedReviewAt,
+      };
+      if (node) {
+        node.isLocked = true;
+        node.lockedBy = resolvedLockedBy;
+        node.lockedAt = lockedAt;
+        node.lockReason = reason ?? null;
+        if (reviewAt !== undefined) {
+          node.reviewAt = resolvedReviewAt;
+        }
+      }
+      this.notify();
+      return;
+    }
+
+    const res =
+      reviewAt !== undefined
+        ? await apiClient.acquireLock(docId, reason, reviewAt)
+        : await apiClient.acquireLock(docId, reason);
     if (!res.isLocked || !res.lockedBy) {
       throw new Error('服务端未确认定稿锁定状态');
     }
+    const resolvedReviewAt =
+      res.reviewAt !== undefined
+        ? res.reviewAt
+        : reviewAt !== undefined
+          ? reviewAt
+          : (this.locks[docId]?.reviewAt ?? node?.reviewAt ?? null);
     this.locks[docId] = {
       docId,
       isLocked: true,
@@ -1210,13 +1802,16 @@ export class KnowledgeBaseStore {
         res.lockedByName || userName || apiClient.getCurrentUser()?.username || '当前用户',
       lockedAt: res.lockedAt || new Date().toISOString(),
       lockReason: res.lockReason ?? reason ?? null,
+      reviewAt: resolvedReviewAt,
     };
-    const node = this.findDoc(docId);
     if (node) {
       node.isLocked = true;
       node.lockedBy = res.lockedBy;
       node.lockedAt = this.locks[docId].lockedAt;
       node.lockReason = this.locks[docId].lockReason;
+      if (res.reviewAt !== undefined || reviewAt !== undefined) {
+        node.reviewAt = resolvedReviewAt;
+      }
     }
     this.notify();
   }
@@ -1226,6 +1821,28 @@ export class KnowledgeBaseStore {
   }
 
   public async releaseLock(docId: string): Promise<void> {
+    const node = this.findDoc(docId);
+    const preservedReviewAt = this.locks[docId]?.reviewAt ?? node?.reviewAt ?? null;
+    if (this.isDemoMode) {
+      this.locks[docId] = {
+        docId,
+        isLocked: false,
+        lockedBy: null,
+        lockedByName: null,
+        lockedAt: null,
+        lockReason: null,
+        reviewAt: preservedReviewAt,
+      };
+      if (node) {
+        node.isLocked = false;
+        node.lockedBy = null;
+        node.lockedAt = null;
+        node.lockReason = null;
+      }
+      this.notify();
+      return;
+    }
+
     const res = await apiClient.releaseLock(docId);
     if (!res.success) throw new Error('服务端未确认解除定稿锁定');
     this.locks[docId] = {
@@ -1235,8 +1852,8 @@ export class KnowledgeBaseStore {
       lockedByName: null,
       lockedAt: null,
       lockReason: null,
+      reviewAt: preservedReviewAt,
     };
-    const node = this.findDoc(docId);
     if (node) {
       node.isLocked = false;
       node.lockedBy = null;
@@ -1493,6 +2110,8 @@ export class KnowledgeBaseStore {
         shareToken: s.shareToken,
         permission: s.permission,
         allowExport: s.allowExport,
+        disableCopy: s.disableCopy,
+        includeChildren: s.includeChildren,
         hasPassword: s.hasPassword,
         expiresAt: s.expiresAt,
         createdAt: s.createdAt,
@@ -1510,6 +2129,7 @@ export class KnowledgeBaseStore {
     passwordOrExpires?: string | number | null,
     expiresInDays?: number | null,
     disableCopy?: boolean,
+    includeChildren?: boolean,
   ): Promise<DocShareItem> {
     let allowExport = false;
     let password: string | undefined;
@@ -1530,6 +2150,7 @@ export class KnowledgeBaseStore {
       expiresInDays: expiresDays,
       allowExport,
       ...(disableCopy !== undefined ? { disableCopy } : {}),
+      ...(includeChildren !== undefined ? { includeChildren } : {}),
     });
     const item: DocShareItem = { ...result };
     if (generation === this.sessionGeneration) {

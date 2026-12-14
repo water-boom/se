@@ -9,6 +9,7 @@ import {
   Sparkles,
   AlertCircle,
   Hash,
+  ShieldAlert,
 } from 'lucide-react';
 import { UserRole, WorkspaceSummary } from '@syncnote/shared';
 import { kbStore } from '../../../services/knowledgeBaseStore';
@@ -109,6 +110,11 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
     setErrorMsg('');
     setSuccessMsg('');
 
+    if (!isOwner) {
+      setErrorMsg('仅空间所有者（OWNER）可修改空间通用属性、配额或删除空间');
+      return;
+    }
+
     const trimmedName = name.trim();
     if (!trimmedName) {
       setErrorMsg('工作空间名称不能为空');
@@ -181,6 +187,18 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
         </div>
       )}
 
+      {!isOwner && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-lg border border-line bg-subtle/60 px-3.5 py-2.5 text-xs text-ink-muted"
+        >
+          <ShieldAlert size={14} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+          <span>
+            您当前角色非空间所有者（OWNER），空间名称、徽章标识、存储配额与删除操作已锁定为只读。
+          </span>
+        </div>
+      )}
+
       {/* General Settings Form */}
       <form onSubmit={handleSave} className="space-y-5">
         <div>
@@ -199,12 +217,13 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
                     <button
                       key={em.id}
                       type="button"
+                      disabled={!isOwner}
                       onClick={() => {
                         setIcon(em.value);
                         setErrorMsg('');
                       }}
                       className={cn(
-                        'flex items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs transition-colors',
+                        'flex items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                         active
                           ? 'border-accent-border bg-accent-soft font-medium text-accent'
                           : 'border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink',
@@ -221,12 +240,20 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
 
           <div className="mt-3 flex items-center gap-2">
             <div className="relative max-w-xs flex-1">
+              <label htmlFor="workspace-custom-icon" className="sr-only">
+                自定义徽章字符标识
+              </label>
               <Smile
                 size={14}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle"
+                aria-hidden="true"
               />
               <Input
+                id="workspace-custom-icon"
                 type="text"
+                autoCorrect="off"
+                spellCheck={false}
+                disabled={!isOwner}
                 value={icon}
                 maxLength={24}
                 onChange={(e) => setIcon(e.target.value)}
@@ -234,7 +261,13 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
                 className="pl-9 font-mono-tabular"
               />
             </div>
-            <Button variant="outline" size="md" onClick={() => setIcon('emblem:folio')}>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              disabled={!isOwner}
+              onClick={() => setIcon('emblem:folio')}
+            >
               重置预设
             </Button>
           </div>
@@ -242,14 +275,19 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
 
         {/* Workspace Name */}
         <div>
-          <label className="mb-1 block text-xs font-medium text-ink">空间名称</label>
+          <label htmlFor="workspace-name-input" className="mb-1 block text-xs font-medium text-ink">
+            空间名称
+          </label>
           <div className="relative">
             <Building2
               size={14}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle"
+              aria-hidden="true"
             />
             <Input
+              id="workspace-name-input"
               type="text"
+              disabled={!isOwner}
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={100}
@@ -342,7 +380,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
               '属性已是最新'
             )}
           </div>
-          <Button type="submit" variant="accent" disabled={saving || !hasChanges}>
+          <Button type="submit" variant="accent" disabled={!isOwner || saving || !hasChanges}>
             {saving ? (
               <>
                 <Loader2 size={13} className="animate-spin" />

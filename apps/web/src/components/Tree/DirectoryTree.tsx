@@ -11,9 +11,11 @@ import {
   Edit2,
   Trash2,
   Copy,
+  CopyPlus,
   Lock,
   Unlock,
   Shield,
+  Share2,
 } from 'lucide-react';
 import { ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
 import { DocEmblemIcon } from '../Editor/emblems';
@@ -33,8 +35,10 @@ export interface DirectoryTreeProps {
   selectedDocId: string | null;
   currentUserId?: string;
   tags?: TagItem[];
+  canEditWorkspace?: boolean;
   onSelectDoc: (docId: string) => void;
   onAddDoc?: (parentId: string | null, isRestricted?: boolean) => void;
+  onDuplicateDoc?: (docId: string) => void;
   isCreatingDoc?: boolean;
   onMoveDoc?: (
     docId: string,
@@ -47,6 +51,7 @@ export interface DirectoryTreeProps {
   onToggleFavorite?: (docId: string) => void;
   onToggleLock?: (docId: string) => void;
   onToggleRestricted?: (docId: string) => void;
+  onOpenShare?: (docId: string) => void;
 }
 
 export function findNodeInTree(list: ExtendedDocNode[], id: string): ExtendedDocNode | null {
@@ -127,8 +132,10 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   selectedDocId,
   currentUserId,
   tags: _tags = [],
+  canEditWorkspace = true,
   onSelectDoc,
   onAddDoc,
+  onDuplicateDoc,
   isCreatingDoc = false,
   onMoveDoc,
   onRenameDoc,
@@ -136,6 +143,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   onToggleFavorite,
   onToggleLock,
   onToggleRestricted,
+  onOpenShare,
 }) => {
   const [isTeamSectionOpen, setIsTeamSectionOpen] = useState(true);
   const [isPrivateSectionOpen, setIsPrivateSectionOpen] = useState(true);
@@ -357,7 +365,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             if (!isRenaming) onSelectDoc(node.id);
           }}
           onDoubleClick={(e) => handleStartRename(node, e)}
-          style={{ paddingLeft: `${level * 16 + 8}px` }}
+          style={{ paddingLeft: `${level * 12 + 6}px` }}
           className={`nt-tree-row group relative flex w-full min-w-0 items-center pr-2 py-1.5 my-0.5 cursor-pointer rounded-[6px] text-[12.5px] transition-colors duration-150 outline-none ${
             isSelected
               ? 'is-selected'
@@ -411,7 +419,12 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               className="nt-input flex-1 px-1.5 py-0.5 text-xs min-w-0"
             />
           ) : (
-            <span className="truncate flex-1 text-[12.5px] min-w-0">{node.title || '无标题文稿'}</span>
+            <span
+              className="truncate flex-1 text-[12.5px] min-w-0"
+              title={node.title || '无标题文稿'}
+            >
+              {node.title || '无标题文稿'}
+            </span>
           )}
 
           {/* Subtle Monochrome Indicators: Restricted, Favorite & Lock */}
@@ -440,7 +453,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
           {/* Hover Quick Actions */}
           <div
-            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-0.5 ml-1 transition-opacity flex-shrink-0"
+            className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 ml-1 flex-shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -488,7 +501,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onSelect={async () => {
-                    const url = `${window.location.origin}${window.location.pathname}?docId=${encodeURIComponent(node.id)}`;
+                    const url = `${window.location.origin}/?docId=${encodeURIComponent(node.id)}`;
                     const copied = await copyTextToClipboard(url);
                     if (copied) {
                       toast.success('已复制页面链接');
@@ -500,12 +513,24 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                   <Copy size={13} className="text-ink-subtle" />
                   <span>复制页面链接</span>
                 </DropdownMenuItem>
+                {canEditWorkspace && onDuplicateDoc && (
+                  <DropdownMenuItem onSelect={() => onDuplicateDoc(node.id)}>
+                    <CopyPlus size={13} className="text-ink-subtle" />
+                    <span>复制为新页面</span>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={() => onOpenShare?.(node.id)}>
+                  <Share2 size={13} className="text-ink-subtle" />
+                  <span>外链分享与权限</span>
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => onToggleRestricted?.(node.id)}>
                   <Shield
                     size={13}
                     className={node.isRestricted ? 'text-accent' : 'text-ink-subtle'}
                   />
-                  <span>{node.isRestricted ? '转为团队公开文档' : '设为私人草稿'}</span>
+                  <span>
+                    {node.isRestricted ? '取消受限页面（按空间成员）' : '设为受限页面（仅白名单）'}
+                  </span>
                 </DropdownMenuItem>
                 {node.isLocked ? (
                   isNodeLockedByMe ? (
@@ -568,7 +593,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               {/* Vertical connector guide line for nested children */}
               <div
                 className="absolute top-0 bottom-1 border-l border-[var(--nt-line)] pointer-events-none"
-                style={{ left: `${level * 16 + 15}px` }}
+                style={{ left: `${level * 12 + 13}px` }}
               />
               {(node.children as ExtendedDocNode[]).map((child) => renderNode(child, level + 1))}
             </div>

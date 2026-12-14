@@ -45,6 +45,7 @@ export interface SettingsModalProps {
   onProfileUpdated?: (user: UserProfile) => void;
   onWorkspaceUpdated?: (ws: WorkspaceSummary) => void;
   onWorkspaceDeleted?: (wsId: string) => void;
+  onSelectDoc?: (docId: string) => void;
 }
 
 const TAB_LABELS: Record<SettingsTab, string> = {
@@ -65,6 +66,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onProfileUpdated,
   onWorkspaceUpdated,
   onWorkspaceDeleted,
+  onSelectDoc,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const activeWorkspace = propWorkspace || kbStore.getActiveWorkspace();
@@ -72,8 +74,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const canAdmin = role === UserRole.ADMIN || role === UserRole.OWNER;
   const canEdit = canAdmin || role === UserRole.EDITOR;
   const resolvedTab =
-    (!canAdmin && (activeTab === 'audit' || activeTab === 'storage')) ||
-    (!canEdit && activeTab === 'tags') ? 'general' : activeTab;
+    (!canAdmin && activeTab === 'audit') || (!canEdit && activeTab === 'tags')
+      ? 'general'
+      : activeTab;
+  const resolvedTabLabel =
+    resolvedTab === 'storage' && !canAdmin ? '空间文件资料库' : TAB_LABELS[resolvedTab];
 
   useEffect(() => {
     if (isOpen) {
@@ -170,10 +175,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <ScrollText size={14} />
                       <span>操作审计日志</span>
                     </TabsTrigger>}
-                    {canAdmin && <TabsTrigger value="storage" className={navItemClass(activeTab === 'storage')}>
+                    <TabsTrigger value="storage" className={navItemClass(activeTab === 'storage')}>
                       <HardDrive size={14} />
-                      <span>存储用量与附件</span>
-                    </TabsTrigger>}
+                      <span>{canAdmin ? '存储用量与附件' : '空间文件资料库'}</span>
+                    </TabsTrigger>
                   </div>
                 </TabsList>
               </div>
@@ -194,15 +199,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-center gap-1.5 text-xs font-medium text-ink-subtle">
                 <span>系统设置</span>
                 <span>/</span>
-                <span className="font-semibold text-ink">{TAB_LABELS[resolvedTab]}</span>
+                <span className="font-semibold text-ink">{resolvedTabLabel}</span>
               </div>
               <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭设置弹窗">
                 <X size={15} />
               </Button>
             </div>
 
-            <ScrollArea className="flex-1 min-h-0">
-              <div className="p-6">
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className="p-6 pb-10">
                 {resolvedTab === 'profile' && <ProfileSettings onProfileUpdated={onProfileUpdated} />}
                 {resolvedTab === 'security' && <SecuritySettings />}
                 {resolvedTab === 'general' && (
@@ -215,9 +220,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {resolvedTab === 'members' && <MemberMatrix workspaceId={activeWorkspace?.id} />}
                 {resolvedTab === 'tags' && <TagSettings key={activeWorkspace?.id} />}
                 {resolvedTab === 'audit' && <AuditLogConsole workspaceId={activeWorkspace?.id} />}
-                {resolvedTab === 'storage' && <StorageQuotaView workspaceId={activeWorkspace?.id} />}
+                {resolvedTab === 'storage' && (
+                  <StorageQuotaView
+                    workspaceId={activeWorkspace?.id}
+                    canViewStats={canAdmin}
+                    canEditFiles={canEdit}
+                    onSelectDoc={(docId) => {
+                      onSelectDoc?.(docId);
+                      onClose();
+                    }}
+                  />
+                )}
               </div>
-            </ScrollArea>
+            </div>
           </div>
         </Tabs>
       </DialogContent>
