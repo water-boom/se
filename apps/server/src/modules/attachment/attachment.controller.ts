@@ -27,6 +27,7 @@ import { Public } from '../auth/public.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AttachmentService } from './attachment.service';
 import { ConfirmUploadRequestDto, PresignUploadRequestDto } from './dto/upload.dto';
+import { WorkspaceAttachmentQueryRequestDto } from './dto/workspace-attachment-query.dto';
 
 @Controller('api/v1')
 export class AttachmentController {
@@ -73,28 +74,46 @@ export class AttachmentController {
     @CurrentUser() user: any,
     @Param('wsId') wsId: string,
   ): Promise<WorkspaceStorageStatsDto> {
+    if (user?.isShareGuest || user?.tokenType === 'share' || user?.sharePayload) {
+      throw new ForbiddenException('外链访客无权查看存储统计');
+    }
     const userId = typeof user === 'string' ? user : (user?.id || user?.userId);
     return this.attachmentService.getWorkspaceStorageStats(userId, wsId);
   }
 
   /**
    * GET /api/v1/workspaces/:wsId/attachments
-   * 获取工作空间下所有附件列表
+   * 获取工作空间下所有附件列表（支持关键词、分类、作用域、上传者过滤与分页）
    */
   @Get('workspaces/:wsId/attachments')
   async getWorkspaceAttachments(
     @CurrentUser() user: any,
     @Param('wsId') wsId: string,
-    @Query('search') search?: string,
+    @Query('search') searchOrQuery?: string | WorkspaceAttachmentQueryRequestDto,
     @Query('limit') limit?: number,
     @Query('offset') offset?: number,
+    @Query() query?: WorkspaceAttachmentQueryRequestDto,
   ): Promise<AttachmentDto[]> {
+    if (user?.isShareGuest || user?.tokenType === 'share' || user?.sharePayload) {
+      throw new ForbiddenException('外链访客无权访问工作空间文件列表');
+    }
     const userId = typeof user === 'string' ? user : (user?.id || user?.userId);
-    return this.attachmentService.getWorkspaceAttachments(userId, wsId, {
-      search,
-      limit,
-      offset,
-    });
+    const normalizedQuery: WorkspaceAttachmentQueryRequestDto =
+      typeof searchOrQuery === 'object' && searchOrQuery !== null
+        ? searchOrQuery
+        : {
+            ...(query || {}),
+            ...(typeof searchOrQuery === 'string' && searchOrQuery
+              ? { search: searchOrQuery }
+              : {}),
+            ...(limit !== undefined ? { limit } : {}),
+            ...(offset !== undefined ? { offset } : {}),
+          };
+    return this.attachmentService.getWorkspaceAttachments(
+      userId,
+      wsId,
+      normalizedQuery,
+    );
   }
 
   /**

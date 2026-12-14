@@ -20,6 +20,7 @@ import { SearchModule } from './modules/search/search.module';
 import { CommentModule } from './modules/comment/comment.module';
 import { ExportModule } from './modules/export/export.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { TemplateModule } from './modules/template/template.module';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
 import { RateLimitGuard, TransformInterceptor, GlobalExceptionFilter } from './common';
 
@@ -45,6 +46,7 @@ import { RateLimitGuard, TransformInterceptor, GlobalExceptionFilter } from './c
     CommentModule,
     ExportModule,
     AuditModule,
+    TemplateModule,
   ],
   controllers: [AppController],
   providers: [

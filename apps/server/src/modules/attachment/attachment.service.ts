@@ -20,22 +20,32 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import * as path from 'path';
 import { PassThrough, Readable } from 'stream';
 import {
+  AttachmentCategory,
   AttachmentDownloadResponse,
   AttachmentDto,
   AttachmentStatus,
   AuditAction,
   ConfirmUploadDto,
   DocPermission,
+  PolicyDocumentNode,
+  PolicyShareContext,
   PresignUploadDto,
   PresignUploadResponse,
   UserRole,
+  WorkspaceAttachmentQueryDto,
   WorkspaceStorageStatsDto,
   isAtLeastEdit,
+  parseTreePathIds,
+  resolveDocumentAccess,
 } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { MinioService } from './minio.service';
-import { loadAuthSecurityConfig, runInTransaction } from '../../common';
+import {
+  loadAuthSecurityConfig,
+  resolveLiveShareContext,
+  runInTransaction,
+} from '../../common';
 
 const MAX_ATTACHMENT_SIZE_BYTES = 100 * 1024 * 1024;
 const PRESIGNED_URL_EXPIRES_S = 600;
@@ -86,6 +96,111 @@ function countObjectBytes(attachments: Array<{ fileKey: string; fileSize: bigint
   let used = 0n;
   for (const size of sizes.values()) used += size;
   return used;
+}
+
+const SPREADSHEET_MIME_OR: Prisma.AttachmentWhereInput[] = [
+  { mimeType: { contains: 'excel', mode: 'insensitive' } },
+  { mimeType: { contains: 'spreadsheet', mode: 'insensitive' } },
+  { mimeType: { contains: 'csv', mode: 'insensitive' } },
+];
+
+const ARCHIVE_MIME_OR: Prisma.AttachmentWhereInput[] = [
+  { mimeType: { contains: 'zip', mode: 'insensitive' } },
+  { mimeType: { contains: 'rar', mode: 'insensitive' } },
+  { mimeType: { contains: 'tar', mode: 'insensitive' } },
+  { mimeType: { contains: 'gzip', mode: 'insensitive' } },
+  { mimeType: { contains: '7z', mode: 'insensitive' } },
+  { mimeType: { contains: 'compressed', mode: 'insensitive' } },
+];
+
+const DOCUMENT_MIME_OR: Prisma.AttachmentWhereInput[] = [
+  { mimeType: { contains: 'pdf', mode: 'insensitive' } },
+  { mimeType: { contains: 'word', mode: 'insensitive' } },
+  { mimeType: { contains: 'document', mode: 'insensitive' } },
+  { mimeType: { contains: 'presentation', mode: 'insensitive' } },
+  { mimeType: { contains: 'powerpoint', mode: 'insensitive' } },
+  { mimeType: { startsWith: 'text/', mode: 'insensitive' } },
+  { mimeType: { contains: 'markdown', mode: 'insensitive' } },
+];
+
+export function classifyAttachmentMime(
+  mimeType: string | null | undefined,
+): Exclude<AttachmentCategory, 'all'> {
+  const mime = (mimeType || '').toLowerCase();
+  if (mime.startsWith('image/')) return 'image';
+  if (
+    mime.includes('excel') ||
+    mime.includes('spreadsheet') ||
+    mime.includes('csv')
+  ) {
+    return 'spreadsheet';
+  }
+  if (
+    mime.includes('zip') ||
+    mime.includes('rar') ||
+    mime.includes('tar') ||
+    mime.includes('gzip') ||
+    mime.includes('7z') ||
+    mime.includes('compressed')
+  ) {
+    return 'archive';
+  }
+  if (
+    mime.includes('pdf') ||
+    mime.includes('word') ||
+    mime.includes('document') ||
+    mime.includes('presentation') ||
+    mime.includes('powerpoint') ||
+    mime.startsWith('text/') ||
+    mime.includes('markdown')
+  ) {
+    return 'document';
+  }
+  return 'other';
+}
+
+export function buildMimeCategoryWhere(
+  category: AttachmentCategory | undefined,
+): Prisma.AttachmentWhereInput | undefined {
+  if (!category || category === 'all') return undefined;
+  if (category === 'image') {
+    return { mimeType: { startsWith: 'image/', mode: 'insensitive' } };
+  }
+  if (category === 'spreadsheet') {
+    return { OR: SPREADSHEET_MIME_OR };
+  }
+  if (category === 'archive') {
+    return { OR: ARCHIVE_MIME_OR };
+  }
+  if (category === 'document') {
+    return {
+      AND: [
+        { OR: DOCUMENT_MIME_OR },
+        {
+          NOT: {
+            OR: [
+              { mimeType: { startsWith: 'image/', mode: 'insensitive' } },
+              ...SPREADSHEET_MIME_OR,
+              ...ARCHIVE_MIME_OR,
+            ],
+          },
+        },
+      ],
+    };
+  }
+  if (category === 'other') {
+    return {
+      NOT: {
+        OR: [
+          { mimeType: { startsWith: 'image/', mode: 'insensitive' } },
+          ...SPREADSHEET_MIME_OR,
+          ...ARCHIVE_MIME_OR,
+          ...DOCUMENT_MIME_OR,
+        ],
+      },
+    };
+  }
+  return undefined;
 }
 
 @Injectable()
@@ -201,12 +316,91 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     return status === AttachmentStatus.CONFIRMED;
   }
 
+  private async resolveShareDocAccess(
+    doc: any,
+    sharePayload: any,
+    db: any = this.prisma,
+  ): Promise<{ permission: DocPermission; shareContext?: PolicyShareContext }> {
+    if (!doc || !sharePayload) return { permission: DocPermission.NONE };
+
+    let liveShare: Awaited<ReturnType<typeof resolveLiveShareContext>>;
+    try {
+      liveShare = await resolveLiveShareContext(db, sharePayload);
+    } catch (err) {
+      if (err instanceof NotFoundException) {
+        return { permission: DocPermission.NONE };
+      }
+      throw err;
+    }
+    if (!liveShare) {
+      return { permission: DocPermission.NONE };
+    }
+
+    const ancestorIds = parseTreePathIds(doc.treePath, doc.id).filter(
+      (id) => id !== doc.id,
+    );
+    const rawAncestors =
+      ancestorIds.length > 0 && typeof db.document?.findMany === 'function'
+        ? await db.document.findMany({
+            where: { id: { in: ancestorIds } },
+            select: {
+              id: true,
+              workspaceId: true,
+              parentId: true,
+              treePath: true,
+              isDeleted: true,
+              isRestricted: true,
+              createdBy: true,
+            },
+          })
+        : [];
+    const ancestors: PolicyDocumentNode[] = (rawAncestors || []).map((a: any) => ({
+      id: a.id,
+      workspaceId: a.workspaceId ?? doc.workspaceId,
+      parentId: a.parentId,
+      treePath: a.treePath,
+      isDeleted: Boolean(a.isDeleted),
+      isRestricted: Boolean(a.isRestricted),
+      createdBy: a.createdBy,
+    }));
+
+    return {
+      permission: resolveDocumentAccess({
+        doc,
+        ancestors,
+        share: liveShare.shareContext,
+      }).permission,
+      shareContext: liveShare.shareContext,
+    };
+  }
+
+  private async resolveShareDocPermission(
+    doc: any,
+    sharePayload: any,
+    db: any = this.prisma,
+  ): Promise<DocPermission> {
+    const resolved = await this.resolveShareDocAccess(doc, sharePayload, db);
+    return resolved.permission;
+  }
+
   private async canReadAttachment(
     att: { docId?: string | null },
     userId: string,
     tx?: Prisma.TransactionClient,
+    sharePayload?: any,
   ): Promise<boolean> {
-    if (!att.docId) return true;
+    if (!att.docId) {
+      return !sharePayload;
+    }
+    if (sharePayload) {
+      const db = (tx as any) || this.prisma;
+      const doc = await db.document?.findUnique?.({
+        where: { id: att.docId },
+      });
+      if (!doc || doc.isDeleted) return false;
+      const perm = await this.resolveShareDocPermission(doc, sharePayload, db);
+      return perm !== DocPermission.NONE;
+    }
     const perm = await this.permissionGuard.resolveEffectivePermission(
       att.docId,
       { userId },
@@ -684,11 +878,9 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException('文档记录不存在或已被删除');
     }
 
-    const permission = await this.permissionGuard.resolveEffectivePermission(
-      doc,
-      { userId },
-      sharePayload,
-    );
+    const permission = sharePayload
+      ? await this.resolveShareDocPermission(doc, sharePayload)
+      : await this.permissionGuard.resolveEffectivePermission(doc, { userId });
 
     if (permission === DocPermission.NONE) {
       throw new NotFoundException('文档记录不存在或已被删除');
@@ -768,15 +960,11 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** 查询工作空间所有附件列表，支持文件名过滤与分页。 */
+  /** 查询工作空间所有附件列表，支持文件名、分类、作用域、上传者过滤与分页。 */
   async getWorkspaceAttachments(
     userId: string,
     workspaceId: string,
-    query?: {
-      search?: string;
-      limit?: number;
-      offset?: number;
-    },
+    query?: WorkspaceAttachmentQueryDto,
   ): Promise<AttachmentDto[]> {
     const wsMember = await this.prisma.workspaceMember.findUnique({
       where: {
@@ -796,6 +984,8 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       removedAt: null,
       status: AttachmentStatus.CONFIRMED,
     };
+    const andConditions: Prisma.AttachmentWhereInput[] = [];
+
     if (query?.search && query.search.trim()) {
       where.filename = {
         contains: query.search.trim(),
@@ -803,22 +993,87 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
-    const attachments = await this.prisma.attachment.findMany({
-      where,
-      take: query?.limit ? Number(query.limit) : 50,
-      skip: query?.offset ? Number(query.offset) : 0,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        document: { select: { title: true } },
-        creator: { select: { username: true } },
-      },
-    });
+    if (query?.scope === 'shared') {
+      where.docId = null;
+    } else if (query?.scope === 'document') {
+      where.docId = { not: null };
+      where.document = { isDeleted: false };
+    } else {
+      andConditions.push({
+        OR: [{ docId: null }, { document: { isDeleted: false } }],
+      });
+    }
+
+    if (query?.uploaderId && query.uploaderId.trim()) {
+      where.createdBy = query.uploaderId.trim();
+    }
+
+    const categoryWhere = buildMimeCategoryWhere(query?.category);
+    if (categoryWhere) {
+      andConditions.push(categoryWhere);
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
+    }
+
+    const limit =
+      query?.limit !== undefined && Number(query.limit) > 0
+        ? Math.min(Number(query.limit), 200)
+        : 50;
+    const offset =
+      query?.offset !== undefined && Number(query.offset) >= 0
+        ? Number(query.offset)
+        : 0;
+    const batchSize = Math.max(limit * 2, 50);
+    const maxBatches = 20;
 
     const confirmedList: AttachmentDto[] = [];
-    for (const att of attachments) {
-      if (!this.isRecordConfirmed(att)) continue;
-      if (!await this.canReadAttachment(att, userId)) continue;
-      confirmedList.push(this.toDto(att));
+    let authorizedSeen = 0;
+    let rawOffset = 0;
+
+    for (let batchIdx = 0; batchIdx < maxBatches; batchIdx++) {
+      const batch = await this.prisma.attachment.findMany({
+        where,
+        take: batchSize,
+        skip: rawOffset,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        include: {
+          document: { select: { title: true } },
+          creator: { select: { username: true } },
+        },
+      });
+
+      if (batch.length === 0) break;
+
+      for (const att of batch) {
+        if (!this.isRecordConfirmed(att)) continue;
+        if (query?.scope === 'shared' && att.docId !== null) continue;
+        if (query?.scope === 'document' && !att.docId) continue;
+        if (query?.uploaderId?.trim() && att.createdBy !== query.uploaderId.trim()) {
+          continue;
+        }
+        if (
+          query?.category &&
+          query.category !== 'all' &&
+          classifyAttachmentMime(att.mimeType) !== query.category
+        ) {
+          continue;
+        }
+        if (!await this.canReadAttachment(att, userId)) continue;
+
+        if (authorizedSeen < offset) {
+          authorizedSeen++;
+          continue;
+        }
+        confirmedList.push(this.toDto(att));
+        if (confirmedList.length >= limit) break;
+      }
+
+      if (confirmedList.length >= limit || batch.length < batchSize) {
+        break;
+      }
+      rawOffset += batch.length;
     }
 
     return confirmedList;
@@ -870,13 +1125,19 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
   private buildSharePayloadForTicket(share: {
     shareToken: string;
     docId: string;
+    workspaceId?: string;
+    includeChildren?: boolean;
     permission: string;
     allowExport: boolean;
     disableCopy: boolean;
     expiresAt: Date | null;
+    document?: { workspaceId?: string } | null;
   }) {
     return {
       docId: share.docId,
+      rootDocId: share.docId,
+      includeChildren: Boolean(share.includeChildren),
+      workspaceId: share.workspaceId ?? share.document?.workspaceId,
       shareToken: share.shareToken,
       permission: share.permission,
       allowExport: share.allowExport,
@@ -908,21 +1169,29 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
         throw new NotFoundException('附件不存在或无权访问');
       }
 
-      const permission = await this.permissionGuard.resolveEffectivePermission(
-        doc,
-        { userId },
-        sharePayload,
-      );
+      const shareAccess = sharePayload
+        ? await this.resolveShareDocAccess(doc, sharePayload)
+        : undefined;
+      const permission = shareAccess
+        ? shareAccess.permission
+        : await this.permissionGuard.resolveEffectivePermission(doc, { userId });
 
       if (permission === DocPermission.NONE) {
         throw new NotFoundException('附件不存在或无权访问');
       }
 
       // 外链禁止导出时，仅放行正文内嵌安全栅格图片预览；其它附件不得签发下载地址。
-      if (sharePayload?.allowExport === false && !this.isPreviewableImage(att)) {
+      if (
+        (shareAccess?.shareContext?.allowExport === false ||
+          sharePayload?.allowExport === false) &&
+        !this.isPreviewableImage(att)
+      ) {
         throw new ForbiddenException('该分享链接不允许导出附件');
       }
     } else {
+      if (sharePayload) {
+        throw new ForbiddenException('外链访客无权访问工作空间共享文件');
+      }
       const wsMember = await this.prisma.workspaceMember.findUnique({
         where: {
           workspaceId_userId: {
@@ -992,23 +1261,27 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       if (payload.shareToken) {
         const share = await this.prisma.documentShare.findUnique({
           where: { shareToken: payload.shareToken },
+          include: { document: { select: { workspaceId: true } } },
         });
-        if (!share || share.docId !== att.docId) {
+        if (!share || (!(share as any).includeChildren && share.docId !== att.docId)) {
           throw new NotFoundException('分享链接已失效，请重新获取附件地址');
         }
-        sharePayload = this.buildSharePayloadForTicket(share);
+        sharePayload = this.buildSharePayloadForTicket(share as any);
       }
 
       // 票据只证明“曾经有权限”，真正读流前再按当前成员/ACL/分享/受限链复核一次。
-      const permission = await this.permissionGuard.resolveEffectivePermission(
-        doc,
-        { userId: payload.userId ?? '' },
-        sharePayload,
-      );
+      const permission = sharePayload
+        ? await this.resolveShareDocPermission(doc, sharePayload)
+        : await this.permissionGuard.resolveEffectivePermission(doc, {
+            userId: payload.userId ?? '',
+          });
       if (permission === DocPermission.NONE) {
         throw new NotFoundException('附件不存在或无权访问');
       }
     } else {
+      if (payload.shareToken) {
+        throw new ForbiddenException('外链访客无权访问工作空间共享文件');
+      }
       const member = await this.prisma.workspaceMember.findUnique({
         where: {
           workspaceId_userId: {
