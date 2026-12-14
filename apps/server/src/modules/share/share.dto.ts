@@ -14,6 +14,9 @@ export class CreateShareRequestDto implements CreateShareDto {
   @IsOptional() @IsBoolean()
   disableCopy?: boolean;
 
+  @IsOptional() @IsBoolean()
+  includeChildren?: boolean;
+
   @IsOptional() @IsInt() @Min(0) @Max(3650)
   expiresInDays?: number | null;
 }

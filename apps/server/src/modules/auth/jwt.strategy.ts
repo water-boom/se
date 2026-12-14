@@ -14,10 +14,15 @@ export interface JwtPayload {
   email?: string;
   username?: string;
   tokenType: 'access' | 'refresh' | 'share';
+  shareId?: string;
+  rootDocId?: string;
   docId?: string;
   shareToken?: string;
+  includeChildren?: boolean;
   permission?: string;
   allowExport?: boolean;
+  disableCopy?: boolean;
+  workspaceId?: string;
   sid?: string;
   iat?: number;
   exp?: number;
@@ -93,9 +98,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   async validate(payload: JwtPayload) {
     if (payload.tokenType === 'share') {
-      if (!payload.shareToken || !payload.docId) {
+      const rootDocId = payload.rootDocId || payload.docId;
+      if (!payload.shareToken || !rootDocId) {
         throw new UnauthorizedException('无效的分享凭证');
       }
+      let resolvedShareId = payload.shareId;
+      let resolvedWorkspaceId = payload.workspaceId;
+      let resolvedIncludeChildren = Boolean(payload.includeChildren);
       if (this.prisma?.documentShare?.findUnique) {
         const share = await this.prisma.documentShare.findUnique({
           where: { shareToken: payload.shareToken },
@@ -103,6 +112,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             document: {
               select: {
                 id: true,
+                workspaceId: true,
                 treePath: true,
                 isRestricted: true,
                 isDeleted: true,
@@ -112,16 +122,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         });
         if (
           !share ||
-          share.docId !== payload.docId ||
+          share.docId !== rootDocId ||
           !share.document ||
           share.document.isDeleted ||
           (await hasRestrictedBoundary(this.prisma, share.document)) ||
           (share.expiresAt && share.expiresAt.getTime() <= Date.now()) ||
           share.permission !== payload.permission ||
-          share.allowExport !== payload.allowExport
+          share.allowExport !== payload.allowExport ||
+          Boolean(share.includeChildren) !== Boolean(payload.includeChildren)
         ) {
           throw new UnauthorizedException('分享链接已失效');
         }
+        resolvedShareId = resolvedShareId || share.id;
+        resolvedWorkspaceId = resolvedWorkspaceId || share.document.workspaceId;
+        resolvedIncludeChildren = Boolean(share.includeChildren);
       }
       return {
         id: payload.sub || `guest_${payload.shareToken}`,
@@ -130,10 +144,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         email: payload.email || 'guest@syncnote.share',
         isShareGuest: true,
         sharePayload: {
-          docId: payload.docId!,
+          shareId: resolvedShareId,
           shareToken: payload.shareToken!,
+          rootDocId,
+          docId: rootDocId,
+          includeChildren: resolvedIncludeChildren,
           permission: payload.permission!,
           allowExport: payload.allowExport ?? true,
+          disableCopy: payload.disableCopy ?? false,
+          workspaceId: resolvedWorkspaceId,
+          exp: payload.exp,
         },
       };
     }

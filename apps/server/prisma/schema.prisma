@@ -27,6 +27,7 @@ model User {
   favorites    UserFavorite[]
   attachments  Attachment[]
   auditLogs    AuditLog[]
+  createdTemplates WorkspaceTemplate[] @relation("TemplateCreator")
 
   @@map("user")
 }
@@ -48,6 +49,7 @@ model Workspace {
   favorites   UserFavorite[]
   attachments Attachment[]
   auditLogs   AuditLog[]
+  templates   WorkspaceTemplate[]
 
   @@map("workspace")
 }
@@ -84,6 +86,7 @@ model Document {
   lockedBy       String?              @map("locked_by") @db.VarChar(36)
   lockedAt       DateTime?            @map("locked_at")
   lockReason     String?              @map("lock_reason") @db.VarChar(255)
+  reviewAt       DateTime?            @map("review_at")
   isDeleted      Boolean              @default(false) @map("is_deleted")
   createdBy      String               @map("created_by") @db.VarChar(36)
   createdAt      DateTime             @default(now()) @map("created_at")
@@ -106,6 +109,7 @@ model Document {
   auditLogs      AuditLog[]
 
   @@index([workspaceId, parentId, isDeleted, rank], map: "idx_doc_ws_parent_rank")
+  @@index([workspaceId, reviewAt], map: "idx_doc_ws_review_at")
   @@index([treePath], map: "idx_doc_tree_path")
   @@index([isDeleted], map: "idx_doc_deleted")
   @@map("document")
@@ -162,6 +166,7 @@ model DocumentShare {
   permission   String    @default("READ") @db.VarChar(20)
   allowExport  Boolean   @default(true) @map("allow_export")
   disableCopy  Boolean   @default(false) @map("disable_copy")
+  includeChildren Boolean @default(false) @map("include_children")
   expiresAt    DateTime? @map("expires_at")
   createdBy    String    @map("created_by") @db.VarChar(36)
   createdAt    DateTime  @default(now()) @map("created_at")
@@ -282,4 +287,23 @@ model AuditLog {
 
   @@index([workspaceId, docId, createdAt(sort: Desc)], map: "idx_audit_ws_doc")
   @@map("audit_log")
+}
+
+model WorkspaceTemplate {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  workspaceId String    @map("workspace_id") @db.VarChar(36)
+  title       String    @db.VarChar(120)
+  description String    @default("") @db.VarChar(255)
+  category    String    @default("团队规范") @db.VarChar(50)
+  icon        String?   @db.VarChar(50)
+  contentAst  Json      @default("{\"type\":\"doc\",\"content\":[]}") @map("content_ast") @db.JsonB
+  createdBy   String    @map("created_by") @db.VarChar(36)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator     User      @relation("TemplateCreator", fields: [createdBy], references: [id])
+
+  @@index([workspaceId, updatedAt], map: "idx_ws_template_ws_updated")
+  @@map("workspace_template")
 }

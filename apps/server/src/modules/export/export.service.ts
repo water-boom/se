@@ -20,6 +20,7 @@ import * as path from "path";
 import { PrismaService } from "../../prisma/prisma.service";
 import { DocumentPermissionGuard } from "../../guards/document-permission.guard";
 import { BusinessException } from "../../common/exceptions/business.exception";
+import { resolveLiveShareContext } from "../../common";
 
 const CJK_FONT_PATH = path.resolve(
   __dirname,
@@ -69,12 +70,18 @@ export class ExportService {
 
     const userId = user?.id || user?.userId;
     const sharePayload = user?.sharePayload;
+    const liveShare = sharePayload
+      ? await resolveLiveShareContext(this.prisma, sharePayload)
+      : undefined;
+    if (sharePayload && !liveShare) {
+      throw new NotFoundException("文档记录不存在或已被删除");
+    }
 
     // 1. 校验文档有效权限 (至少具备 READ 权限)
     const perm = await this.permissionGuard.resolveEffectivePermission(
       doc,
       userId ? { userId } : undefined,
-      sharePayload,
+      liveShare?.shareContext,
     );
 
     if (perm === DocPermission.NONE) {
@@ -83,24 +90,16 @@ export class ExportService {
 
     // 2. 受控外链防导出铁律：若携带受控外链凭据且配置 allowExport === false，强制 403 阻断
     if (user?.isShareGuest || sharePayload) {
-      if (sharePayload && sharePayload.allowExport === false) {
+      if (
+        sharePayload?.allowExport === false ||
+        liveShare?.shareContext?.allowExport === false ||
+        (liveShare?.shareRecord && !liveShare.shareRecord.allowExport)
+      ) {
         throw new BusinessException(
           "该受控外链已被分享人禁止本地离线导出",
           HttpStatus.FORBIDDEN,
           HttpStatus.FORBIDDEN,
         );
-      }
-      if (sharePayload?.shareToken) {
-        const share = await this.prisma.documentShare.findUnique({
-          where: { shareToken: sharePayload.shareToken },
-        });
-        if (share && !share.allowExport) {
-          throw new BusinessException(
-            "该受控外链已被分享人禁止本地离线导出",
-            HttpStatus.FORBIDDEN,
-            HttpStatus.FORBIDDEN,
-          );
-        }
       }
     }
 

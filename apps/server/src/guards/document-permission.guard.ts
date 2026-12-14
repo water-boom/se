@@ -246,13 +246,13 @@ export class DocumentPermissionGuard implements CanActivate {
     const pathIds = parseTreePathIds(doc.treePath, doc.id);
     const reversePathIds = [...pathIds].reverse();
 
-    const rawRestrictedAncestors =
+    const queryAllAncestorsForShare = Boolean(sharePayload);
+    const rawAncestors =
       reversePathIds.length > 0 && typeof db.document?.findMany === 'function'
         ? await db.document.findMany({
-            where: {
-              id: { in: reversePathIds },
-              isRestricted: true,
-            },
+            where: queryAllAncestorsForShare
+              ? { id: { in: reversePathIds } }
+              : { id: { in: reversePathIds }, isRestricted: true },
             select: {
               id: true,
               workspaceId: true,
@@ -265,15 +265,17 @@ export class DocumentPermissionGuard implements CanActivate {
           })
         : [];
 
-    const ancestors: PolicyDocumentNode[] = (rawRestrictedAncestors || []).map(
+    const ancestors: PolicyDocumentNode[] = (rawAncestors || []).map(
       (a: any) => ({
         id: a.id,
         workspaceId: a.workspaceId ?? doc.workspaceId,
         parentId: a.parentId,
         treePath: a.treePath,
-        isDeleted: a.isDeleted,
-        // findMany 查询条件已限定 isRestricted = true，部分单测 mock 未在 select 中返回该布尔字段
-        isRestricted: a.isRestricted ?? true,
+        isDeleted: Boolean(a.isDeleted),
+        // 非分享路径查询已限定 isRestricted = true，兼容部分单测 mock 未返回该布尔字段
+        isRestricted: queryAllAncestorsForShare
+          ? Boolean(a.isRestricted)
+          : (a.isRestricted ?? true),
         createdBy: a.createdBy,
       }),
     );
@@ -289,10 +291,21 @@ export class DocumentPermissionGuard implements CanActivate {
 
     // 外链请求无需查询工作区成员与 ACL，策略引擎会在受限链/过期时直接拒绝
     if (sharePayload) {
+      const normalizedShare: PolicyShareContext = {
+        docId: sharePayload.docId,
+        rootDocId: sharePayload.rootDocId || sharePayload.docId,
+        includeChildren: Boolean(sharePayload.includeChildren),
+        workspaceId: sharePayload.workspaceId,
+        permission: sharePayload.permission,
+        shareToken: sharePayload.shareToken,
+        allowExport: sharePayload.allowExport,
+        expiresAt: sharePayload.expiresAt,
+        exp: sharePayload.exp,
+      };
       return resolveDocumentAccess({
         doc,
         ancestors,
-        share: sharePayload,
+        share: normalizedShare,
         options,
       });
     }

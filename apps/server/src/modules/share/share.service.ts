@@ -22,6 +22,7 @@ import {
   CreateShareDto,
   DocPermission,
   PublicShareMetadata,
+  PublicShareTreeNodeDto,
   ShareAuthResponse,
   ShareItemDto,
   SharePermission,
@@ -116,6 +117,8 @@ export class ShareService {
       expiresAt = new Date(Date.now() + dto.expiresInDays * 24 * 60 * 60 * 1000);
     }
 
+    const includeChildren = Boolean(dto.includeChildren);
+
     const share = await this.prisma.documentShare.create({
       data: {
         docId,
@@ -124,6 +127,7 @@ export class ShareService {
         permission: dto.permission || SharePermission.READ,
         allowExport: dto.allowExport !== undefined ? dto.allowExport : true,
         disableCopy: dto.disableCopy !== undefined ? dto.disableCopy : false,
+        includeChildren,
         expiresAt,
         createdBy: userId,
       },
@@ -139,6 +143,7 @@ export class ShareService {
           shareId: share.id,
           permission: share.permission,
           allowExport: share.allowExport,
+          includeChildren: share.includeChildren ?? false,
           expiresAt: share.expiresAt?.toISOString() ?? null,
         },
       })
@@ -152,6 +157,7 @@ export class ShareService {
       permission: (share.permission as SharePermission) || SharePermission.READ,
       allowExport: share.allowExport,
       disableCopy: share.disableCopy ?? false,
+      includeChildren: share.includeChildren ?? false,
       expiresAt: share.expiresAt ? share.expiresAt.toISOString() : null,
       createdAt: share.createdAt.toISOString(),
     };
@@ -174,6 +180,7 @@ export class ShareService {
       permission: (s.permission as SharePermission) || SharePermission.READ,
       allowExport: s.allowExport,
       disableCopy: s.disableCopy ?? false,
+      includeChildren: s.includeChildren ?? false,
       expiresAt: s.expiresAt ? s.expiresAt.toISOString() : null,
       createdAt: s.createdAt.toISOString(),
     }));
@@ -239,11 +246,13 @@ export class ShareService {
 
     return {
       shareToken: share.shareToken,
+      rootDocId: share.docId,
       title: share.document.title,
       hasPassword: !!share.passwordHash,
       permission: (share.permission as SharePermission) || SharePermission.READ,
       allowExport: share.allowExport,
       disableCopy: share.disableCopy ?? false,
+      includeChildren: share.includeChildren ?? false,
       expiresAt: share.expiresAt ? share.expiresAt.toISOString() : null,
     };
   }
@@ -277,6 +286,7 @@ export class ShareService {
         document: {
           select: {
             id: true,
+            workspaceId: true,
             treePath: true,
             isRestricted: true,
             isDeleted: true,
@@ -321,12 +331,17 @@ export class ShareService {
       await this.redis.del(rateLimitKey).catch(() => {});
     }
 
+    const includeChildren = Boolean(share.includeChildren);
     const payload = {
-      docId: share.docId,
+      shareId: share.id,
       shareToken: share.shareToken,
+      rootDocId: share.docId,
+      docId: share.docId,
+      includeChildren,
       permission: share.permission,
       allowExport: share.allowExport,
       disableCopy: share.disableCopy ?? false,
+      workspaceId: share.document.workspaceId,
       tokenType: 'share',
     };
 
@@ -343,10 +358,156 @@ export class ShareService {
 
     return {
       shareAccessToken,
+      rootDocId: share.docId,
       expiresAt: share.expiresAt ? share.expiresAt.toISOString() : null,
       permission: (share.permission as SharePermission) || SharePermission.READ,
       allowExport: share.allowExport,
       disableCopy: share.disableCopy ?? false,
+      includeChildren,
     };
+  }
+
+  /** 拉取目录级外链的受控裁剪子树，彻底剪除受限节点及其后代。 */
+  async getShareTree(
+    shareToken: string,
+    sharePayload?: {
+      shareToken?: string;
+      includeChildren?: boolean;
+      [key: string]: any;
+    },
+  ): Promise<PublicShareTreeNodeDto[]> {
+    if (!sharePayload?.shareToken || sharePayload.shareToken !== shareToken) {
+      throw new ForbiddenException('分享访问凭证与目标链接不匹配');
+    }
+
+    const share = await this.prisma.documentShare.findUnique({
+      where: { shareToken },
+      include: {
+        document: {
+          select: {
+            id: true,
+            workspaceId: true,
+            parentId: true,
+            title: true,
+            icon: true,
+            rank: true,
+            treePath: true,
+            isRestricted: true,
+            isLocked: true,
+            isDeleted: true,
+            updatedAt: true,
+          },
+        },
+      },
+    });
+
+    if (
+      !share ||
+      !share.document ||
+      share.document.isDeleted ||
+      (await hasRestrictedBoundary(this.prisma, share.document))
+    ) {
+      throw new NotFoundException('分享链接不存在或已被删除');
+    }
+
+    if (share.expiresAt && share.expiresAt.getTime() <= Date.now()) {
+      throw new NotFoundException('分享链接已过期失效');
+    }
+
+    if (share.includeChildren !== true || sharePayload.includeChildren !== true) {
+      throw new ForbiddenException('该分享链接未开启目录级子树访问权限');
+    }
+
+    const rootDoc = share.document;
+    const rootTreePath = rootDoc.treePath
+      ? rootDoc.treePath.endsWith('/')
+        ? rootDoc.treePath
+        : `${rootDoc.treePath}/`
+      : `/${rootDoc.id}/`;
+
+    const candidates = await this.prisma.document.findMany({
+      where: {
+        workspaceId: rootDoc.workspaceId,
+        isDeleted: false,
+        treePath: { startsWith: rootTreePath },
+      },
+      select: {
+        id: true,
+        parentId: true,
+        title: true,
+        icon: true,
+        rank: true,
+        treePath: true,
+        isRestricted: true,
+        isLocked: true,
+        isDeleted: true,
+        updatedAt: true,
+      },
+    });
+
+    const nodeById = new Map<string, any>();
+    nodeById.set(rootDoc.id, rootDoc);
+    const childrenByParent = new Map<string, any[]>();
+
+    for (const item of candidates || []) {
+      if (!item || item.isDeleted) continue;
+      if (item.id === rootDoc.id) {
+        nodeById.set(rootDoc.id, { ...rootDoc, ...item });
+        continue;
+      }
+      if (!item.parentId) continue;
+      const bucket = childrenByParent.get(item.parentId) || [];
+      bucket.push(item);
+      childrenByParent.set(item.parentId, bucket);
+    }
+
+    const compareRank = (a: any, b: any): number => {
+      const ra = String(a.rank ?? '');
+      const rb = String(b.rank ?? '');
+      if (ra !== rb) return ra < rb ? -1 : 1;
+      const ia = String(a.id ?? '');
+      const ib = String(b.id ?? '');
+      return ia < ib ? -1 : ia > ib ? 1 : 0;
+    };
+
+    const result: PublicShareTreeNodeDto[] = [];
+    const resolvedRoot = nodeById.get(rootDoc.id) || rootDoc;
+    const visited = new Set<string>([resolvedRoot.id]);
+    const queue: Array<{ node: any; isRoot: boolean }> = [
+      { node: resolvedRoot, isRoot: true },
+    ];
+
+    while (queue.length > 0) {
+      const { node, isRoot } = queue.shift()!;
+      if (node.isDeleted || node.isRestricted) {
+        continue;
+      }
+      result.push({
+        id: node.id,
+        parentId: isRoot ? null : (node.parentId ?? null),
+        title: node.title,
+        icon: node.icon ?? null,
+        rank: node.rank,
+        isLocked: Boolean(node.isLocked),
+        updatedAt:
+          node.updatedAt instanceof Date
+            ? node.updatedAt.toISOString()
+            : String(node.updatedAt),
+      });
+
+      const children = (childrenByParent.get(node.id) || [])
+        .filter(
+          (child) =>
+            !child.isDeleted && !child.isRestricted && !visited.has(child.id),
+        )
+        .sort(compareRank);
+
+      for (const child of children) {
+        visited.add(child.id);
+        queue.push({ node: child, isRoot: false });
+      }
+    }
+
+    return result;
   }
 }

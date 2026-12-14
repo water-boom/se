@@ -14,7 +14,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { CreateCommentRequestDto } from './dto/create-comment.dto';
 import { ResolveCommentRequestDto } from './dto/resolve-comment.dto';
-import { runInTransaction } from '../../common';
+import { resolveLiveShareContext, runInTransaction } from '../../common';
 
 @Injectable()
 export class CommentService {
@@ -60,11 +60,17 @@ export class CommentService {
 
     const userId = user?.id || user?.userId;
     const sharePayload = user?.sharePayload;
+    const liveShare = sharePayload
+      ? await resolveLiveShareContext(this.prisma, sharePayload)
+      : undefined;
+    if (sharePayload && !liveShare) {
+      throw new NotFoundException('文档记录不存在或已被删除');
+    }
 
     const perm = await this.permissionGuard.resolveEffectivePermission(
       doc,
       userId ? { userId } : undefined,
-      sharePayload,
+      liveShare?.shareContext,
     );
 
     if (perm === DocPermission.NONE) {
@@ -73,24 +79,19 @@ export class CommentService {
 
     let shareId: string | null = null;
     if (user?.isShareGuest || sharePayload) {
-      const sharePerm = sharePayload?.permission;
+      const sharePerm = liveShare?.shareContext?.permission;
       if (sharePerm !== SharePermission.COMMENT) {
         throw new ForbiddenException('受控外链无评论权限');
       }
-      if (sharePayload?.shareToken) {
-        const shareRecord = await this.prisma.documentShare?.findUnique?.({
-          where: { shareToken: sharePayload.shareToken },
-          select: { id: true, permission: true, expiresAt: true },
-        });
-        if (shareRecord) {
-          if (
-            shareRecord.permission !== SharePermission.COMMENT ||
-            (shareRecord.expiresAt && shareRecord.expiresAt.getTime() <= Date.now())
-          ) {
-            throw new ForbiddenException('外链评论凭证已失效');
-          }
-          shareId = shareRecord.id;
+      if (liveShare?.shareRecord) {
+        if (
+          liveShare.shareRecord.permission !== SharePermission.COMMENT ||
+          (liveShare.shareRecord.expiresAt &&
+            liveShare.shareRecord.expiresAt.getTime() <= Date.now())
+        ) {
+          throw new ForbiddenException('外链评论凭证已失效');
         }
+        shareId = liveShare.shareRecord.id;
       }
     }
 
@@ -138,11 +139,17 @@ export class CommentService {
 
     const userId = user?.id || user?.userId;
     const sharePayload = user?.sharePayload;
+    const liveShare = sharePayload
+      ? await resolveLiveShareContext(this.prisma, sharePayload)
+      : undefined;
+    if (sharePayload && !liveShare) {
+      throw new NotFoundException('文档记录不存在或已被删除');
+    }
 
     const perm = await this.permissionGuard.resolveEffectivePermission(
       doc,
       userId ? { userId } : undefined,
-      sharePayload,
+      liveShare?.shareContext,
     );
 
     if (perm === DocPermission.NONE) {
@@ -206,11 +213,17 @@ export class CommentService {
 
     const userId = user?.id || user?.userId;
     const sharePayload = user?.sharePayload;
+    const liveShare = sharePayload
+      ? await resolveLiveShareContext(this.prisma, sharePayload)
+      : undefined;
+    if (sharePayload && !liveShare) {
+      throw new NotFoundException('文档记录不存在或已被删除');
+    }
 
     const perm = await this.permissionGuard.resolveEffectivePermission(
       doc,
       userId ? { userId } : undefined,
-      sharePayload,
+      liveShare?.shareContext,
     );
 
     if (perm === DocPermission.NONE) {
@@ -219,7 +232,10 @@ export class CommentService {
 
     const isShareAccess = Boolean(user?.isShareGuest || sharePayload);
     const isAuthor = Boolean(userId && comment.authorId && comment.authorId === userId);
-    if (!canResolveComment(perm, isAuthor, isShareAccess, sharePayload?.permission as SharePermission | undefined)) {
+    const effectiveSharePerm = liveShare?.shareContext?.permission as
+      | SharePermission
+      | undefined;
+    if (!canResolveComment(perm, isAuthor, isShareAccess, effectiveSharePerm)) {
       throw new ForbiddenException('仅评论作者本人或文档编辑以上协作者可切换批注解决状态');
     }
 
@@ -257,10 +273,17 @@ export class CommentService {
     }
 
     const userId = user?.id || user?.userId;
+    const sharePayload = user?.sharePayload;
+    const liveShare = sharePayload
+      ? await resolveLiveShareContext(this.prisma, sharePayload)
+      : undefined;
+    if (sharePayload && !liveShare) {
+      throw new NotFoundException('文档记录不存在或已被删除');
+    }
     const perm = await this.permissionGuard.resolveEffectivePermission(
       doc,
       userId ? { userId } : undefined,
-      user?.sharePayload,
+      liveShare?.shareContext,
     );
 
     if (perm === DocPermission.NONE) {

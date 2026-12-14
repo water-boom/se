@@ -10,6 +10,7 @@ import {
 import { Request } from 'express';
 import {
   PublicShareMetadata,
+  PublicShareTreeNodeDto,
   ShareAuthResponse,
   ShareItemDto,
 } from '@syncnote/shared';
@@ -46,6 +47,15 @@ export class ShareController {
     @CurrentUser('id') userId: string,
   ): Promise<{ success: boolean }> {
     return this.shareService.revokeShare(shareId, userId);
+  }
+
+  @Get('shares/:token/tree')
+  async getShareTree(
+    @Param('token') token: string,
+    @Req() req: Request & { user?: any; sharePayload?: any },
+  ): Promise<PublicShareTreeNodeDto[]> {
+    const sharePayload = req?.user?.sharePayload || req?.sharePayload;
+    return this.shareService.getShareTree(token, sharePayload);
   }
 
   @Public()
