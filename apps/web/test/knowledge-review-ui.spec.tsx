@@ -91,7 +91,7 @@ describe('reader knowledge review', () => {
     expect(html).toContain('全局检索知识库');
     expect(html).toContain('你在此空间拥有阅读权限');
     expect(html).toContain('核验状态未确认');
-    expect(html).toContain('定稿锁定');
+    expect(html).toContain('已定稿 · 不等同于核验');
     expect(html).not.toMatch(/按模板创建页面|新建空白知识页|新建目录页|一键应用/);
   });
 

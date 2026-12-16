@@ -36,16 +36,8 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 1000,
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom'],
-          'vendor-tiptap': ['@tiptap/react', '@tiptap/starter-kit', '@tiptap/extension-collaboration', '@tiptap/extension-collaboration-caret'],
-          'vendor-yjs': ['yjs', '@hocuspocus/provider'],
-          'vendor-katex': ['katex'],
-          'vendor-syntax': ['lowlight', '@tiptap/extension-code-block-lowlight'],
-        },
-      },
-    },
+    // The workspace/share import boundaries determine chunks. Manual grouping
+    // had placed common React dependencies in the editor vendor, which made
+    // the sign-in screen download Tiptap and Yjs before authentication.
   },
 });

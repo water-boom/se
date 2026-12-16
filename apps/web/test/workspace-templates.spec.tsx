@@ -160,7 +160,9 @@ describe('Workspace Custom Templates API & Picker', () => {
       />,
     );
 
-    expect(html).toContain('团队知识模板与导入中心');
+    expect(html).toContain('按模板创建页面');
+    expect(html).toContain('正文结构预览');
+    expect(html).toContain('适用范围与维护人');
     expect(html).toContain('团队规范与 SOP');
     expect(html).toContain('团队自定义模板');
     expect(html).toContain('暂无团队自定义模板');

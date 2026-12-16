@@ -7,14 +7,16 @@
     <script>
       try {
         var savedScheme = localStorage.getItem('color-scheme');
-        if (savedScheme === 'light' || savedScheme === 'dark') {
-          document.querySelector('meta[name="color-scheme"]').setAttribute('content', savedScheme);
-          document.documentElement.setAttribute('data-theme', savedScheme);
-          document.documentElement.classList.toggle('dark', savedScheme === 'dark');
-        }
+        var scheme = savedScheme === 'light' || savedScheme === 'dark'
+          ? savedScheme
+          : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.querySelector('meta[name="color-scheme"]').setAttribute('content', scheme);
+        document.documentElement.setAttribute('data-theme', scheme);
+        document.documentElement.classList.toggle('dark', scheme === 'dark');
       } catch (e) {}
     </script>
-    <title>Noter — 静谧编辑与协作知识工坊</title>
+    <link rel="icon" type="image/svg+xml" href="/noter.svg" />
+    <title>Noter · 团队知识库</title>
   </head>
   <body class="antialiased">
     <div id="root"></div>

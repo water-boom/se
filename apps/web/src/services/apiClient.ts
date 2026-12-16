@@ -513,8 +513,8 @@ export class ApiClient {
     });
   }
 
-    async getComments(docId: string): Promise<CommentDto[]> {
-    return this.request<CommentDto[]>(`/documents/${docId}/comments`);
+  async getComments(docId: string, signal?: AbortSignal): Promise<CommentDto[]> {
+    return this.request<CommentDto[]>(`/documents/${docId}/comments`, signal ? { signal } : undefined);
   }
 
   async createComment(

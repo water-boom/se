@@ -33,7 +33,11 @@ export function TagSettings() {
   };
 
   return (
-    <section className="space-y-4">
+    <section className="min-w-0 space-y-4">
+      <header>
+        <h3 className="text-lg font-semibold tracking-tight text-ink">空间标签</h3>
+        <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">用共同的标签整理文档，帮助成员筛选和发现知识。</p>
+      </header>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
         event.preventDefault();
         if (!name.trim()) return;
@@ -42,27 +46,28 @@ export function TagSettings() {
           reset();
         });
       }}>
-        <label className="text-sm">
+        <label className="flex min-w-[120px] flex-1 flex-col gap-1 text-[13px]">
           <span>标签名称</span>
           <Input required value={name} maxLength={50} onChange={(event) => setName(event.target.value)} />
         </label>
-        <label className="text-sm">
+        <label className="flex flex-col gap-1 text-[13px]">
           <span>颜色</span>
-          <input className="block h-9" type="color" value={color} onChange={(event) => setColor(event.target.value)} />
+          <input className="block h-8 w-9 rounded-md border border-line bg-surface p-0.5" type="color" value={color} onChange={(event) => setColor(event.target.value)} />
         </label>
         <Button type="submit" disabled={busy || !name.trim()}>{editingId ? '保存修改' : '新建标签'}</Button>
         {editingId && <Button type="button" variant="ghost" onClick={reset}>取消</Button>}
       </form>
       {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
-      <ul className="divide-y divide-line">
+      {tags.length === 0 && <p className="border-y border-line py-5 text-[13px] text-ink-muted">还没有标签，可以先创建类别或主题。</p>}
+      <ul aria-label="空间标签列表" className="divide-y divide-line border-b border-line">
         {tags.map((tag) => (
-          <li key={tag.id} className="flex items-center gap-2 py-2 text-sm">
-            <span className="h-3 w-3 rounded-full" style={{ backgroundColor: tag.color }} />
-            <span className="flex-1">{tag.name}</span>
+          <li key={tag.id} className="flex min-w-0 items-center gap-2 py-2 text-[13px]">
+            <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-md" style={{ backgroundColor: tag.color }} />
+            <span className="min-w-0 flex-1 break-words">{tag.name}</span>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
               setEditingId(tag.id); setName(tag.name); setColor(tag.color);
             }}>编辑</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDeletingId(tag.id)}>删除</Button>
+            <Button size="sm" variant="ghost" className="text-rose-700 dark:text-rose-300" disabled={busy} onClick={() => setDeletingId(tag.id)}>删除</Button>
           </li>
         ))}
       </ul>

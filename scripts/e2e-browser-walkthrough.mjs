@@ -184,7 +184,8 @@ async function switchTo(page, workspace) {
   const selected = `(${switcher})?.title === ${q(workspace.name)}`;
   if (!await page.evaluate(selected)) {
     await page.click(switcher, "workspace switcher");
-    await page.click(control('[role="menuitem"]', workspace.name), "synthetic workspace menu item");
+    const menuItem = element('[role="menuitem"][title=' + q(workspace.name) + ']');
+    await page.click(menuItem, "synthetic workspace menu item");
   }
   await page.waitFor(selected, "correct active workspace");
 }
@@ -311,7 +312,8 @@ async function main() {
     const title = `环境申请纪要 ${runId}`;
     await record("template_persistence", async () => {
       await openPortal(editorPage, origin, library);
-      await editorPage.click(button("按模板创建页面", "#main-content"), "open current template picker");
+      await editorPage.click(button("新建页面", "#main-content"), "open the portal's real creation actions");
+      await editorPage.click(control('[role="menuitem"]', "按模板创建页面"), "open current template picker");
       const templateTitle = "团队会议纪要";
       const card = `[...document.querySelectorAll(${q(`${dialog} button[aria-pressed]`)})].find(
         el => [...el.querySelectorAll('div')].some(title => title.textContent.trim() === ${q(templateTitle)}))`;
@@ -334,7 +336,7 @@ async function main() {
 
       const body = element(`${editorBody}[contenteditable="true"]`);
       if (!await editorPage.evaluate(`Boolean(${body})`)) {
-        await editorPage.click(button("编辑", "#main-content"), "enter page editing mode");
+        await editorPage.click(button("进入编辑模式", "#main-content"), "enter page editing mode");
       }
       await editorPage.waitFor(`Boolean(${body})`, "editable document body");
       // Append to the first template paragraph without selecting/replacing its content.
@@ -393,8 +395,22 @@ async function main() {
       const field = (name) => `(${control(`${discussion} label`, name)})?.control`;
       await guestPage.fill(field("访客昵称（可选）"), "合成访客", "visitor display name");
       await guestPage.fill(field("评论内容"), "外链评论回归", "new public comment");
+      // Browser can see a form before the chapter's discussion load is complete.
+      await guestPage.waitFor(
+        'Boolean(' + button('刷新讨论', discussion) + ') && !(' + button('刷新讨论', discussion) + ').disabled',
+        "the chapter discussion has loaded",
+      );
       await guestPage.click(button("发表评论", discussion), "publish public comment");
-      await guestPage.waitFor(contains(discussion, "外链评论回归"), "new public comment visible");
+      try {
+        await guestPage.waitFor(contains(discussion, "外链评论回归"), "new public comment visible");
+      } catch (error) {
+        const state = await guestPage.evaluate(
+          '(() => { const root = document.querySelector(' + q(discussion) + '); '
+            + 'return [Boolean(root), Boolean(root?.querySelector(\'[role="alert"]\')), '
+            + 'Boolean(root?.querySelector(\'[role="status"]\')), root?.querySelector("textarea")?.value.length || 0]; })()',
+        );
+        throw new Error(error.message + ' (discussion/error/loading/draftLength=' + state.join('/') + ')');
+      }
       await guestPage.click(button("回复", discussion), "reply to public comment");
       await guestPage.fill(element(`${discussion} input[placeholder="输入回复内容…"]`), "外链回复回归", "public reply");
       await guestPage.click(button("发送", discussion), "publish public reply");
@@ -487,7 +503,12 @@ async function main() {
       await editorPage.waitFor(verifiedReader, "review status after reloading the same reader");
       await assertSingleBodyMarker(editorPage, reuse);
       await openPortal(editorPage, origin, library);
-      await editorPage.waitFor(contains('section[aria-label="已核验知识"]', manual.title), "verified source appears in the library portal");
+      const verifiedTab = button("已核验知识", "#main-content");
+      await editorPage.click(verifiedTab, "show only verified sources in the knowledge index");
+      await editorPage.waitFor(
+        (` (${verifiedTab})?.getAttribute("aria-pressed") === "true" && ${contains('section[aria-label="知识目录"]', manual.title)} `),
+        "verified source appears in the library portal",
+      );
       return { documentId: manual.id, snapshotId: reviewableSnapshotId, state: "VERIFIED",
         recordedVia: "browser", surfaces: ["portal", "search", "reader"], bodyMarkerOccurrences: 1,
         readerProfiles: ["cold", "previously_opened_and_reloaded"] };

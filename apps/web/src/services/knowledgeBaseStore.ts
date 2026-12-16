@@ -2052,7 +2052,7 @@ export class KnowledgeBaseStore {
     return this.comments[docId] || [];
   }
 
-  public async loadComments(docId: string): Promise<CommentDto[]> {
+  public async loadComments(docId: string, options?: { reportFailures?: boolean }): Promise<CommentDto[]> {
     const generation = this.sessionGeneration;
     const previous = this.comments[docId];
     try {
@@ -2065,6 +2065,7 @@ export class KnowledgeBaseStore {
       return list;
     } catch (err) {
       if (!this.canUseOfflineFallback(err)) {
+        if (options?.reportFailures) throw err;
         this.lastError = err instanceof Error ? err.message : '加载评论失败';
       }
       return this.comments[docId] || [];

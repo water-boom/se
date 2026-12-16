@@ -1,4 +1,9 @@
+import './documentWorkbench.css';
 import { useCollaborationState } from './useCollaborationState';
+import { classifyDraft, readLegacyDraft } from './collabDraft';
+import { ReadOnlyDocument } from './ReadOnlyDocument';
+import { documentOpenIssueForStatus, documentOpenIssueForCollaboration, type DocumentOpenIssue } from './documentEntryState';
+import { resolveDocumentCreatorName } from './documentProvenance';
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -7,7 +12,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import MarkdownIt from 'markdown-it';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import { Code, Plus, ChevronLeft, ChevronRight, Eye, Pencil } from 'lucide-react';
+import { AlertCircle, ShieldAlert, PanelLeftOpen, Code, Plus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CommentDto,
@@ -101,6 +106,15 @@ export function setReadFirstPreference(enabled: boolean): void {
 
 const PROVIDER_RETRY_DELAY_MS = 2000;
 const COPY_FEEDBACK_DURATION_MS = 1500;
+const LOCAL_DRAFT_CHECK_TIMEOUT_MS = 2500;
+const LOCAL_AUTHORITY_KEY = 'noter-authority-vector';
+const LOCAL_DRAFT_REPLAY = Symbol('noter-local-draft-replay');
+
+interface DraftNotice {
+  pending?: boolean;
+  unavailable?: boolean;
+  separate?: Uint8Array[];
+}
 const mdImporter = new MarkdownIt({ html: false, breaks: true });
 
 export interface CollabUser {
@@ -149,6 +163,7 @@ export interface CollabEditorProps {
   onOpenSearch?: () => void;
   onOpenTemplates?: (parentId?: string | null) => void;
   onOpenTopology?: () => void;
+  onDocumentAccessLost?: () => void;
 }
 
 const defaultWsUrl = resolveCollabWsUrl();
@@ -175,12 +190,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onTitleChange,
   onOpenShare,
   onOpenVersions,
-  onOpenComments: _onOpenComments,
+  onOpenComments,
   onOpenAudit,
   onOpenAttachments,
   onAttachmentsUploaded,
   onExport,
-  commentCount: _commentCount = 0,
   requestedInspectorTab,
   inspectorDrawer,
   onInspectorDrawerChange,
@@ -192,11 +206,20 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onOpenSearch,
   onOpenTemplates,
   onOpenTopology,
+  onDocumentAccessLost,
 }) => {
   const [internalYdoc, setInternalYdoc] = useState(() => externalDoc || new Y.Doc());
   const [serverReadOnly, setServerReadOnly] = useState(false);
   const [docEffectivePerm, setDocEffectivePerm] = useState<DocPermission | null>(null);
-  const localDraft = useRef<IndexeddbPersistence | null>(null);
+  const resumeDraft = useRef<(() => void) | undefined>();
+  const [draftNotice, setDraftNotice] = useState<DraftNotice>({});
+  const [draftChecked, setDraftChecked] = useState(false);
+  const [hasSyncedBody, setHasSyncedBody] = useState(false);
+  const [openIssue, setOpenIssue] = useState<DocumentOpenIssue | null>(null);
+  const [openAttempt, setOpenAttempt] = useState(0);
+  const connectionBinding = useRef<{ doc: Y.Doc; revision: string; actor?: string }>();
+  const accessLostCallback = useRef(onDocumentAccessLost);
+  accessLostCallback.current = onDocumentAccessLost;
   const [activeUsers, setActiveUsers] = useState<CollabUser[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [isSynced, setIsSynced] = useState<boolean>(false);
@@ -243,6 +266,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [isViewOnlyMode, setIsViewOnlyMode] = useState<boolean>(() =>
     initialEditMode ? false : getReadFirstPreference(),
   );
+  const readModeRef = useRef(isViewOnlyMode);
+  readModeRef.current = isViewOnlyMode;
   const prevDocIdRef = useRef(docId);
 
   useEffect(() => {
@@ -254,19 +279,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     }
   }, [docId, initialEditMode]);
 
-  const resolveDocOwnerName = useCallback(() => {
-    const doc = kbStore.findDoc(docId);
-    const creatorId = doc?.createdBy;
-    if (!creatorId) return "未记录";
-    const matched = kbStore.getMembers().find((m) => m.userId === creatorId);
-    if (matched?.username) return matched.username;
-    if (creatorId === currentUser.id || creatorId === apiClient.getCurrentUser()?.id) {
-      return currentUser.name;
-    }
-    return '团队协作者';
-  }, [docId, currentUser.id, currentUser.name]);
-
-  const [docOwnerName, setDocOwnerName] = useState<string>(() => resolveDocOwnerName());
+  const [documentIdentity, setDocumentIdentity] = useState<{ docId: string; workspaceId: string; creatorId: string | null }>();
+  const currentIdentity = documentIdentity?.docId === docId ? documentIdentity : undefined;
+  const cachedDocument = kbStore.findDoc(docId);
+  const rosterWorkspaceId = currentIdentity?.workspaceId || cachedDocument?.workspaceId || workspaceId;
+  const docCreatorName = rosterWorkspaceId
+    ? resolveDocumentCreatorName(
+        currentIdentity ? currentIdentity.creatorId : cachedDocument?.createdBy,
+        kbStore.getMembers(rosterWorkspaceId),
+      )
+    : undefined;
 
   const [docReviewAt, setDocReviewAt] = useState<string | null>(
     () => kbStore.findDoc(docId)?.reviewAt ?? kbStore.getLockState(docId).reviewAt ?? null,
@@ -280,12 +302,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       setAttachedTagIds([...(currentNode?.tags || [])]);
       setIsRestrictedDoc(Boolean(currentNode?.isRestricted));
       setAdjacentDocs(kbStore.getAdjacentDocs(docId));
-      setDocOwnerName(resolveDocOwnerName());
       setDocReviewAt(currentNode?.reviewAt ?? kbStore.getLockState(docId).reviewAt ?? null);
     };
     syncStore();
     return kbStore.subscribe(syncStore);
-  }, [docId, resolveDocOwnerName]);
+  }, [docId]);
 
   const [lockState, setLockState] = useState<LockState>(() => kbStore.getLockState(docId));
   const [lockReasonInput, setLockReasonInput] = useState('');
@@ -314,6 +335,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const isOutlineOpen = activeInspector !== null;
   const inspectorTab = activeInspector ?? 'outline';
   const setActiveInspector = onInspectorDrawerChange ?? setStandaloneInspector;
+  const toggleDiscussion = () => {
+    if (isFocusMode) {
+      if (!onInspectorDrawerChange) onToggleFocusMode?.();
+      setActiveInspector('comments');
+      return;
+    }
+    if (onOpenComments && onInspectorDrawerChange) { onOpenComments(); return; }
+    setActiveInspector(activeInspector === 'comments' ? null : 'comments');
+  };
+  const toggleOutline = () => {
+    if (isFocusMode) onToggleFocusMode?.();
+    setActiveInspector(activeInspector === 'outline' && !isFocusMode ? null : 'outline');
+  };
 
   useEffect(() => {
     if (requestedInspectorTab && inspectorDrawer === undefined) setStandaloneInspector(requestedInspectorTab);
@@ -459,7 +493,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     !serverReadOnly &&
     isAtLeastEdit(effectivePerm) &&
     !isLocked &&
-    (token ? isSynced : true);
+    (token ? isSynced && draftChecked && isOnline : true);
+  const changeReadMode = (nextReadOnly: boolean) => {
+    if (!nextReadOnly && !canSwitchReadMode) return;
+    if (!nextReadOnly) resumeDraft.current?.();
+    setIsViewOnlyMode(nextReadOnly);
+  };
 
   // 定稿治理锁、权限受限或主动开启阅读模式时进入只读态
   const isEditorReadOnly =
@@ -468,7 +507,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     !isAtLeastEdit(effectivePerm) ||
     isLocked ||
     isViewOnlyMode ||
-    (token ? !isSynced || !isOnline : false);
+    (token ? !isSynced || !isOnline || !draftChecked : false);
 
   const isEditorReadOnlyRef = useRef(isEditorReadOnly);
   isEditorReadOnlyRef.current = isEditorReadOnly;
@@ -595,11 +634,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       if (message.type === 'VERSION_RESTORED_RESET') {
         setIsSynced(false);
         provider?.destroy();
-        if (localDraft.current) {
-          void localDraft.current.clearData().then(() => setInternalYdoc(new Y.Doc()));
-        } else {
-          setInternalYdoc(new Y.Doc());
-        }
+        // The revision in the cache key keeps historical drafts separate. Do not delete them.
+        setInternalYdoc(new Y.Doc());
       }
     } catch {
       // Ignore unrelated stateless messages.
@@ -609,122 +645,318 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   useEffect(() => {
     if (externalProvider) {
       setProvider(externalProvider);
+      setDraftChecked(true);
       return;
     }
     if (!token) {
       setProvider(null);
       setIsConnected(false);
       setIsSynced(true);
+      setHasSyncedBody(true);
+      setDraftChecked(true);
       return;
     }
 
     let stopped = false;
+    let accessBlocked = false;
+    let everSynced = false;
     let p: HocuspocusProvider | undefined;
     let cache: IndexeddbPersistence | undefined;
+    let detached: Y.Doc | undefined;
+    let authorityWritable = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let openTimer: ReturnType<typeof setTimeout> | undefined;
+    let recordLocalEdit: ((update: Uint8Array, origin: unknown, doc: Y.Doc, transaction: Y.Transaction) => void) | undefined;
 
-    const boot = () => {
-      void apiClient
-        .getDocument(docId)
-        .then(async (record) => {
-          if (stopped) return;
-          const normalizedPerm = normalizeDocPermission(record.effectivePermission);
-          setDocEffectivePerm(normalizedPerm);
-          kbStore.setDocEffectivePermission(docId, normalizedPerm);
-          if (record.isLocked) {
-            kbStore.applyLockEvent(docId, {
-              type: 'DOC_LOCKED',
-              lockedBy: record.lockedBy || undefined,
-              username: record.lockedByName || undefined,
-              lockedAt: record.lockedAt || undefined,
-              lockReason: record.lockReason ?? null,
-            });
-          } else {
-            kbStore.applyLockEvent(docId, { type: 'DOC_UNLOCKED' });
-          }
+    setIsSynced(false);
+    setHasSyncedBody(false);
+    setOpenIssue(null);
+    setDraftChecked(false);
+    setDraftNotice({});
+    resumeDraft.current = undefined;
 
-          const revision = record.collabRevision || 'initial';
-          // Never merge cached edits into a frozen or non-editable document.
-          // Keep the cached data intact in storage for a future authorized edit.
-          if (typeof indexedDB !== 'undefined' && !record.isLocked && isAtLeastEdit(normalizedPerm)) {
-            const beforeDraft = Y.snapshot(internalYdoc);
-            cache = new IndexeddbPersistence(
-              `syncnote-draft:${currentUser.id || 'user'}:${docId}:${revision}`,
-              internalYdoc,
-            );
-            localDraft.current = cache;
-            await cache.whenSynced;
-            if (stopped) return;
-            if (!Y.equalSnapshots(beforeDraft, Y.snapshot(internalYdoc))) setReviewContentPending(true);
-          } else {
-            localDraft.current = null;
-          }
-
-          p = new HocuspocusProvider({
-            url: serverUrl,
-            name: docId,
-            token: JSON.stringify({ accessToken: token, revision }),
-            document: internalYdoc,
-            onAuthenticated: ({ scope }) => setServerReadOnly(scope === 'readonly'),
-            onStateless: (event) => handleStatelessRef.current(event),
-            onAuthenticationFailed: ({ reason }) => {
-              setIsSynced(false);
-              if (reason === 'DOCUMENT_RESTORED') {
-                p?.destroy();
-                if (cache) void cache.clearData().then(() => { if (!stopped) setInternalYdoc(new Y.Doc()); });
-                else if (!stopped) setInternalYdoc(new Y.Doc());
-              }
-            },
-            onConnect: () => setIsConnected(true),
-            onDisconnect: () => {
-              setIsConnected(false);
-              setIsSynced(false);
-            },
-            onClose: () => {
-              setIsConnected(false);
-              setIsSynced(false);
-            },
-          });
-          if (!stopped) {
-            setProvider(p);
-            setSaveFailed(false);
-          }
-        })
-        .catch((error) => {
-          if (stopped) return;
-          setIsSynced(false);
-          setSaveFailed(true);
-          if (error instanceof ApiRequestError && error.status < 500) return;
-          void cache?.destroy();
-          cache = undefined;
-          retryTimer = setTimeout(boot, PROVIDER_RETRY_DELAY_MS);
-        });
+    const preventAccess = (issue: 'unavailable' | 'session') => {
+      if (stopped || accessBlocked) return;
+      accessBlocked = true;
+      authorityWritable = false;
+      if (openTimer) clearTimeout(openTimer);
+      if (retryTimer) clearTimeout(retryTimer);
+      setOpenIssue(issue);
+      setSaveFailed(false);
+      setServerReadOnly(true);
+      setIsConnected(false);
+      setIsSynced(false);
+      setHasSyncedBody(false);
+      setDocEffectivePerm(DocPermission.NONE);
+      setDraftNotice({});
+      resumeDraft.current = undefined;
+      kbStore.setDocEffectivePermission(docId, DocPermission.NONE);
+      accessLostCallback.current?.();
+      // Close the refused socket without clearing previously saved user-local history.
+      queueMicrotask(() => { if (!stopped) p?.destroy(); });
     };
 
+    const setupDraft = async (revision: string) => {
+      if (!currentUser.id || typeof indexedDB === 'undefined' || !p) {
+        if (!stopped) setDraftChecked(true);
+        return;
+      }
+      // Server data is authoritative at the first completed sync, not at component creation.
+      // Initialize a separate draft document first, never connecting IndexedDB directly to the provider.
+      const authoritativeVector = Y.encodeStateVector(internalYdoc);
+      const base = `syncnote-draft:${currentUser.id}:${docId}:${revision}`;
+      const pending: Uint8Array[] = [];
+      const separate: Uint8Array[] = [];
+      let readyForWrites = false;
+      let storageUnavailable = false;
+      try {
+        detached = new Y.Doc();
+        cache = new IndexeddbPersistence(`${base}:authoritative`, detached);
+        const stable = detached;
+        const adapter = cache;
+        const deadline = new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('读取本机草稿超时')), LOCAL_DRAFT_CHECK_TIMEOUT_MS);
+        });
+        const [authority, legacy] = await Promise.race([
+          Promise.all([
+            adapter.whenSynced.then(() => adapter.get(LOCAL_AUTHORITY_KEY)),
+            readLegacyDraft(base).catch(() => {
+              storageUnavailable = true;
+              return null;
+            }),
+          ]),
+          deadline,
+        ]);
+        if (stopped || accessBlocked) return;
+        const inspect = (candidate: Y.Doc, anchor?: Uint8Array) => {
+          const outcome = classifyDraft(internalYdoc, candidate, anchor);
+          if (outcome === 'separate') separate.push(Y.encodeStateAsUpdate(candidate));
+          if (outcome === 'compatible') pending.push(Y.encodeStateAsUpdate(candidate));
+          return outcome;
+        };
+        const marker = authority instanceof ArrayBuffer ? new Uint8Array(authority) :
+          authority instanceof Uint8Array ? authority : undefined;
+        readyForWrites = inspect(stable, marker) !== 'separate';
+        if (legacy) {
+          const old = new Y.Doc();
+          try {
+            Y.applyUpdate(old, legacy);
+            inspect(old);
+          } finally {
+            old.destroy();
+          }
+        }
+        if (readyForWrites) {
+          if (!marker) await Promise.race([adapter.set(LOCAL_AUTHORITY_KEY, Uint8Array.from(authoritativeVector).buffer), deadline]);
+          if (stopped || accessBlocked) return;
+          recordLocalEdit = (_update, origin, _doc, transaction) => {
+            if (accessBlocked || (!transaction.local && origin !== LOCAL_DRAFT_REPLAY)) return;
+            try {
+              // Capture dependencies of this real edit too. Merely opening or reading a doc
+              // does not save the remote state as a new draft.
+              const delta = Y.encodeStateAsUpdate(internalYdoc, Y.encodeStateVector(stable));
+              Y.applyUpdate(stable, delta);
+            } catch {
+              if (!stopped) setDraftNotice((notice) => ({ ...notice, unavailable: true }));
+            }
+          };
+          internalYdoc.on('update', recordLocalEdit);
+        }
+      } catch {
+        storageUnavailable = true;
+      } finally {
+        if (timeout) clearTimeout(timeout);
+        if (!stopped && !accessBlocked) {
+          setDraftNotice({
+            pending: pending.length > 0,
+            separate: separate.length ? separate : undefined,
+            unavailable: storageUnavailable || (!readyForWrites && separate.length > 0),
+          });
+          resumeDraft.current = () => {
+            if (stopped || !p?.isSynced || !authorityWritable || kbStore.getLockState(docId).isLocked) return;
+            const update = pending.length ? Y.mergeUpdates(pending) : null;
+            if (update && !Y.snapshotContainsUpdate(Y.snapshot(internalYdoc), update)) {
+              setIsSaving(true);
+              setReviewContentPending(true);
+              Y.applyUpdate(internalYdoc, update, LOCAL_DRAFT_REPLAY);
+            }
+            pending.length = 0;
+            setDraftNotice((notice) => notice.pending ? { ...notice, pending: false } : notice);
+          };
+          if (!readModeRef.current) resumeDraft.current();
+          setDraftChecked(true);
+        }
+      }
+    };
+
+    const boot = () => {
+      if (stopped || accessBlocked) return;
+      void apiClient.getDocument(docId).then((record) => {
+        if (stopped || accessBlocked) return;
+        const revision = record.collabRevision || 'initial';
+        const previous = connectionBinding.current;
+        if (previous?.doc === internalYdoc && (previous.revision !== revision || previous.actor !== currentUser.id)) {
+          // A manual reconnect can discover a restore that happened while offline.
+          // A new revision must start with an empty Y.Doc, not with the prior tree.
+          setInternalYdoc(new Y.Doc());
+          return;
+        }
+        connectionBinding.current = { doc: internalYdoc, revision, actor: currentUser.id };
+        const normalizedPerm = normalizeDocPermission(record.effectivePermission);
+        if (normalizedPerm === DocPermission.NONE) { preventAccess('unavailable'); return; }
+        setDocEffectivePerm(normalizedPerm);
+        setDocumentIdentity({
+          docId,
+          workspaceId: record.workspaceId,
+          creatorId: record.createdBy || null,
+        });
+        kbStore.setDocEffectivePermission(docId, normalizedPerm);
+        if (record.isLocked) {
+          kbStore.applyLockEvent(docId, {
+            type: 'DOC_LOCKED',
+            lockedBy: record.lockedBy || undefined,
+            username: record.lockedByName || undefined,
+            lockedAt: record.lockedAt || undefined,
+            lockReason: record.lockReason ?? null,
+            reviewAt: record.reviewAt,
+          });
+        } else {
+          kbStore.applyLockEvent(docId, { type: 'DOC_UNLOCKED', reviewAt: record.reviewAt });
+        }
+
+        let initialized = false;
+        const prepareIfWritable = () => {
+          if (stopped || !p?.isSynced) return;
+          const mayCache = !forceReadOnly && authorityWritable && !kbStore.getLockState(docId).isLocked;
+          if (!initialized && mayCache) {
+            initialized = true;
+            setDraftChecked(false);
+            void setupDraft(revision);
+          } else if (!initialized) {
+            setDraftChecked(true);
+          } else if (!readModeRef.current) {
+            resumeDraft.current?.();
+          }
+        };
+        p = new HocuspocusProvider({
+          url: serverUrl,
+          name: docId,
+          token: JSON.stringify({ accessToken: apiClient.getToken() || token, revision }),
+          document: internalYdoc,
+          onAuthenticated: ({ scope }) => {
+            if (stopped) return;
+            authorityWritable = scope === 'read-write';
+            setServerReadOnly(!authorityWritable);
+          },
+          onSynced: ({ state }) => {
+            if (stopped || accessBlocked) return;
+            setIsSynced(state);
+            if (!state) return;
+            everSynced = true;
+            if (openTimer) clearTimeout(openTimer);
+            setOpenIssue(null);
+            setHasSyncedBody(true);
+            const ack = savedSnapshot.current;
+            if (ack && Y.equalSnapshots(Y.snapshot(internalYdoc), ack)) setIsSaving(false);
+            prepareIfWritable();
+          },
+          onStateless: (event) => {
+            if (stopped || accessBlocked) return;
+            handleStatelessRef.current(event);
+            try {
+              const message = JSON.parse(event.payload);
+              if (message.type === 'DOC_LOCKED' || message.type === 'DOCUMENT_LOCK_REJECTED') {
+                authorityWritable = false;
+              }
+              if (message.type === 'DOCUMENT_ACCESS') {
+                if (message.permission && normalizeDocPermission(message.permission) === DocPermission.NONE) {
+                  preventAccess('unavailable');
+                  return;
+                }
+                authorityWritable = message.readOnly === false;
+                prepareIfWritable();
+              }
+            } catch { /* unrelated provider message */ }
+          },
+          onAuthenticationFailed: ({ reason }) => {
+            if (stopped || accessBlocked) return;
+            setIsSynced(false);
+            if (reason === 'DOCUMENT_RESTORED') {
+              p?.destroy();
+              setInternalYdoc(new Y.Doc());
+              return;
+            }
+            const issue = documentOpenIssueForCollaboration(reason);
+            preventAccess(issue);
+          },
+          onConnect: () => { if (!stopped && !accessBlocked) setIsConnected(true); },
+          onDisconnect: () => {
+            if (!stopped && !accessBlocked) {
+              setIsConnected(false);
+              setIsSynced(false);
+            }
+          },
+          onClose: ({ event }) => {
+            if (stopped || accessBlocked) return;
+            if (event.code === 4403) {
+              const issue = documentOpenIssueForCollaboration(event.reason);
+              preventAccess(issue);
+              return;
+            }
+            setIsConnected(false);
+            setIsSynced(false);
+            if (everSynced || event.code === 1006) setOpenIssue('retryable');
+          },
+        });
+        setProvider(p);
+        setSaveFailed(false);
+      }).catch((error) => {
+        if (stopped || accessBlocked) return;
+        const issue = documentOpenIssueForStatus(error instanceof ApiRequestError ? error.status : undefined);
+        if (issue !== 'retryable') { preventAccess(issue); return; }
+        setIsSynced(false);
+        setOpenIssue(issue);
+        const rateLimit = error instanceof ApiRequestError ? error.retryAfterSeconds : undefined;
+        retryTimer = setTimeout(boot, Math.max(PROVIDER_RETRY_DELAY_MS, (rateLimit || 0) * 1000));
+      });
+    };
+
+    openTimer = setTimeout(() => {
+      if (!stopped && !accessBlocked && !everSynced) setOpenIssue('retryable');
+    }, 12000);
     boot();
     return () => {
       stopped = true;
       if (retryTimer) clearTimeout(retryTimer);
+      if (timeout) clearTimeout(timeout);
+      if (openTimer) clearTimeout(openTimer);
+      if (recordLocalEdit) internalYdoc.off('update', recordLocalEdit);
       p?.destroy();
-      void cache?.destroy();
+      if (cache) {
+        void cache.destroy().catch(() => {}).finally(() => detached?.destroy());
+      }
     };
-  }, [docId, token, serverUrl, internalYdoc, externalProvider]);
+  }, [docId, token, serverUrl, internalYdoc, externalProvider, forceReadOnly, currentUser.id, openAttempt, savedSnapshot, setIsSaving, setSaveFailed]);
 
   useEffect(() => {
-    if (!provider) return;
-    const handleSynced = ({ state }: { state: boolean }) => setIsSynced(state);
+    if (!externalProvider) return;
+    const handleSynced = ({ state }: { state: boolean }) => {
+      setIsSynced(state);
+      if (state) setHasSyncedBody(true);
+    };
     const handleDisconnect = () => setIsSynced(false);
     const onStateless = (event: { payload: string }) => handleStatelessRef.current(event);
-    setIsSynced(provider.isSynced);
-    provider.on('synced', handleSynced);
-    provider.on('disconnect', handleDisconnect);
-    provider.on('stateless', onStateless);
+    handleSynced({ state: externalProvider.isSynced });
+    externalProvider.on('synced', handleSynced);
+    externalProvider.on('disconnect', handleDisconnect);
+    externalProvider.on('stateless', onStateless);
     return () => {
-      provider.off('synced', handleSynced);
-      provider.off('disconnect', handleDisconnect);
-      provider.off('stateless', onStateless);
+      externalProvider.off('synced', handleSynced);
+      externalProvider.off('disconnect', handleDisconnect);
+      externalProvider.off('stateless', onStateless);
     };
-  }, [provider, docId, internalYdoc]);
+  }, [externalProvider]);
 
   useEffect(() => {
     if (!provider || !provider.awareness) return;
@@ -757,7 +989,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     if (!token) return;
     const waiting = new AbortController();
     const unregister = kbStore.registerDocumentSaveBarrier(docId, async () => {
-      if (!provider?.isSynced || isEditorReadOnly) throw new Error('文稿当前无法保存快照。');
+      if (!provider?.isSynced || !canSwitchReadMode) throw new Error('文稿尚未同步，或没有保存快照的权限。');
       const ack = savedSnapshot.current;
       if (ack && Y.equalSnapshots(Y.snapshot(internalYdoc), ack)) return;
       const requiredUpdate = Y.encodeStateAsUpdate(internalYdoc);
@@ -786,7 +1018,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       waiting.abort();
       unregister();
     };
-  }, [docId, internalYdoc, isEditorReadOnly, provider, token]);
+  }, [docId, internalYdoc, canSwitchReadMode, provider, savedSnapshot, token]);
 
   const [charCount, setCharCount] = useState<number>(0);
   const [showFormattingBar, setShowFormattingBar] = useState<boolean>(() =>
@@ -1109,7 +1341,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   useEffect(() => {
     if (!editor || externalProvider || provider) return;
-    if (token && kbStore.isOnline()) return;
+    // The offline reader is separate. Injecting REST/Markdown content into a live
+    // authenticated Y.Doc would transmit a second, unrelated root tree on reconnection.
+    if (token) return;
     if (seededYdocsRef.current.has(internalYdoc)) return;
     if (editor.state.doc.textContent.trim().length > 0) {
       seededYdocsRef.current.add(internalYdoc);
@@ -1165,12 +1399,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           return;
         }
         event.preventDefault();
-        setIsViewOnlyMode((prev) => !prev);
+        changeReadMode(!isViewOnlyMode);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [canSwitchReadMode, lockPopoverOpen, saveTemplateOpen]);
+  }, [canSwitchReadMode, isViewOnlyMode, lockPopoverOpen, saveTemplateOpen]);
 
   const handleLockConfirm = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -1432,26 +1666,38 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     void handleAttachmentUpload(files);
   };
 
+  const openSelectionDiscussion = () => {
+    if (!editor || isEditorReadOnly || !canComment) return;
+    const { from, to } = editor.state.selection;
+    const text = editor.state.doc.textBetween(from, to, ' ');
+    if (from === to || !text.trim()) {
+      toast.info('先选中一段正文，再对选中的文字添加批注。');
+      return;
+    }
+    setSelectedCommentRange({ from, to, text });
+    if (isFocusMode && !onInspectorDrawerChange) onToggleFocusMode?.();
+    setActiveInspector('comments');
+  };
+
   const handleCreateInlineComment = async (content: string) => {
     const trimmed = content.trim();
     if (!trimmed || !selectedCommentRange || !editor) return;
-    if (isEditorReadOnly) {
-      const payload = `> ${selectedCommentRange.text}\n\n${trimmed}`;
+    const { from, to, text } = selectedCommentRange;
+    const selectionStillMatches = from >= 1 && to <= editor.state.doc.content.size &&
+      from < to && editor.state.doc.textBetween(from, to, ' ') === text;
+    if (isEditorReadOnly || !selectionStillMatches) {
+      const payload = `> ${text}
+
+${trimmed}`;
       const created = await kbStore.addComment(docId, payload);
       setDocComments((prev) => (prev.some((c) => c.id === created.id) ? prev : [...prev, created]));
       setSelectedCommentRange(null);
+      if (!selectionStillMatches) toast.info('所选正文已变化，引用已保留为文字。');
       return;
     }
 
     const anchorMarkId = `comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const { from, to } = selectedCommentRange;
-
-    editor
-      .chain()
-      .focus()
-      .setTextSelection({ from, to })
-      .setComment({ commentId: anchorMarkId, isResolved: false })
-      .run();
+    editor.chain().setTextSelection({ from, to }).setComment({ commentId: anchorMarkId, isResolved: false }).run();
 
     try {
       const created = await kbStore.addComment(docId, trimmed, anchorMarkId);
@@ -1534,6 +1780,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     }
   };
 
+  const offlineFallback = useMemo(() => {
+    if (!token || isOnline || hasSyncedBody) return undefined;
+    const ast = kbStore.getDocContentAst(docId);
+    if (ast?.type === 'doc' && Array.isArray(ast.content) && ast.content.length > 0) return ast;
+    const markdown = kbStore.findDoc(docId)?.contentMd?.trim();
+    return markdown ? mdImporter.render(markdown) : undefined;
+  }, [docId, token, isOnline, hasSyncedBody, isSynced]);
+
   const watermarkDataUri = useMemo(() => {
     if (!watermarkEnabled) return '';
     const fill = resolvedTheme === 'dark' ? 'rgba(242,239,233,0.045)' : 'rgba(25,25,24,0.045)';
@@ -1541,6 +1795,37 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='320' height='210'><text x='50%' y='50%' fill='${fill}' font-family='monospace' font-size='11' letter-spacing='1.5' text-anchor='middle' transform='rotate(-26 160 105)'>${label}</text></svg>`;
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
   }, [watermarkEnabled, resolvedTheme, currentUser.name]);
+
+  if (openIssue === 'unavailable' || openIssue === 'session' || (openIssue === 'retryable' && !hasSyncedBody && !offlineFallback)) {
+    const title = openIssue === 'session' ? '登录已失效' : openIssue === 'unavailable' ? '无法打开此文档' : '暂时无法连接协作服务';
+    const detail = openIssue === 'session' ? '请重新登录后访问。' : openIssue === 'unavailable'
+      ? '文档可能已移除，或你不再拥有访问权限。' : '链接和本机草稿不会删除。检查网络后可以重试。';
+    return (
+      <section className="noter-doc-access" aria-label={title}>
+        {!isSidebarOpen && onToggleSidebar && (
+          <Button variant="ghost" size="icon" aria-label="展开侧边栏" onClick={onToggleSidebar} className="self-start">
+            <PanelLeftOpen size={17} aria-hidden="true" />
+          </Button>
+        )}
+        <div className="noter-doc-access-message" role="status">
+          {openIssue === 'retryable' ? <AlertCircle size={22} aria-hidden="true" /> : <ShieldAlert size={22} aria-hidden="true" />}
+          <h1>{title}</h1>
+          <p>{detail}</p>
+          <div className="flex flex-wrap gap-2">
+            {openIssue === 'session' ? (
+              // Reuse normal app authentication and refresh, keeping this document's URL.
+              <Button variant="outline" onClick={() => window.location.reload()}>重新登录</Button>
+            ) : (
+              <Button variant="outline" onClick={() => setOpenAttempt((value) => value + 1)}>
+                {openIssue === 'unavailable' ? '重试访问' : '重试连接'}
+              </Button>
+            )}
+            {onNavigateHome && <Button variant="ghost" onClick={onNavigateHome}>返回空间门户</Button>}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   if (!editor) {
     return (
@@ -1554,7 +1839,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   }
 
   return (
-    <div className="sn-editor-shell flex flex-col h-full bg-[var(--nt-canvas)] relative select-text">
+    <div className="sn-editor-shell noter-workbench relative flex h-full flex-col bg-canvas select-text">
       {watermarkEnabled && (
         <div
           aria-hidden="true"
@@ -1579,7 +1864,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         isFocusMode={isFocusMode}
         isFullWidth={isFullWidth}
         showFormattingBar={showFormattingBar}
-        isOutlineOpen={isOutlineOpen}
+        isOutlineOpen={activeInspector === 'outline' && !isFocusMode}
+        commentsOpen={activeInspector === 'comments' && !isFocusMode}
+        commentCount={docComments.filter((comment) => !comment.parentId && !comment.isResolved).length}
+        readFirstEnabled={readFirstEnabled}
+        onReadFirstPreferenceChange={!forceReadOnly && isAtLeastEdit(effectivePerm) ? (next) => {
+          setReadFirstEnabled(next);
+          setReadFirstPreference(next);
+        } : undefined}
         resolvedTheme={resolvedTheme}
         isConnected={isConnected}
         isSynced={isSynced}
@@ -1594,7 +1886,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         isEditorReadOnly={isEditorReadOnly}
         canSwitchReadMode={canSwitchReadMode}
         isViewOnlyMode={isViewOnlyMode}
-        onToggleViewOnlyMode={setIsViewOnlyMode}
+        onToggleViewOnlyMode={changeReadMode}
         isFavorite={isFavorite}
         lockPopoverOpen={lockPopoverOpen}
         lockReasonInput={lockReasonInput}
@@ -1644,12 +1936,43 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         onToggleFullWidth={toggleFullWidth}
         onToggleFocusMode={onToggleFocusMode}
         onToggleTheme={toggleTheme}
-        onToggleOutline={() => setActiveInspector(isOutlineOpen ? null : 'outline')}
+        onToggleOutline={toggleOutline}
+        onOpenComments={canComment ? toggleDiscussion : undefined}
+        onDiscussSelection={canComment && !isEditorReadOnly ? openSelectionDiscussion : undefined}
         onExport={onExport}
         onOpenAudit={onOpenAudit}
         onOpenAttachments={onOpenAttachments}
         onTriggerImportMarkdown={() => mdImportInputRef.current?.click()}
       />
+
+      {(draftNotice.pending || draftNotice.separate?.length || draftNotice.unavailable) ? (
+        <div className="noter-draft-notice print:hidden" role="status">
+          {draftNotice.pending && (
+            <div>
+              <span>本机有尚未保存的编辑。切换到编辑模式可恢复。</span>
+              {canSwitchReadMode && <Button size="sm" variant="outline" onClick={() => changeReadMode(false)}>恢复本机编辑</Button>}
+            </div>
+          )}
+          {draftNotice.separate?.length ? (
+            <div>
+              <span>旧缓存无法确认与当前版本同源，未合并。数据仍保留在本机。</span>
+              {draftNotice.separate.map((update, index) => (
+                <Button key={index} size="sm" variant="outline" onClick={() => {
+                  const url = URL.createObjectURL(new Blob([Uint8Array.from(update).buffer], { type: 'application/octet-stream' }));
+                  const link = document.createElement('a');
+                  link.download = `noter-local-recovery-${index + 1}.yjs`;
+                  link.href = url;
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}>导出旧缓存{draftNotice.separate!.length > 1 ? ` ${index + 1}` : ''}</Button>
+              ))}
+            </div>
+          ) : null}
+          {draftNotice.unavailable && (
+            <p>暂无法确认本地草稿备份。继续编辑时，请等待服务器提示已同步再离开。</p>
+          )}
+        </div>
+      ) : null}
 
       {!isEditorReadOnly && showFormattingBar && (
         <FormattingToolbar
@@ -1661,13 +1984,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       )}
 
       {/* 3. Main Canvas & Outline */}
-      {token && (!isOnline || !isConnected) && (
-        <p role="status" className="print:hidden border-b border-line bg-subtle px-4 py-2 text-xs text-ink-muted">
-          {isOnline ? '协同服务正在连接，请等待同步。' : '网络已断开，文稿暂时只读。'}
-        </p>
+      {token && (!isOnline || !isConnected || openIssue === 'retryable') && (
+        <div role="status" className="print:hidden flex flex-wrap items-center gap-2 border-b border-line bg-subtle px-4 py-2 text-xs text-ink-muted">
+          <span>{!isOnline ? '网络已断开，文稿暂时只读。' : openIssue ? '协作连接中断，已打开的正文保留在当前页面。' : '正在连接协作服务…'}</span>
+          {openIssue === 'retryable' && <Button variant="ghost" size="sm" onClick={() => setOpenAttempt((value) => value + 1)}>重试连接</Button>}
+        </div>
       )}
       <div className="sn-editor-workspace flex-1 flex min-h-0 overflow-hidden relative">
-        <div ref={canvasScrollRef} className="flex-1 overflow-y-auto w-full relative">
+        <div ref={canvasScrollRef} className="noter-editor-scroll relative overflow-y-auto">
           <BlockDragHandle
             editor={editor}
             scrollContainerRef={canvasScrollRef}
@@ -1731,47 +2055,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             </div>
           )}
 
-          <div
-            className={`sn-editor-canvas pl-14 pr-6 sm:pl-14 sm:pr-10 md:px-14 py-9 mx-auto w-full transition-[max-width] duration-200 ${
-              isFullWidth ? 'max-w-[1040px]' : 'max-w-[740px]'
-            }`}
-          >
-            {isViewOnlyMode && canSwitchReadMode && (
-              <div
-                role="status"
-                className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-subtle px-3.5 py-2 text-xs text-ink-muted"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Eye size={13} className="text-accent" aria-hidden="true" />
-                  <span>当前处于防误触阅读模式，可专注查阅与批注讨论。</span>
-                </span>
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-[11px] text-ink-muted hover:text-ink">
-                    <input
-                      type="checkbox"
-                      checked={readFirstEnabled}
-                      onChange={(e) => {
-                        const next = e.target.checked;
-                        setReadFirstEnabled(next);
-                        setReadFirstPreference(next);
-                      }}
-                      className="h-3.5 w-3.5 rounded border-line-strong accent-[var(--nt-accent)]"
-                    />
-                    <span>默认以阅读模式打开已有文档</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setIsViewOnlyMode(false)}
-                    title="进入编辑 (Ctrl+E)"
-                    className="inline-flex items-center gap-1 rounded border border-line-strong bg-surface px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:border-accent-border hover:text-accent"
-                  >
-                    <Pencil size={11} />
-                    <span>进入编辑</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
+          <div className="sn-editor-canvas noter-editor-canvas" data-wide={isFullWidth}>
             <DocumentMetaBar
               docEmoji={docEmoji}
               coverGradient={coverGradient}
@@ -1782,13 +2066,17 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               isConnected={isConnected}
               isSynced={isSynced}
               knowledgeContentChanging={reviewContentPending}
+              knowledgeContentConnecting={Boolean(token && (!isSynced || !isConnected || !isOnline))}
+              knowledgeSnapshotKey={kbStore.getVersions(docId)[0]?.id ?? ''}
+              canSaveReviewSnapshot={Boolean(token && canSwitchReadMode)}
               knowledgePersistenceEpoch={reviewPersistenceEpoch}
               lockState={lockState}
               canUnlock={canUnlock}
               reviewAt={docReviewAt}
               workspaceTags={workspaceTags}
               attachedTagIds={attachedTagIds}
-              ownerName={docOwnerName}
+              ownerName={docCreatorName}
+              workspaceId={rosterWorkspaceId}
               workspaceName={workspaceName}
               isRestricted={isRestrictedDoc}
               canViewHistory={canViewHistory}
@@ -1824,7 +2112,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             />
 
             <div
-              className="relative min-h-[220px] pb-4"
+              className={`relative pb-4 ${isEditorReadOnly ? 'noter-reader-content' : 'min-h-[220px]'}`}
               onMouseMove={handleEditorMouseMove}
               onClick={handleEditorClick}
               onPasteCapture={(e) => {
@@ -1876,7 +2164,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 </div>
               )}
               <h1 className="hidden print:block">{localTitle || title}</h1>
-              <EditorContent editor={editor} className="noter-print-body" />
+              {offlineFallback ? (
+                <div className="noter-print-body"><ReadOnlyDocument ast={offlineFallback} /></div>
+              ) : token && !hasSyncedBody && !isSynced ? (
+                <p className="py-3 text-sm text-ink-muted" role="status">
+                  {isOnline ? '正在同步正文…' : '本机没有可显示的离线正文。'}
+                </p>
+              ) : <EditorContent editor={editor} className="noter-print-body" />}
               {!isEditorReadOnly && (
                 <button
                   type="button"
@@ -1968,6 +2262,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           docTitle={localTitle || title}
           isLocked={isLocked}
           canEdit={!isEditorReadOnly}
+          canCreateSnapshot={token ? canSwitchReadMode : !isEditorReadOnly}
           canComment={canComment}
           effectivePermission={effectivePerm}
           currentUserId={myUserId}
@@ -1984,8 +2279,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           onCreateSubpage={onCreateSubpage}
           onNavigateHome={onNavigateHome}
           onOpenVersionSheet={(verId, showDiff) => onOpenVersions?.(verId, showDiff)}
-          showPageOutline={!isFocusMode && !isFullWidth}
-          onOpen={() => setActiveInspector('outline')}
+          showPageOutline={false}
+          onOpen={toggleOutline}
           onClose={() => {
             setActiveInspector(null);
             onDismissRequestedInspectorTab?.();
@@ -2015,11 +2310,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         onStartInlineComment={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          const { from, to } = editor.state.selection;
-          if (from === to) return;
-          const selectedText = editor.state.doc.textBetween(from, to, ' ');
-          setSelectedCommentRange({ from, to, text: selectedText });
-          setActiveInspector('comments');
+          openSelectionDiscussion();
         }}
       />
 

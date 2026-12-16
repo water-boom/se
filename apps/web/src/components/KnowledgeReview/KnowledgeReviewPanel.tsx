@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui';
 import { apiClient, ApiRequestError } from '../../services/apiClient';
@@ -9,18 +10,23 @@ import { describeReviewReason, isDocReviewDue, resolveKnowledgeReviewStatus } fr
 
 interface KnowledgeReviewPanelProps {
   docId: string;
-  reviewAt?: string | null;
+  workspaceId?: string;
   isReading: boolean;
   contentChanging: boolean;
+  contentConnecting?: boolean;
+  canSaveSnapshot?: boolean;
+  isLocked?: boolean;
+  canUnlock?: boolean;
   freshnessKey: string;
 }
 
-export function KnowledgeReviewPanel({ docId, reviewAt, isReading, contentChanging, freshnessKey }: KnowledgeReviewPanelProps) {
+export function KnowledgeReviewPanel({ docId, workspaceId, isReading, contentChanging, contentConnecting = false,
+  canSaveSnapshot = false, isLocked = false, canUnlock = false, freshnessKey }: KnowledgeReviewPanelProps) {
   const labelId = useId();
   const enabled = Boolean(docId && apiClient.getToken() && !kbStore.getIsDemoMode());
-  const canRead = enabled && !contentChanging;
+  const canRead = enabled && !contentChanging && !contentConnecting;
   const [attempt, setAttempt] = useState(0);
-  const key = JSON.stringify([docId, reviewAt, freshnessKey, attempt, canRead]);
+  const key = JSON.stringify([docId, workspaceId, freshnessKey, attempt, canRead]);
   const activeKey = useRef(key);
   activeKey.current = key;
   const [state, setState] = useState<{ key: string; response?: KnowledgeReviewResponse; error?: string }>();
@@ -32,7 +38,7 @@ export function KnowledgeReviewPanel({ docId, reviewAt, isReading, contentChangi
   const request = state?.key === key ? state : undefined;
   const response = canRead ? request?.response : undefined;
   const review = response?.knowledgeReview;
-  const status = resolveKnowledgeReviewStatus(review, reviewAt);
+  const status = resolveKnowledgeReviewStatus(review);
   const loading = canRead && !request;
 
   useEffect(() => {
@@ -55,18 +61,18 @@ export function KnowledgeReviewPanel({ docId, reviewAt, isReading, contentChangi
 
   if (!enabled) return null;
 
-  const members = kbStore.getMembers();
+  const members = workspaceId ? kbStore.getMembers(workspaceId) : [];
   const maintainerId = review?.maintainerId ?? '';
   const maintainer = members.find((member) => member.userId === maintainerId);
   const requestedMaintainerId = draftMaintainer ?? maintainerId;
-  const canAssignMaintainer = response?.canAssignMaintainer === true;
-  const canRecordReview = response?.canRecordReview === true;
+  const canAssignMaintainer = canRead && response?.canAssignMaintainer === true;
+  const canRecordReview = canRead && response?.canRecordReview === true;
   const reason = describeReviewReason(review?.reason) ||
     (status === 'NEEDS_REVIEW' && isDocReviewDue(review?.expiresAt) ? '上次核验已过有效期。' : null);
   const formatDate = (value: string) => new Date(value).toLocaleDateString('zh-CN');
 
-  const submit = async (task: () => Promise<KnowledgeReviewResponse>, action: 'maintainer' | 'review') => {
-    if (pending) return;
+  const submit = async (task: () => Promise<KnowledgeReviewResponse>, action: 'maintainer' | 'review' | 'snapshot') => {
+    if (pending || !canRead) return;
     setFeedback(undefined);
     setPending(true);
     try {
@@ -76,13 +82,16 @@ export function KnowledgeReviewPanel({ docId, reviewAt, isReading, contentChangi
         else setAttempt((value) => value + 1);
       }
       if (action === 'maintainer') setDraftMaintainer(undefined);
-      else setNote('');
-      setFeedback({ error: false, message: action === 'maintainer' ? '维护人设置已保存' : '核验结论已记录' });
+      if (action === 'review') setNote('');
+      const message = action === 'maintainer' ? '维护人设置已保存' : action === 'review'
+        ? '核验结论已记录'
+        : result?.reviewableSnapshotId ? '已保存此版快照。确认内容后即可记录核验。' : '快照已保存，但不再匹配当前正文。请等同步完成后重试。';
+      setFeedback({ error: action === 'snapshot' && !result?.reviewableSnapshotId, message });
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 409 && action === 'review') {
         setFeedback({
           error: true,
-          message: '当前正文尚未生成匹配的版本快照。请等待同步，或先在版本历史中保存当前快照，再重新核验。',
+          message: '当前正文刚发生变化，原快照已不匹配。同步后请保存此版快照，再记录核验。',
         });
         setAttempt((value) => value + 1);
       } else {
@@ -93,6 +102,11 @@ export function KnowledgeReviewPanel({ docId, reviewAt, isReading, contentChangi
     }
   };
 
+  const saveSnapshot = () => submit(async () => {
+    await kbStore.createVersion(docId, '知识核验基线');
+    return apiClient.getKnowledgeReview(docId);
+  }, 'snapshot');
+
   const record = (decision: RecordKnowledgeReviewInput['decision']) =>
     submit(() => apiClient.recordKnowledgeReview(docId, {
       decision,
@@ -101,36 +115,44 @@ export function KnowledgeReviewPanel({ docId, reviewAt, isReading, contentChangi
     }), 'review');
 
   return (
-    <section aria-labelledby={labelId} className="mt-3 space-y-2 rounded-lg border border-line bg-subtle/40 px-3.5 py-2.5 text-xs">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <h2 id={labelId} className="font-semibold text-ink">知识核验</h2>
-        <KnowledgeReviewBadge status={isReading && !contentChanging ? status : 'UNKNOWN'} />
-        {loading && <span role="status" className="text-ink-subtle">正在读取…</span>}
-        {isReading && reason && <span className="text-ink-muted">{reason}</span>}
-        {contentChanging && <span className="text-ink-muted">当前内容尚未确认保存，暂不能核验。</span>}
-        {!isReading && !contentChanging && <span className="text-ink-muted">切回阅读模式可确认当前版本的核验状态。</span>}
+    <section aria-labelledby={labelId} className="noter-review-panel">
+      <div className="noter-review-status-row">
+        <h2 id={labelId} className="shrink-0 font-semibold text-ink">知识核验</h2>
+        {contentConnecting ? (
+          <span role="status" className="text-ink-muted">协作未同步，核验状态待确认</span>
+        ) : loading ? (
+          <span role="status" className="text-ink-muted">正在读取…</span>
+        ) : (
+          <KnowledgeReviewBadge status={isReading && !contentChanging && !request?.error ? status : 'UNKNOWN'} />
+        )}
+        {review && maintainerId && (
+          <span className="text-ink-muted">{maintainer ? `维护人：${maintainer.username}` : '维护人名称暂不可见'}</span>
+        )}
+        {review && !maintainerId && canAssignMaintainer && (
+          <span className="text-ink-muted">尚未分配维护人</span>
+        )}
+        {isReading && status === 'VERIFIED' && review?.expiresAt && (
+          <span className="text-ink-muted whitespace-nowrap">此版核验有效至 <time dateTime={review.expiresAt}>{formatDate(review.expiresAt)}</time></span>
+        )}
       </div>
-      {review && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-muted">
-          <span>维护人：{maintainer?.username ?? (maintainerId ? '成员名称暂不可用' : '未指派')}</span>
-          {isReading && review.reviewedAt && <span>最近核验：<time dateTime={review.reviewedAt}>{formatDate(review.reviewedAt)}</time></span>}
-          {isReading && status === 'VERIFIED' && review.expiresAt && (
-            <span>有效至：<time dateTime={review.expiresAt}>{formatDate(review.expiresAt)}</time></span>
-          )}
-        </div>
-      )}
+      {isReading && reason && !contentChanging && !request?.error && <p className="text-ink-muted">{reason}</p>}
+      {contentChanging && <p className="text-ink-muted">正文还未确认保存，暂不能核验。</p>}
+      {!isReading && !contentChanging && <p className="text-ink-muted">切回阅读模式查看此版核验结果。</p>}
       {request?.error && (
         <div className="flex flex-wrap items-center gap-2">
           <span role="alert" className="text-ink-muted">核验状态未读取：{request.error}</span>
           <Button size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>重新读取</Button>
         </div>
       )}
-      {feedback && <p role={feedback.error ? 'alert' : 'status'} className="text-ink-muted">{feedback.message}</p>}
+      {canRead && feedback && <p role={feedback.error ? 'alert' : 'status'} className="text-ink-muted">{feedback.message}</p>}
       {(canAssignMaintainer || (canRecordReview && isReading)) && (
         <details open={managementOpen} onToggle={(event) => setManagementOpen(event.currentTarget.open)}
-          className="space-y-2 border-t border-line pt-2">
-          <summary className="cursor-pointer font-medium text-accent">管理维护与核验</summary>
-          <fieldset disabled={pending} className="min-w-0 space-y-3">
+          className="noter-review-details">
+          <summary><ChevronRight size={13} aria-hidden="true" />管理维护与核验</summary>
+          <fieldset disabled={pending} className="min-w-0 space-y-3 border-t border-line pt-2.5">
+            {isReading && review?.reviewedAt && (
+              <p className="text-ink-muted">最近核验：<time dateTime={review.reviewedAt}>{formatDate(review.reviewedAt)}</time></p>
+            )}
             {canAssignMaintainer && (
               <div className="flex flex-wrap items-end gap-2">
                 <label className="flex min-w-0 max-w-full flex-col gap-1 text-ink-muted">
@@ -166,13 +188,27 @@ export function KnowledgeReviewPanel({ docId, reviewAt, isReading, contentChangi
                   <textarea className="nt-input block w-full rounded p-2 text-xs" rows={2} maxLength={255} value={note}
                     onChange={(event) => setNote(event.target.value)} />
                 </label>
-                {!response?.reviewableSnapshotId && (
-                  <p className="text-ink-muted">若当前正文没有匹配的版本快照，请先在版本历史中保存快照。</p>
+                {!response?.reviewableSnapshotId ? (
+                  <div className="space-y-2">
+                    <p className="text-ink-muted">
+                      {isLocked
+                        ? canUnlock
+                          ? '定稿页还没有匹配的快照。先在标题下解除锁定，然后保存此版快照，再记录核验。'
+                          : '定稿页还没有匹配的快照。请有解锁权限的成员解除锁定并保存此版快照。'
+                        : canSaveSnapshot
+                          ? '当前正文没有可核验的快照。先保存此版，不会自动标记为已核验。'
+                          : '暂时无法保存此版快照。请确认协作连接和编辑权限。'}
+                    </p>
+                    {canSaveSnapshot && !isLocked && (
+                      <Button type="button" size="sm" onClick={() => void saveSnapshot()}>保存此版快照</Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={() => void record('STILL_VALID')}>确认仍有效（90 天）</Button>
+                    <Button size="sm" variant="outline" onClick={() => void record('NEEDS_REVIEW')}>标记待复审</Button>
+                  </div>
                 )}
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => void record('STILL_VALID')}>确认仍有效（90 天）</Button>
-                  <Button size="sm" variant="outline" onClick={() => void record('NEEDS_REVIEW')}>标记待复审</Button>
-                </div>
               </div>
             )}
           </fieldset>

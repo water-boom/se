@@ -150,7 +150,7 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
     expect(created.icon).toBe(sop!.icon);
   });
 
-  it('renders WorkspaceDashboard as a team knowledge portal with templates, verified knowledge, and directory previews', () => {
+  it('renders the team index with real template, search, and directory actions', () => {
     vi.spyOn(kbStore, 'getTree').mockReturnValue(SAMPLE_TREE);
     vi.spyOn(kbStore, 'getAllDocs').mockReturnValue([
       SAMPLE_TREE[0],
@@ -175,17 +175,23 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
           onOpenSearch={() => {}}
           onOpenTemplates={() => {}}
           onOpenTrash={() => {}}
+          onOpenDocDiscussion={() => {}}
         />
       </TooltipProvider>,
     );
 
     expect(html).toContain('团队知识库门户');
-    expect(html).toContain('团队标准模板');
+    expect(html).toContain('aria-label="新建页面"');
+    expect(html).toContain('全局检索知识库');
+    expect(html).toContain('aria-label="知识目录"');
     expect(html).toContain('已核验知识');
     expect(html).not.toContain('权威定稿知识');
     expect(html).toContain('研发架构手册');
     expect(html).toContain('API 接口约定');
-    expect(html).toContain('资源与治理中心');
+    expect(html).toContain('aria-label="讨论：API 接口约定"');
+    expect(html).toContain('待解决讨论');
+    expect(html).not.toContain('已读取');
+    expect(html).toContain('知识库健康度');
     expect(html).toContain('空间附件与存储配额');
   });
 

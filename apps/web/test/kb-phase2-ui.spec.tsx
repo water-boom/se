@@ -132,10 +132,11 @@ describe('Wave 3B: Knowledge Freshness, Multi-Filter Cross-Workspace Search & Re
       </TooltipProvider>,
     );
 
-    expect(html).toContain('待复审队列（含已定稿）');
+    expect(html).toContain('aria-label="知识目录视图"');
+    expect(html).toContain('>待复审</button>');
     expect(html).toContain('核心安全基线规范');
-    expect(html).toContain('已定稿');
-    expect(html).toContain('2026-12-01');
+    expect(html).toMatch(/已定稿只读；这与核验是不同状态/);
+    expect(html).toContain('dateTime="2026-12-01T00:00:00.000Z"');
   });
 
   it('wires multi-filter search params to apiClient.search / searchAllWorkspaces and navigates cross-workspace results', async () => {
@@ -285,8 +286,10 @@ describe('Wave 3B: Knowledge Freshness, Multi-Filter Cross-Workspace Search & Re
       />,
     );
 
-    expect(lockedOverdueHtml).toContain('已到复审期 · 2020-01-15');
-    expect(lockedOverdueHtml).not.toContain('设置复审');
+    expect(lockedOverdueHtml).toContain('文档复审提醒');
+    expect(lockedOverdueHtml).toContain('已到提醒日');
+    expect(lockedOverdueHtml).toContain('dateTime="2020-01-15T00:00:00.000Z"');
+    expect(lockedOverdueHtml).not.toContain('设置提醒');
     expect(lockedOverdueHtml).not.toContain('调整');
 
     const unlockedHtml = renderToStaticMarkup(
@@ -328,7 +331,7 @@ describe('Wave 3B: Knowledge Freshness, Multi-Filter Cross-Workspace Search & Re
       />,
     );
 
-    expect(unlockedHtml).toContain('设置复审');
+    expect(unlockedHtml).toContain('设置提醒');
 
     const fixedNow = new Date('2026-12-13T00:00:00.000Z').getTime();
     const iso30 = computeReviewAtAfterDays(30, fixedNow);

@@ -238,7 +238,8 @@ describe('Wave UX-A: Functional Completeness, Demo Seed & Responsive UX', () => 
       </TooltipProvider>,
     );
 
-    expect(headerHtml).toContain('min-w-[100px]');
+    expect(headerHtml).toContain('noter-docbar-path');
+    expect(headerHtml).toContain('aria-label="更多文稿操作"');
     expect(headerHtml).toContain('aria-label="进入编辑模式"');
 
     const metaHtml = renderToStaticMarkup(

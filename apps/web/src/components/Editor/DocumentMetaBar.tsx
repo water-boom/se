@@ -8,6 +8,8 @@ import {
   Unlock,
   ShieldAlert,
   CalendarClock,
+  ChevronRight,
+  Settings2,
   AlertCircle,
 } from 'lucide-react';
 import { TagItem, LockState } from '../../services/knowledgeBaseStore';
@@ -47,6 +49,9 @@ export interface DocumentMetaBarProps {
   isConnected: boolean;
   isSynced: boolean;
   knowledgeContentChanging?: boolean;
+  knowledgeContentConnecting?: boolean;
+  knowledgeSnapshotKey?: string;
+  canSaveReviewSnapshot?: boolean;
   knowledgePersistenceEpoch?: number;
   lockState: LockState;
   canUnlock: boolean;
@@ -54,6 +59,7 @@ export interface DocumentMetaBarProps {
   workspaceTags: TagItem[];
   attachedTagIds: string[];
   ownerName?: string;
+  workspaceId?: string;
   workspaceName?: string;
   isRestricted?: boolean;
   canViewHistory?: boolean;
@@ -87,16 +93,19 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   isEditorReadOnly,
   canEdit,
   charCount,
-  isConnected,
   isSynced,
   knowledgeContentChanging = false,
+  knowledgeContentConnecting = false,
+  knowledgeSnapshotKey = '',
+  canSaveReviewSnapshot = false,
   knowledgePersistenceEpoch = 0,
   lockState,
   canUnlock,
   reviewAt,
   workspaceTags,
   attachedTagIds,
-  ownerName = '未记录',
+  ownerName,
+  workspaceId,
   workspaceName,
   isRestricted = false,
   onUpdateReviewAt,
@@ -149,38 +158,17 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   const estimatedMins = Math.max(1, Math.ceil(charCount / 350));
 
   return (
-    <div className="mb-7">
-      {lockState.isLocked && (
-        <div className="mb-5 flex items-center justify-between gap-3 rounded-md border border-accent-border bg-accent-soft px-3.5 py-2.5 text-xs text-ink">
-          <div className="flex min-w-0 items-center gap-2">
-            <Lock size={13} className="shrink-0 text-accent" />
-            <div className="truncate">
-              <span className="font-medium text-accent">已定稿只读</span>
-              <span className="ml-2 text-ink-muted">
-                由 {lockState.lockedByName || '协作者'} 锁定
-                {lockState.lockReason ? ` · ${lockState.lockReason}` : ''}
-              </span>
-            </div>
-          </div>
-          {canUnlock && (
-            <Button variant="outline" size="sm" onClick={onUnlock} className="h-6 px-2 text-[11px]">
-              <Unlock size={11} />
-              <span>解除锁定</span>
-            </Button>
-          )}
-        </div>
-      )}
-
-      {/* Emblem & Typographic Index Strip + Functional Radix Cover Popover */}
-      <div className="mb-4 flex select-none items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+    <div className="noter-doc-heading">
+      <div className="noter-doc-provenance">
+        <div className="flex min-w-0 items-center gap-2">
           <Popover open={emblemOpen} onOpenChange={setEmblemOpen}>
             <PopoverTrigger asChild>
               <button
                 type="button"
                 disabled={isEditorReadOnly}
+                aria-label="更换文稿徽章"
                 title="更换文稿徽章"
-                className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-line-strong bg-surface text-ink shadow-ambient transition-all hover:border-accent-border hover:text-accent disabled:cursor-default disabled:opacity-80"
+                className="noter-doc-emblem"
               >
                 <DocEmblemIcon icon={docEmoji} size={16} />
               </button>
@@ -238,25 +226,14 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
             )}
           </Popover>
 
-          <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-ink-subtle">
-            <span className="font-medium text-ink-muted">
-              {workspaceName || '团队知识库'}
+          <span className="truncate text-xs font-medium text-ink-muted" title={workspaceName}>
+            {workspaceName || '团队知识库'}
+          </span>
+          {isRestricted && (
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-muted">
+              <ShieldAlert size={13} aria-hidden="true" /><span>受限访问</span>
             </span>
-            <span aria-hidden="true">·</span>
-            {lockState.isLocked ? (
-              <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-medium text-accent">
-                <Lock size={10} />
-                <span>定稿锁定章节</span>
-              </span>
-            ) : isRestricted ? (
-              <span className="inline-flex items-center gap-1 rounded bg-subtle px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">
-                <ShieldAlert size={10} />
-                <span>受限访问章节</span>
-              </span>
-            ) : (
-              <span>团队共享章节</span>
-            )}
-          </div>
+          )}
         </div>
 
         {!isEditorReadOnly && !coverGradient && (
@@ -267,10 +244,10 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-[5px] px-2 py-1 text-[11.5px] text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
               >
                 <ImageIcon size={12.5} />
-                <span>添加版画封面</span>
+                <span className="whitespace-nowrap">封面</span>
               </button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-80">
+            <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
               <div className="mb-2 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
                 选择版画封面
               </div>
@@ -297,64 +274,88 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
         )}
       </div>
 
-      {/* Editorial Serif Main Title */}
-      <textarea
-        ref={titleTextareaRef}
-        rows={1}
-        value={localTitle}
-        disabled={isEditorReadOnly}
-        onChange={(e) => {
-          onTitleChange(e.target.value);
-          e.target.style.height = 'auto';
-          e.target.style.height = `${e.target.scrollHeight}px`;
-        }}
-        onFocus={onTitleFocus}
-        onBlur={onTitleBlur}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            onTitleEnter();
-          }
-        }}
-        placeholder="无标题知识页"
-        className="font-serif-editorial mb-5 block w-full resize-none overflow-hidden border-none bg-transparent p-0 text-[clamp(26px,3.2vw,36px)] font-semibold leading-[1.24] tracking-[-0.02em] text-ink outline-none placeholder:text-ink-subtle/45 focus:ring-0 [field-sizing:content]"
+      {isEditorReadOnly ? (
+        <h1 className="noter-doc-title">{localTitle || '无标题知识页'}</h1>
+      ) : (
+        <textarea
+          ref={titleTextareaRef}
+          rows={1}
+          value={localTitle}
+          aria-label="文档标题"
+          onChange={(e) => {
+            onTitleChange(e.target.value);
+            e.target.style.height = 'auto';
+            e.target.style.height = `${e.target.scrollHeight}px`;
+          }}
+          onFocus={onTitleFocus}
+          onBlur={onTitleBlur}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onTitleEnter();
+            }
+          }}
+          placeholder="无标题知识页"
+          className="noter-doc-title noter-doc-title-input"
+        />
+      )}
+
+      {lockState.isLocked && (
+        <div className="noter-doc-lock" aria-label="定稿锁定章节">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Lock size={14} aria-hidden="true" />已定稿只读
+            </span>
+            {lockState.lockedByName && <span className="text-ink-muted">由 {lockState.lockedByName} 锁定</span>}
+          </div>
+          {canUnlock && (
+            <Button variant="ghost" size="sm" onClick={onUnlock} className="shrink-0">
+              <Unlock size={14} aria-hidden="true" />解除锁定
+            </Button>
+          )}
+        </div>
+      )}
+
+      <KnowledgeReviewPanel
+        key={lockState.docId}
+        docId={lockState.docId}
+        workspaceId={workspaceId}
+        isReading={isEditorReadOnly}
+        contentChanging={knowledgeContentChanging}
+        contentConnecting={knowledgeContentConnecting}
+        canSaveSnapshot={canSaveReviewSnapshot}
+        isLocked={lockState.isLocked}
+        canUnlock={canUnlock}
+        freshnessKey={`${lockState.isLocked}:${lockState.lockedAt ?? ''}:${isSynced}:${isEditorReadOnly}:${knowledgePersistenceEpoch}:${knowledgeSnapshotKey}:${localTitle}`}
       />
 
-      {/* Knowledge Base Colophon Metadata & Governance Shortcuts */}
-      <section
-        aria-label="章节属性与治理入口"
-        className="grid select-none grid-cols-1 gap-x-7 gap-y-2.5 border-y border-line py-3.5 text-xs sm:grid-cols-2"
-      >
-        <div className="flex min-h-[24px] items-center gap-3.5">
-          <span className="w-11 shrink-0 text-[11.5px] text-ink-subtle">状态</span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
-            <span
-              className={cn(
-                'h-1.5 w-1.5 rounded-full',
-                lockState.isLocked
-                  ? 'bg-accent'
-                  : isConnected && isSynced
-                    ? 'bg-status-ready'
-                    : 'bg-status-wip',
-              )}
-            />
-            <span>
-              {lockState.isLocked
-                ? '已定稿只读'
-                : isConnected && isSynced
-                  ? isEditorReadOnly
-                    ? '只读浏览'
-                    : '协同编辑中'
-                  : '草稿 / 本地缓存'}
+      <details className="noter-doc-properties">
+        <summary>
+          <ChevronRight size={14} aria-hidden="true" className="noter-doc-property-chevron" />
+          <Settings2 size={14} aria-hidden="true" />
+          <span>页面属性</span>
+          {!lockState.isLocked && <span className="noter-doc-property-caption">{isEditorReadOnly ? '只读浏览' : '协同编辑'}</span>}
+          {attachedTags.length > 0 && (
+            <span className="noter-doc-property-caption truncate">
+              {attachedTags.slice(0, 2).map((tag) => tag.name).join(' · ')}
+              {attachedTags.length > 2 ? ` +${attachedTags.length - 2}` : ''}
             </span>
-          </span>
-        </div>
-
-        <div className="flex min-h-[24px] items-center gap-3.5">
-          <span className="w-11 shrink-0 text-[11.5px] text-ink-subtle">创建者</span>
-          <span className="truncate font-medium text-ink">{ownerName}</span>
-        </div>
+          )}
+        </summary>
+        <section aria-label="章节属性与治理入口" className="noter-doc-properties-body">
+        {lockState.lockReason && lockState.isLocked && (
+          <div className="flex min-h-[24px] gap-3.5">
+            <span className="w-11 shrink-0 text-ink-muted">定稿备注</span>
+            <span className="min-w-0 break-words">{lockState.lockReason}</span>
+          </div>
+        )}
+        {ownerName && (
+          <div className="flex min-h-[24px] min-w-0 items-center gap-3.5">
+            <span className="w-11 shrink-0 text-xs text-ink-muted">创建者</span>
+            <span className="truncate font-medium text-ink" title={ownerName}>{ownerName}</span>
+          </div>
+        )}
 
         <div className="flex min-h-[24px] items-center gap-3.5">
           <span className="flex w-11 shrink-0 items-center gap-1 text-[11.5px] text-ink-subtle">
@@ -460,10 +461,11 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
           </span>
         </div>
 
-        <div className="flex min-h-[24px] items-center gap-3.5">
-          <span className="flex w-11 shrink-0 items-center gap-1 text-[11.5px] text-ink-subtle">
-            <CalendarClock size={11} />
-            <span>提醒</span>
+        {(reviewDateStr || canEditReview) && (
+        <div className="flex min-h-[24px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1.5">
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-muted">
+            <CalendarClock size={13} aria-hidden="true" />
+            <span>文档复审提醒</span>
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             {reviewDateStr ? (
@@ -477,17 +479,10 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                 )}
               >
                 {isReviewOverdue && <AlertCircle size={10} />}
-                <span>
-                  {isReviewOverdue
-                    ? `已到复审期 · ${reviewDateStr}`
-                    : `下次复审 · ${reviewDateStr}`}
-                </span>
+                {isReviewOverdue && <span>已到提醒日 · </span>}
+                <time dateTime={effectiveReviewAt ?? undefined}>{reviewDateStr}</time>
               </Badge>
-            ) : (
-              !canEditReview && (
-                <span className="text-[11px] text-ink-subtle">未设定</span>
-              )
-            )}
+            ) : null}
 
             {canEditReview && (
               <Popover open={reviewOpen} onOpenChange={setReviewOpen}>
@@ -497,14 +492,15 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                     className="inline-flex items-center gap-1 rounded-[4px] border border-dashed border-line px-1.5 py-0.5 text-[11px] text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
                   >
                     <CalendarClock size={10} />
-                    <span>{reviewDateStr ? '调整' : '设置复审'}</span>
+                    <span>{reviewDateStr ? '调整提醒' : '设置提醒'}</span>
                   </button>
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
-                  <div className="text-[11px] font-medium text-ink">设置复审提醒日期</div>
+                  <div className="text-xs font-medium text-ink">设置文档复审提醒</div>
+                  <p className="text-xs text-ink-muted">设置后在文档属性中显示，不会更改此版核验结论或有效期。</p>
                   <input
                     type="date"
-                    aria-label="复审到期日"
+                    aria-label="文档复审提醒日期"
                     value={reviewDateStr}
                     onChange={(event) => {
                       const nextIso = dateInputToReviewAtIso(event.target.value);
@@ -542,16 +538,10 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
             )}
           </div>
         </div>
+        )}
 
-      </section>
-      <KnowledgeReviewPanel
-        key={lockState.docId}
-        docId={lockState.docId}
-        reviewAt={reviewAt}
-        isReading={isEditorReadOnly}
-        contentChanging={knowledgeContentChanging}
-        freshnessKey={`${lockState.isLocked}:${lockState.lockedAt ?? ''}:${isSynced}:${isEditorReadOnly}:${knowledgePersistenceEpoch}:${localTitle}`}
-      />
+        </section>
+      </details>
     </div>
   );
 };

@@ -2,10 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   RefreshCw,
   Download,
-  Filter,
   Shield,
-  Clock,
-  FileText,
   ChevronLeft,
   ChevronRight,
   Code,
@@ -13,13 +10,13 @@ import {
   Check,
   X,
 } from 'lucide-react';
-import { AuditLogDto } from '@syncnote/shared';
+import { type AuditAction, type AuditLogDto } from '@syncnote/shared';
 import { toast } from 'sonner';
 import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
 import { copyTextToClipboard } from '../../../lib/clipboard';
 import { formatApiErrorMessage } from '../../../lib/errorMessage';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog';
+import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../../ui';
 
 interface AuditLogConsoleProps {
   workspaceId?: string;
@@ -37,34 +34,45 @@ function isKbStoreOnline(): boolean {
   );
 }
 
-const ACTION_LABELS: Record<string, { label: string; color: string; bg: string; border: string }> = {
-  USER_REGISTER: { label: '用户注册', color: 'text-indigo-700 dark:text-indigo-300', bg: 'bg-indigo-50 dark:bg-indigo-500/15', border: 'border-indigo-200 dark:border-indigo-500/30' },
-  USER_LOGIN: { label: '用户登录', color: 'text-blue-700 dark:text-blue-300', bg: 'bg-blue-50 dark:bg-blue-500/15', border: 'border-blue-200 dark:border-blue-500/30' },
-  WORKSPACE_CREATE: { label: '创建空间', color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-50 dark:bg-emerald-500/15', border: 'border-emerald-200 dark:border-emerald-500/30' },
-  WORKSPACE_DELETE: { label: '解散空间', color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-500/15', border: 'border-rose-200 dark:border-rose-500/30' },
-  WORKSPACE_OWNER_TRANSFER: { label: '移交所有权', color: 'text-amber-700 dark:text-amber-300', bg: 'bg-amber-50 dark:bg-amber-500/15', border: 'border-amber-200 dark:border-amber-500/30' },
-  MEMBER_ADD: { label: '新增成员', color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-50 dark:bg-emerald-500/15', border: 'border-emerald-200 dark:border-emerald-500/30' },
-  MEMBER_ROLE_UPDATE: { label: '变更成员角色', color: 'text-violet-700 dark:text-violet-300', bg: 'bg-violet-50 dark:bg-violet-500/15', border: 'border-violet-200 dark:border-violet-500/30' },
-  MEMBER_REMOVE: { label: '移除成员', color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-500/15', border: 'border-rose-200 dark:border-rose-500/30' },
-  DOC_CREATE: { label: '新建文档', color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-50 dark:bg-emerald-500/15', border: 'border-emerald-200 dark:border-emerald-500/30' },
-  DOC_TITLE_UPDATE: { label: '重命名', color: 'text-sky-700 dark:text-sky-300', bg: 'bg-sky-50 dark:bg-sky-500/15', border: 'border-sky-200 dark:border-sky-500/30' },
-  DOC_META_UPDATE: { label: '更新图标/封面', color: 'text-sky-700 dark:text-sky-300', bg: 'bg-sky-50 dark:bg-sky-500/15', border: 'border-sky-200 dark:border-sky-500/30' },
-  DOC_MOVE: { label: '移动位置', color: 'text-amber-700 dark:text-amber-300', bg: 'bg-amber-50 dark:bg-amber-500/15', border: 'border-amber-200 dark:border-amber-500/30' },
-  DOC_LOCK: { label: '独占加锁', color: 'text-orange-700 dark:text-orange-300', bg: 'bg-orange-50 dark:bg-orange-500/15', border: 'border-orange-200 dark:border-orange-500/30' },
-  DOC_UNLOCK: { label: '释放锁', color: 'text-gray-700 dark:text-zinc-300', bg: 'bg-gray-100 dark:bg-zinc-500/15', border: 'border-gray-200 dark:border-zinc-500/30' },
-  DOC_FORCE_UNLOCK: { label: '强制解锁', color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-500/15', border: 'border-rose-200 dark:border-rose-500/30' },
-  DOC_TRASH: { label: '移入回收站', color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-500/15', border: 'border-rose-200 dark:border-rose-500/30' },
-  DOC_RESTORE: { label: '恢复文档', color: 'text-teal-700 dark:text-teal-300', bg: 'bg-teal-50 dark:bg-teal-500/15', border: 'border-teal-200 dark:border-teal-500/30' },
-  DOC_PURGE: { label: '彻底粉碎', color: 'text-red-700 dark:text-red-300', bg: 'bg-red-50 dark:bg-red-500/15', border: 'border-red-200 dark:border-red-500/30' },
-  TRASH_EMPTY: { label: '清空回收站', color: 'text-red-700 dark:text-red-300', bg: 'bg-red-50 dark:bg-red-500/15', border: 'border-red-200 dark:border-red-500/30' },
-  VERSION_CREATE: { label: '生成快照', color: 'text-purple-700 dark:text-purple-300', bg: 'bg-purple-50 dark:bg-purple-500/15', border: 'border-purple-200 dark:border-purple-500/30' },
-  VERSION_RESTORE: { label: '回滚版本', color: 'text-amber-700 dark:text-amber-300', bg: 'bg-amber-50 dark:bg-amber-500/15', border: 'border-amber-200 dark:border-amber-500/30' },
-  ACL_CHANGE: { label: '变更权限', color: 'text-violet-700 dark:text-violet-300', bg: 'bg-violet-50 dark:bg-violet-500/15', border: 'border-violet-200 dark:border-violet-500/30' },
-  SHARE_CREATE: { label: '开启分享', color: 'text-cyan-700 dark:text-cyan-300', bg: 'bg-cyan-50 dark:bg-cyan-500/15', border: 'border-cyan-200 dark:border-cyan-500/30' },
-  SHARE_REVOKE: { label: '吊销分享', color: 'text-slate-700 dark:text-slate-300', bg: 'bg-slate-100 dark:bg-slate-500/15', border: 'border-slate-200 dark:border-slate-500/30' },
-  ATTACHMENT_UPLOAD: { label: '上传附件', color: 'text-blue-700 dark:text-blue-300', bg: 'bg-blue-50 dark:bg-blue-500/15', border: 'border-blue-200 dark:border-blue-500/30' },
-  ATTACHMENT_DELETE: { label: '删除附件', color: 'text-red-700 dark:text-red-300', bg: 'bg-red-50 dark:bg-red-500/15', border: 'border-red-200 dark:border-red-500/30' },
-};
+const ACTION_LABELS = {
+  USER_REGISTER: '用户注册',
+  USER_LOGIN: '用户登录',
+  WORKSPACE_CREATE: '创建空间',
+  WORKSPACE_DELETE: '删除空间',
+  WORKSPACE_OWNER_TRANSFER: '转移所有权',
+  MEMBER_ADD: '添加成员',
+  MEMBER_ROLE_UPDATE: '变更成员角色',
+  MEMBER_REMOVE: '移出成员',
+  DOC_CREATE: '新建文档',
+  DOC_TITLE_UPDATE: '更新文档标题',
+  DOC_META_UPDATE: '更新文档信息',
+  DOC_MOVE: '移动文档',
+  DOC_LOCK: '将文档定稿',
+  DOC_UNLOCK: '解除定稿',
+  DOC_FORCE_UNLOCK: '强制解除定稿',
+  DOC_TRASH: '移入回收站',
+  DOC_RESTORE: '从回收站恢复',
+  DOC_PURGE: '永久删除文档',
+  TRASH_EMPTY: '清空回收站',
+  VERSION_CREATE: '保存版本',
+  VERSION_RESTORE: '恢复历史版本',
+  ACL_CHANGE: '变更文档权限',
+  SHARE_CREATE: '创建分享链接',
+  SHARE_REVOKE: '撤销分享链接',
+  ATTACHMENT_UPLOAD: '上传附件',
+  ATTACHMENT_DELETE: '删除附件',
+  KNOWLEDGE_MAINTAINER_CHANGE: '变更文档维护人',
+  KNOWLEDGE_REVIEW_RECORD: '记录文档核验',
+  TEMPLATE_CREATE: '创建空间模板',
+  TEMPLATE_UPDATE: '更新空间模板',
+  TEMPLATE_DELETE: '删除空间模板',
+} satisfies Record<AuditAction, string>;
+
+export function getAuditActionLabel(action: string): string {
+  return Object.prototype.hasOwnProperty.call(ACTION_LABELS, action)
+    ? ACTION_LABELS[action as AuditAction]
+    : action;
+}
 
 export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId }) => {
   const currentWsId = workspaceId || kbStore.getActiveWorkspace()?.id;
@@ -153,7 +161,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
     const rows = logs.map((log) => [
       formatDate(log.createdAt),
       log.username || '系统/匿名',
-      ACTION_LABELS[log.action]?.label || log.action,
+      getAuditActionLabel(log.action),
       log.docId || '-',
       log.docTitle || '-',
       log.ipAddress || '-',
@@ -187,88 +195,45 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[var(--nt-line)]">
+    <div className="min-w-0 space-y-5">
+      <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-[var(--nt-ink)] flex items-center gap-2">
-            <Shield size={17} className="text-[var(--nt-accent)]" />
-            全局操作审计日志
+          <h3 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
+            <Shield size={17} className="text-accent" aria-hidden="true" /> 操作审计
           </h3>
-          <p className="text-xs text-[var(--nt-muted)] mt-1">
-            企业级只读操作流水，详尽追溯文档生命周期、敏感加锁与权限更迭
-          </p>
+          <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">查阅这个空间的文档、权限、分享与成员变更记录。</p>
         </div>
-
-        {/* Action Controls */}
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Action Filter */}
-          <div className="relative flex items-center">
-            <Filter size={13} className="absolute left-2.5 text-[var(--nt-subtle)] pointer-events-none" />
-            <select
-              aria-label="按事件类型筛选审计日志"
-              value={selectedAction}
-              onChange={(e) => setSelectedAction(e.target.value)}
-              className="nt-input pl-8 pr-7 py-1 text-xs hover:bg-[var(--nt-hover)] cursor-pointer appearance-none"
-            >
-              <option value="ALL">全部操作类型</option>
-              <option value="DOC_CREATE">新建文档 (DOC_CREATE)</option>
-              <option value="DOC_TITLE_UPDATE">重命名 (DOC_TITLE_UPDATE)</option>
-              <option value="DOC_META_UPDATE">更新图标/封面 (DOC_META_UPDATE)</option>
-              <option value="DOC_MOVE">移动位置 (DOC_MOVE)</option>
-              <option value="DOC_LOCK">独占加锁 (DOC_LOCK)</option>
-              <option value="DOC_UNLOCK">释放加锁 (DOC_UNLOCK)</option>
-              <option value="DOC_FORCE_UNLOCK">强制解锁 (DOC_FORCE_UNLOCK)</option>
-              <option value="DOC_TRASH">移入回收站 (DOC_TRASH)</option>
-              <option value="DOC_RESTORE">恢复文档 (DOC_RESTORE)</option>
-              <option value="DOC_PURGE">彻底粉碎 (DOC_PURGE)</option>
-              <option value="TRASH_EMPTY">清空回收站 (TRASH_EMPTY)</option>
-              <option value="VERSION_CREATE">生成快照 (VERSION_CREATE)</option>
-              <option value="VERSION_RESTORE">回滚版本 (VERSION_RESTORE)</option>
-              <option value="ACL_CHANGE">变更权限 (ACL_CHANGE)</option>
-              <option value="SHARE_CREATE">开启外链 (SHARE_CREATE)</option>
-              <option value="SHARE_REVOKE">吊销分享 (SHARE_REVOKE)</option>
-              <option value="ATTACHMENT_UPLOAD">上传附件 (ATTACHMENT_UPLOAD)</option>
-              <option value="ATTACHMENT_DELETE">删除附件 (ATTACHMENT_DELETE)</option>
-              <option value="MEMBER_ADD">新增成员 (MEMBER_ADD)</option>
-              <option value="MEMBER_ROLE_UPDATE">变更成员角色 (MEMBER_ROLE_UPDATE)</option>
-              <option value="MEMBER_REMOVE">移除成员 (MEMBER_REMOVE)</option>
-              <option value="WORKSPACE_OWNER_TRANSFER">移交所有权 (WORKSPACE_OWNER_TRANSFER)</option>
-            </select>
-          </div>
-
-          <label className="text-xs">
-            开始时间
-            <input className="nt-input ml-1" type="datetime-local" value={startAt} onChange={(event) => setStartAt(event.target.value)} />
-          </label>
-          <label className="text-xs">
-            结束时间
-            <input className="nt-input ml-1" type="datetime-local" value={endAt} onChange={(event) => setEndAt(event.target.value)} />
-          </label>
-
-          {/* Export CSV */}
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={logs.length === 0}
-            className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[var(--nt-ink)] bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-md hover:bg-[var(--nt-hover)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Download size={13} />
-            <span>导出 CSV</span>
-          </button>
-
-          {/* Refresh */}
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={loading}
-            className="nt-icon-btn p-1.5 border border-[var(--nt-line)]"
-            title="刷新日志"
-            aria-label="刷新审计日志"
-          >
-            <RefreshCw size={13} className={loading ? 'animate-spin text-[var(--nt-accent)]' : ''} />
-          </button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" disabled={logs.length === 0} onClick={handleExportCsv} title="导出当前页的审计记录">
+            <Download size={14} aria-hidden="true" />导出 CSV
+          </Button>
+          <Button variant="ghost" size="icon" onClick={handleRefresh} disabled={loading}
+            title="刷新日志" aria-label="刷新审计日志">
+            <RefreshCw size={15} aria-hidden="true" className={loading ? 'motion-safe:animate-spin text-accent' : ''} />
+          </Button>
         </div>
+      </header>
+
+      <div className="grid grid-cols-1 gap-2 border-y border-line py-3 sm:grid-cols-3">
+        <label className="min-w-0 space-y-1 text-xs text-ink-muted">
+          <span className="block">事件类型</span>
+          <select
+            value={selectedAction}
+            onChange={(event) => setSelectedAction(event.target.value)}
+            className="nt-input h-8 w-full px-2 text-[13px] text-ink"
+          >
+            <option value="ALL">全部操作</option>
+            {Object.entries(ACTION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 space-y-1 text-xs text-ink-muted">
+          <span className="block">开始时间</span>
+          <input className="nt-input h-8 w-full min-w-0 px-2 text-[13px] text-ink" type="datetime-local" value={startAt} onChange={(event) => setStartAt(event.target.value)} />
+        </label>
+        <label className="min-w-0 space-y-1 text-xs text-ink-muted">
+          <span className="block">结束时间</span>
+          <input className="nt-input h-8 w-full min-w-0 px-2 text-[13px] text-ink" type="datetime-local" value={endAt} onChange={(event) => setEndAt(event.target.value)} />
+        </label>
       </div>
 
       {errorMsg && (
@@ -289,12 +254,12 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
 
       {/* Main Table or Clean Empty State */}
       {loading && logs.length === 0 ? (
-        <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl py-12 px-6 text-center text-xs text-[var(--nt-subtle)]">
+        <div role="status" className="border-y border-line py-9 px-4 text-center text-[13px] text-ink-muted">
           <RefreshCw size={20} className="animate-spin mx-auto mb-2.5 text-[var(--nt-accent)]" />
-          <p>正在拉取空间审计流水...</p>
+          <p>正在加载审计记录…</p>
         </div>
       ) : logs.length === 0 ? (
-        <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
+        <div className="overflow-hidden rounded-lg border border-line">
           <div className="py-12 px-6 text-center text-xs text-[var(--nt-muted)]">
             <Shield size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-[var(--nt-subtle)]" />
             {!isOnline ? (
@@ -305,7 +270,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
                 </p>
               </>
             ) : (
-              <p className="text-[var(--nt-subtle)]">当前筛选条件下暂无审计操作流水</p>
+              <p className="text-[var(--nt-subtle)]">没有符合当前筛选条件的审计记录。</p>
             )}
           </div>
           {page > 1 && (
@@ -327,112 +292,39 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
           )}
         </div>
       ) : (
-        <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-xs">
-              <thead className="bg-[var(--nt-surface)] border-b border-[var(--nt-line)] text-[var(--nt-muted)] font-medium select-none">
-                <tr className="whitespace-nowrap">
-                  <th className="py-2.5 px-3.5 whitespace-nowrap">时间</th>
-                  <th className="py-2.5 px-3.5 whitespace-nowrap">操作者</th>
-                  <th className="py-2.5 px-3.5 whitespace-nowrap">事件类型</th>
-                  <th className="py-2.5 px-3.5 whitespace-nowrap">目标资源 / 页面</th>
-                  <th className="py-2.5 px-3.5 whitespace-nowrap">IP 地址</th>
-                  <th className="py-2.5 px-3.5 text-right whitespace-nowrap">详情</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--nt-line)] text-[var(--nt-ink)]">
-                {logs.map((log) => {
-                  const meta = ACTION_LABELS[log.action] || {
-                    label: log.action,
-                    color: 'text-[var(--nt-ink)]',
-                    bg: 'bg-[var(--nt-surface)]',
-                    border: 'border-[var(--nt-line)]',
-                  };
-                  return (
-                    <tr key={log.id} className="hover:bg-[var(--nt-hover)] transition-colors">
-                      {/* Timestamp */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-muted)] whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <Clock size={12} className="text-[var(--nt-subtle)] flex-shrink-0" />
-                          <span>{formatDate(log.createdAt)}</span>
-                        </div>
-                      </td>
-
-                      {/* Operator */}
-                      <td className="py-2 px-3.5 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          {log.userAvatar ? (
-                            <img
-                              src={log.userAvatar}
-                              alt={log.username || 'avatar'}
-                              className="w-5 h-5 rounded-full object-cover border border-[var(--nt-line)]"
-                            />
-                          ) : (
-                            <div className="w-5 h-5 rounded-full bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] flex items-center justify-center text-[10px] font-bold">
-                              {(log.username || 'U')[0].toUpperCase()}
-                            </div>
-                          )}
-                          <span className="font-medium text-[var(--nt-ink)] text-xs">
-                            {log.username || '系统/匿名'}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Action Badge */}
-                      <td className="py-2 px-3.5 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border ${meta.bg} ${meta.color} ${meta.border}`}
-                        >
-                          {meta.label}
-                        </span>
-                      </td>
-
-                      {/* Target Doc */}
-                      <td className="py-2 px-3.5 max-w-[200px] truncate">
-                        {log.docId ? (
-                          <div className="flex items-center gap-1.5" title={`Doc ID: ${log.docId}`}>
-                            <FileText size={12} className="text-[var(--nt-subtle)] flex-shrink-0" />
-                            <span className="truncate text-[var(--nt-ink)] font-medium">
-                              {log.docTitle || log.docId.slice(0, 8) + '...'}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-[var(--nt-subtle)] italic">空间级操作</span>
-                        )}
-                      </td>
-
-                      {/* Client IP */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-muted)] whitespace-nowrap">
-                        {log.ipAddress ? (
-                          <span className="px-1.5 py-0.5 bg-[var(--nt-surface)] rounded border border-[var(--nt-line)]">
-                            {log.ipAddress}
-                          </span>
-                        ) : (
-                          <span className="text-[var(--nt-subtle)]">-</span>
-                        )}
-                      </td>
-
-                      {/* Details Button */}
-                      <td className="py-2 px-3.5 text-right whitespace-nowrap">
-                        {log.details ? (
-                          <button
-                            type="button"
-                            onClick={() => setDetailModalLog(log)}
-                            className="text-[var(--nt-accent)] hover:underline flex items-center gap-1 ml-auto text-[11px]"
-                          >
-                            <Code size={11} />
-                            <span>查看</span>
-                          </button>
-                        ) : (
-                          <span className="text-[var(--nt-subtle)] text-[11px]">-</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+        <div className="overflow-hidden rounded-lg border border-line">
+          <ul aria-label="审计记录" className="divide-y divide-line">
+            {logs.map((log) => {
+              const label = getAuditActionLabel(log.action);
+              return (
+                <li key={log.id} className="flex min-w-0 items-start gap-3 px-3 py-3 sm:px-4">
+                  <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-subtle text-xs font-medium text-ink">
+                    {log.userAvatar
+                      ? <img src={log.userAvatar} alt="" className="h-8 w-8 rounded-md object-cover" />
+                      : (log.username || '系').slice(0, 1)}
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
+                      <strong className="font-semibold">{label}</strong>
+                      <span className="min-w-0 break-words text-ink-muted" title={log.docTitle || undefined}>
+                        {log.docTitle || (log.docId ? '文档 ' + log.docId.slice(0, 8) : '空间级操作')}
+                      </span>
+                    </p>
+                    <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-ink-muted">
+                      <span className="min-w-0 break-all">{log.username || '系统或访客'}</span>
+                      <time dateTime={log.createdAt}>{formatDate(log.createdAt)}</time>
+                      {log.ipAddress && <span className="break-all">{log.ipAddress}</span>}
+                    </p>
+                  </div>
+                  {log.details && (
+                    <Button variant="ghost" size="sm" onClick={() => setDetailModalLog(log)} aria-label={'查看 ' + label + ' 操作详情'} className="shrink-0">
+                      详情
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
 
           {/* Pagination Bar */}
           <div className="flex items-center justify-between px-4 py-2 bg-[var(--nt-surface)] border-t border-[var(--nt-line)] text-xs text-[var(--nt-muted)]">
@@ -482,7 +374,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
               <div className="flex items-center gap-2">
                 <Code size={15} className="text-accent shrink-0" />
                 <DialogTitle className="text-xs font-semibold text-ink truncate">
-                  操作详情：{detailModalLog ? ACTION_LABELS[detailModalLog.action]?.label || detailModalLog.action : ''}
+                  操作详情：{detailModalLog ? getAuditActionLabel(detailModalLog.action) : ''}
                 </DialogTitle>
               </div>
               <DialogDescription className="sr-only">
