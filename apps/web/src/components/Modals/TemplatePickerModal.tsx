@@ -6,6 +6,7 @@ import { UserRole, WorkspaceTemplateDto } from '@syncnote/shared';
 import { KB_TEMPLATES, KbTemplate } from '../../config/kbTemplates';
 import { apiClient } from '../../services/apiClient';
 import { kbStore } from '../../services/knowledgeBaseStore';
+import { buildWorkspacePath } from '../../services/workspaceNavigation';
 import { buildContentExtensions } from '../Editor/extensions';
 import { DocEmblemIcon } from '../Editor/emblems';
 import {
@@ -74,6 +75,26 @@ export function workspaceTemplateToKbTemplate(tpl: WorkspaceTemplateDto): KbTemp
   };
 }
 
+export function WorkspaceTemplateOriginLink({
+  template,
+  workspaceId,
+}: {
+  template: Pick<WorkspaceTemplateDto, 'workspaceId' | 'sourceDocument'>;
+  workspaceId?: string;
+}) {
+  const source = template.sourceDocument;
+  if (!source || !workspaceId || workspaceId !== template.workspaceId) return null;
+  return (
+    <a
+      href={buildWorkspacePath(workspaceId, source.id)}
+      title="打开来源知识页的当前内容；模板可独立修改"
+      className="mx-3.5 mb-3 w-fit max-w-[calc(100%-1.75rem)] truncate rounded text-[11px] text-accent underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      来源知识页：{source.title || '未命名知识页'}
+    </a>
+  );
+}
+
 export interface TemplatePickerModalProps {
   isOpen: boolean;
   parentTitle?: string | null;
@@ -106,6 +127,7 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
     initialCustomTemplates,
   );
   const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [serverTemplateWorkspace, setServerTemplateWorkspace] = useState<string>();
   const [deletingTemplateId, setDeletingTemplateId] = useState<string | null>(null);
   const titleInputId = useId();
   const fileInputId = useId();
@@ -124,6 +146,7 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
     : KB_TEMPLATES.find((tpl) => tpl.id === selectedId) || KB_TEMPLATES[0];
 
   useEffect(() => {
+    setServerTemplateWorkspace(undefined);
     if (!isOpen) return;
     setSelectedId('sop');
     setCustomTitle('');
@@ -146,7 +169,10 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
     apiClient
       .listWorkspaceTemplates(resolvedWorkspaceId)
       .then((list) => {
-        if (active) setCustomTemplates(Array.isArray(list) ? list : []);
+        if (active) {
+          setCustomTemplates(Array.isArray(list) ? list : []);
+          setServerTemplateWorkspace(resolvedWorkspaceId);
+        }
       })
       .catch(() => {
         if (active) setCustomTemplates([]);
@@ -416,7 +442,7 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
                               setSelectedId(customKey);
                               setError('');
                             }}
-                            className="flex h-full w-full flex-col justify-between rounded-lg p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            className="flex w-full flex-1 flex-col justify-between rounded-lg p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <div>
                               <div className="mb-2 flex items-center justify-between gap-2 pr-6">
@@ -443,6 +469,10 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
                               <span>创建者：{tpl.creatorName || '团队成员'}</span>
                             </div>
                           </button>
+
+                          {serverTemplateWorkspace && serverTemplateWorkspace === resolvedWorkspaceId && (
+                            <WorkspaceTemplateOriginLink template={tpl} workspaceId={serverTemplateWorkspace} />
+                          )}
 
                           {canDelete && (
                             <button

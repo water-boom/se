@@ -6,6 +6,7 @@ import { apiClient } from '../src/services/apiClient';
 import { kbStore } from '../src/services/knowledgeBaseStore';
 import {
   TemplatePickerModal,
+  WorkspaceTemplateOriginLink,
   canDeleteWorkspaceTemplate,
   workspaceTemplateToKbTemplate,
 } from '../src/components/Modals/TemplatePickerModal';
@@ -34,6 +35,24 @@ afterEach(() => {
 });
 
 describe('Workspace Custom Templates API & Picker', () => {
+  it('links only server-visible source metadata to the canonical document address', () => {
+    const template = {
+      workspaceId: 'ws-1',
+      sourceDocument: { id: 'doc-1', title: '演练规范' },
+    };
+    const markup = renderToStaticMarkup(
+      <WorkspaceTemplateOriginLink template={template} workspaceId="ws-1" />,
+    );
+    expect(markup).toContain('href="/?workspaceId=ws-1&amp;docId=doc-1"');
+    expect(markup).toContain('来源知识页：演练规范');
+    expect(renderToStaticMarkup(
+      <WorkspaceTemplateOriginLink template={template} workspaceId="ws-2" />,
+    )).toBe('');
+    expect(renderToStaticMarkup(
+      <WorkspaceTemplateOriginLink template={{ workspaceId: 'ws-1' }} workspaceId="ws-1" />,
+    )).toBe('');
+  });
+
   it('calls workspace template CRUD endpoints cleanly', async () => {
     const sample: WorkspaceTemplateDto = {
       id: 'tpl-1',

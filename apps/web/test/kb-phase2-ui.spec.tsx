@@ -132,7 +132,7 @@ describe('Wave 3B: Knowledge Freshness, Multi-Filter Cross-Workspace Search & Re
       </TooltipProvider>,
     );
 
-    expect(html).toContain('到期待复审（含已定稿）');
+    expect(html).toContain('待复审队列（含已定稿）');
     expect(html).toContain('核心安全基线规范');
     expect(html).toContain('已定稿');
     expect(html).toContain('2026-12-01');

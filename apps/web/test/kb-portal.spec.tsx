@@ -150,7 +150,7 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
     expect(created.icon).toBe(sop!.icon);
   });
 
-  it('renders WorkspaceDashboard as a team knowledge portal with templates, authoritative zone and directory previews', () => {
+  it('renders WorkspaceDashboard as a team knowledge portal with templates, verified knowledge, and directory previews', () => {
     vi.spyOn(kbStore, 'getTree').mockReturnValue(SAMPLE_TREE);
     vi.spyOn(kbStore, 'getAllDocs').mockReturnValue([
       SAMPLE_TREE[0],
@@ -181,7 +181,8 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
 
     expect(html).toContain('团队知识库门户');
     expect(html).toContain('团队标准模板');
-    expect(html).toContain('权威定稿知识');
+    expect(html).toContain('已核验知识');
+    expect(html).not.toContain('权威定稿知识');
     expect(html).toContain('研发架构手册');
     expect(html).toContain('API 接口约定');
     expect(html).toContain('资源与治理中心');
@@ -282,7 +283,8 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
       />,
     );
 
-    expect(metaHtml).toContain('权威定稿章节');
+    expect(metaHtml).toContain('定稿锁定章节');
+    expect(metaHtml).not.toContain('权威定稿章节');
     expect(metaHtml).toContain('1,280');
     expect(metaHtml).toContain('工程院知识库');
     expect(metaHtml).not.toContain('文档附件资产');

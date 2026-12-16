@@ -123,6 +123,7 @@ export interface CollabEditorProps {
   initialEditMode?: boolean;
   isFavorite?: boolean;
   workspaceName?: string;
+  workspaceId?: string;
   isSidebarOpen?: boolean;
   isFocusMode?: boolean;
   onToggleSidebar?: () => void;
@@ -165,6 +166,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   initialEditMode = false,
   isFavorite = false,
   workspaceName = '团队空间',
+  workspaceId,
   isSidebarOpen = true,
   isFocusMode = false,
   onToggleSidebar,
@@ -200,6 +202,21 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const [isSynced, setIsSynced] = useState<boolean>(false);
   const { isOnline, isSaving, setIsSaving, saveFailed, setSaveFailed, savedSnapshot } =
     useCollaborationState(internalYdoc);
+  // Initial server/draft hydration is not a new edit awaiting persistence.
+  const [reviewContentPending, setReviewContentPending] = useState(false);
+  const [reviewPersistenceEpoch, bumpReviewPersistenceEpoch] = useState(0);
+  const wasCollaborationSynced = useRef(false);
+  wasCollaborationSynced.current = isSynced;
+  useEffect(() => {
+    setReviewContentPending(false);
+    const trackLiveUpdate = () => {
+      if (!wasCollaborationSynced.current) return;
+      const acknowledged = savedSnapshot.current;
+      setReviewContentPending(!acknowledged || !Y.equalSnapshots(Y.snapshot(internalYdoc), acknowledged));
+    };
+    internalYdoc.on('update', trackLiveUpdate);
+    return () => internalYdoc.off('update', trackLiveUpdate);
+  }, [internalYdoc, savedSnapshot]);
 
   const [localTitle, setLocalTitle] = useState(title);
   const titleFocused = useRef(false);
@@ -240,7 +257,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const resolveDocOwnerName = useCallback(() => {
     const doc = kbStore.findDoc(docId);
     const creatorId = doc?.createdBy;
-    if (!creatorId) return currentUser.name;
+    if (!creatorId) return "未记录";
     const matched = kbStore.getMembers().find((m) => m.userId === creatorId);
     if (matched?.username) return matched.username;
     if (creatorId === currentUser.id || creatorId === apiClient.getCurrentUser()?.id) {
@@ -553,7 +570,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       if (message.type === 'DOCUMENT_SAVED' && Array.isArray(message.snapshot)) {
         const ack = Y.decodeSnapshot(Uint8Array.from(message.snapshot));
         savedSnapshot.current = ack;
-        setIsSaving(!Y.equalSnapshots(Y.snapshot(internalYdoc), ack));
+        const contentPending = !Y.equalSnapshots(Y.snapshot(internalYdoc), ack);
+        setIsSaving(contentPending);
+        if (!contentPending) {
+          setReviewContentPending(false);
+          bumpReviewPersistenceEpoch((epoch) => epoch + 1);
+        }
       }
       if (message.type === 'DOC_LOCKED' || message.type === 'DOC_UNLOCKED') {
         kbStore.applyLockEvent(docId, message);
@@ -622,7 +644,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           }
 
           const revision = record.collabRevision || 'initial';
-          if (typeof indexedDB !== 'undefined') {
+          // Never merge cached edits into a frozen or non-editable document.
+          // Keep the cached data intact in storage for a future authorized edit.
+          if (typeof indexedDB !== 'undefined' && !record.isLocked && isAtLeastEdit(normalizedPerm)) {
+            const beforeDraft = Y.snapshot(internalYdoc);
             cache = new IndexeddbPersistence(
               `syncnote-draft:${currentUser.id || 'user'}:${docId}:${revision}`,
               internalYdoc,
@@ -630,6 +655,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             localDraft.current = cache;
             await cache.whenSynced;
             if (stopped) return;
+            if (!Y.equalSnapshots(beforeDraft, Y.snapshot(internalYdoc))) setReviewContentPending(true);
+          } else {
+            localDraft.current = null;
           }
 
           p = new HocuspocusProvider({
@@ -1542,6 +1570,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
       <EditorHeader
         docId={docId}
+        workspaceId={workspaceId}
         docEmoji={docEmoji}
         localTitle={localTitle}
         workspaceName={workspaceName}
@@ -1752,6 +1781,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               charCount={charCount}
               isConnected={isConnected}
               isSynced={isSynced}
+              knowledgeContentChanging={reviewContentPending}
+              knowledgePersistenceEpoch={reviewPersistenceEpoch}
               lockState={lockState}
               canUnlock={canUnlock}
               reviewAt={docReviewAt}
@@ -2073,7 +2104,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           <div className="border-b border-line bg-surface px-5 py-4 pr-10">
             <DialogTitle className="text-sm font-semibold text-ink">存为空间模板</DialogTitle>
             <DialogDescription className="mt-1 text-xs text-ink-muted">
-              将当前文档正文结构沉淀为团队可复用的空间自定义模板。
+              {kbStore.isOnline()
+                ? '使用已保存的正文创建独立空间模板。空间成员可使用模板，打开来源页仍需原文档权限。请确认正文适合在此空间复用。'
+                : '将当前正文保存为仅此浏览器可用的体验模板。'}
             </DialogDescription>
           </div>
           <form onSubmit={handleSaveAsTemplateSubmit} className="space-y-3.5 p-5">

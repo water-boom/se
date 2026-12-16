@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -35,13 +35,16 @@ import { DocEmblemIcon } from '../Editor/emblems';
 import { useTheme } from '../../stores/themeStore';
 import { Button, Card, Badge, ScrollArea, Tooltip, TooltipTrigger, TooltipContent } from '../ui';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
+import { KnowledgeReviewBadge } from '../KnowledgeReview/KnowledgeReviewBadge';
+import { describeReviewReason, isDocReviewDue } from '../KnowledgeReview/knowledgeReviewStatus';
+import { useKnowledgeReviewIndex } from '../KnowledgeReview/useKnowledgeReviewIndex';
 import {
   STALE_DOC_DAYS,
   computeKnowledgeHealth,
   formatTeamActivityEntry,
-  isDocReviewDue,
-  isDocStale,
 } from './dashboardInsights';
+
+type CatalogStatus = 'all' | 'verified' | 'unverified' | 'needsReview' | 'locked' | 'stale' | 'untagged';
 
 const OFFLINE_TEMPLATES_STORAGE_KEY = 'noter_offline_templates';
 
@@ -108,7 +111,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const [favorites, setFavorites] = useState<ExtendedDocNode[]>(() => [...kbStore.getFavorites()]);
   const [tags, setTags] = useState<TagItem[]>(() => [...kbStore.getTags()]);
   const [selectedTagId, setSelectedTagId] = useState<string>('');
-  const [catalogStatusFilter, setCatalogStatusFilter] = useState<'all' | 'locked' | 'stale' | 'untagged'>('all');
+  const [catalogStatusFilter, setCatalogStatusFilter] = useState<CatalogStatus>('all');
+  const catalogHeadingRef = useRef<HTMLHeadingElement>(null);
   const [recentActivities, setRecentActivities] = useState<AuditLogDto[]>([]);
   const [customTemplates, setCustomTemplates] = useState<WorkspaceTemplateDto[]>([]);
   const [membersCount, setMembersCount] = useState<number>(() => {
@@ -122,6 +126,14 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const [isCreatingRoot, setIsCreatingRoot] = useState(false);
   const isAdminOrOwner =
     activeWorkspace?.role === UserRole.OWNER || activeWorkspace?.role === UserRole.ADMIN;
+  const canCreate = Boolean(activeWorkspace && activeWorkspace.role !== UserRole.VIEWER);
+  const reviewIndex = useKnowledgeReviewIndex(allDocs, isKbStoreOnline(), activeWorkspace?.id);
+  const showCatalogStatus = (status: CatalogStatus) => {
+    setSelectedTagId('');
+    setCatalogStatusFilter(status);
+    catalogHeadingRef.current?.scrollIntoView({ block: 'start' });
+    catalogHeadingRef.current?.focus({ preventScroll: true });
+  };
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -193,7 +205,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   }, [activeWorkspace?.id, isAdminOrOwner]);
 
   const handleCreateRootDoc = async () => {
-    if (isCreatingRoot || activeWorkspace?.role === 'VIEWER') return;
+    if (isCreatingRoot || !canCreate) return;
     if (onCreateRootDoc) { onCreateRootDoc(); return; }
     setIsCreatingRoot(true);
     try {
@@ -209,11 +221,11 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   };
 
   const handleQuickTemplate = async (template: KbTemplate) => {
+    if (!canCreate || isCreatingRoot) return;
     if (onCreateFromTemplate) {
       onCreateFromTemplate(template);
       return;
     }
-    if (isCreatingRoot) return;
     setIsCreatingRoot(true);
     try {
       const created = await kbStore.createDoc(null, template.defaultTitle, false, {
@@ -255,18 +267,6 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     }
   };
 
-  const lockedDocs = useMemo(
-    () =>
-      allDocs
-        .filter((d) => d.isLocked)
-        .sort(
-          (a, b) =>
-            new Date(b.lockedAt || b.updatedAt).getTime() -
-            new Date(a.lockedAt || a.updatedAt).getTime(),
-        ),
-    [allDocs],
-  );
-
   const recentDocs = useMemo(
     () =>
       [...allDocs]
@@ -296,20 +296,38 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     return map;
   }, [allDocs]);
 
-  const healthSummary = useMemo(() => computeKnowledgeHealth(allDocs), [allDocs]);
+  const healthSummary = useMemo(
+    () => computeKnowledgeHealth(allDocs, STALE_DOC_DAYS, Date.now(), reviewIndex.reviews),
+    [allDocs, reviewIndex.reviews],
+  );
+  const verifiedDocs = healthSummary.verifiedDocs;
+  const unverifiedCount = [...healthSummary.reviewStatusByDocId.values()].filter((status) => status === 'UNVERIFIED').length;
+  const verifiedCoverageComplete = !reviewIndex.loading && !reviewIndex.error && reviewIndex.reviews.size === allDocs.length;
+  const catalogCounts: Partial<Record<CatalogStatus, number>> = {
+    verified: verifiedDocs.length,
+    unverified: unverifiedCount,
+    needsReview: healthSummary.reviewDueDocs.length,
+    locked: healthSummary.lockedCount,
+    stale: healthSummary.staleDocs.length,
+    untagged: healthSummary.untaggedDocs.length,
+  };
 
   const displayedCatalogDocs = useMemo(() => {
     if (!selectedTagId && catalogStatusFilter === 'all') return rootDocs;
+    const staleIds = new Set(healthSummary.staleDocs.map(({ id }) => id));
     return allDocs.filter((doc) => {
       if (selectedTagId && !(doc.tags || []).includes(selectedTagId)) return false;
+      const status = healthSummary.reviewStatusByDocId.get(doc.id);
+      if (catalogStatusFilter === 'verified' && status !== 'VERIFIED') return false;
+      if (catalogStatusFilter === 'unverified' && status !== 'UNVERIFIED') return false;
+      if (catalogStatusFilter === 'needsReview' && status !== 'NEEDS_REVIEW') return false;
       if (catalogStatusFilter === 'locked' && !doc.isLocked) return false;
-      if (catalogStatusFilter === 'stale' && (doc.isLocked || isDocReviewDue(doc.reviewAt) || !isDocStale(doc.updatedAt))) return false;
+      if (catalogStatusFilter === 'stale' && !staleIds.has(doc.id)) return false;
       if (catalogStatusFilter === 'untagged' && (doc.tags?.length || 0) > 0) return false;
       return true;
     });
-  }, [allDocs, rootDocs, selectedTagId, catalogStatusFilter]);
+  }, [allDocs, rootDocs, selectedTagId, catalogStatusFilter, healthSummary]);
 
-  const onlyLockedDirectory = catalogStatusFilter === 'locked';
   const hasActiveCatalogFilter = Boolean(selectedTagId) || catalogStatusFilter !== 'all';
 
   const structuredTemplates = useMemo(
@@ -319,27 +337,27 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
 
   const metrics = [
     {
-      label: '知识页面总量',
+      label: '当前可见知识页面',
       value: allDocs.length,
       unit: '篇',
       icon: BookOpen,
       hint: `${rootDocs.length} 个一级知识目录`,
     },
     {
-      label: '已定稿权威知识',
-      value: lockedDocs.length,
+      label: '已定稿锁定页面',
+      value: healthSummary.lockedCount,
       unit: '篇',
-      icon: ShieldCheck,
-      hint: lockedDocs.length > 0 ? '点击筛选查看已定稿文档' : '定稿锁定后集中呈现于此',
-      action: () => setCatalogStatusFilter((prev) => (prev === 'locked' ? 'all' : 'locked')),
+      icon: Lock,
+      hint: '定稿限制编辑，不代表内容已核验',
+      action: healthSummary.lockedCount > 0 ? () => showCatalogStatus('locked') : undefined,
     },
     {
       label: '协作成员与角色',
       value: membersCount,
       unit: '人',
       icon: Users,
-      hint: '点击管理空间成员与权限矩阵',
-      action: () => onOpenSettings?.('members'),
+      hint: '查看空间成员与权限',
+      action: onOpenSettings ? () => onOpenSettings('members') : undefined,
     },
     {
       label: '共享附件与配额',
@@ -349,7 +367,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       hint: isAdminOrOwner
         ? `已用 ${storagePercentage.toFixed(1)}% · 查看空间资产`
         : '点击浏览空间内文档附件',
-      action: () => onOpenSettings?.('storage'),
+      action: onOpenSettings ? () => onOpenSettings('storage') : undefined,
     },
   ];
 
@@ -369,7 +387,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       .replace(/[#*`>_~|]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 76) || '点击进入章节正文，支持下级页面索引、多人协同与定稿锁治理。';
+      .slice(0, 76) || '打开页面阅读正文和下级章节。';
 
   const breadcrumbSummary = (docId: string) => {
     const trail = kbStore.getBreadcrumbTrail(docId);
@@ -383,8 +401,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-canvas text-ink">
       {/* Portal Top Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-line bg-[var(--nt-topbar)] px-5 sm:px-8 backdrop-blur-md">
-        <div className="flex items-center gap-2 text-xs text-ink-muted">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--nt-topbar)] px-3 sm:px-8 backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-2 text-xs text-ink-muted">
           {!isSidebarOpen && onToggleSidebar && (
             <Button
               variant="ghost"
@@ -398,9 +416,9 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               <PanelLeftOpen size={14} />
             </Button>
           )}
-          <span>{activeWorkspace?.name || 'Noter 工作空间'}</span>
+          <span className="truncate">{activeWorkspace?.name || 'Noter 工作空间'}</span>
           <span className="opacity-40" aria-hidden="true">/</span>
-          <span className="font-medium text-ink">团队知识库门户</span>
+          <span className="shrink-0 font-medium text-ink">团队知识库门户</span>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -446,9 +464,9 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       </header>
 
       <ScrollArea className="flex-1 min-h-0">
-        <div className="mx-auto w-full max-w-[1180px] space-y-7 px-6 py-7 sm:px-10">
+        <div className="mx-auto w-full max-w-[1180px] space-y-6 px-3 py-5 sm:space-y-7 sm:px-10 sm:py-7">
           {/* Knowledge Base Portal Hero */}
-          <Card className="grid grid-cols-1 items-center gap-6 overflow-hidden border-line bg-surface p-7 sm:p-8 lg:grid-cols-[minmax(0,1fr)_240px]">
+          <Card className="grid grid-cols-1 items-center gap-6 overflow-hidden border-line bg-surface p-4 sm:p-8 lg:grid-cols-[minmax(0,1fr)_240px]">
             <div>
               <div className="mb-2.5 flex items-center gap-2 text-xs font-medium text-accent">
                 <span className="h-2 w-2 rounded-full bg-accent ring-4 ring-accent-soft" />
@@ -457,32 +475,31 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 </span>
               </div>
               <h1 className="font-serif-editorial text-[clamp(21px,2.4vw,32px)] font-semibold leading-[1.34] tracking-[-0.02em] text-ink">
-                组织沉淀、目录导航与
-                <span className="inline-block whitespace-nowrap text-accent">定稿级团队知识库。</span>
+                查找和使用<span className="text-accent">团队知识</span>
               </h1>
               <p className="mt-2.5 text-[13px] leading-relaxed text-ink-muted">
-                按结构化目录浏览团队规范与方案，通过定稿治理锁标识权威版本，在空间内安全共享附件资产并按需外链发布。
+                搜索团队规范、操作指南和项目决策。优先查阅已核验内容；定稿锁定只限制编辑，不代表内容仍然有效。
               </p>
-              <div className="mt-5 flex flex-wrap items-center gap-2.5">
-                {onOpenTemplates && (
-                  <Button variant="default" size="lg" onClick={onOpenTemplates}>
-                    <LayoutTemplate size={15} />
+              {onOpenSearch && (
+                <Button variant="default" size="lg" onClick={onOpenSearch} className="mt-4 min-h-11 w-full justify-start sm:w-auto">
+                  <Search size={16} aria-hidden="true" />
+                  <span>全局检索知识库</span>
+                </Button>
+              )}
+              {activeWorkspace?.role === UserRole.VIEWER && (
+                <p className="mt-3 text-xs text-ink-muted">你在此空间拥有阅读权限，可检索和查阅可见文档。</p>
+              )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {canCreate && onOpenTemplates && (
+                  <Button variant="outline" onClick={onOpenTemplates}>
+                    <LayoutTemplate size={14} aria-hidden="true" />
                     <span>按模板创建页面</span>
                   </Button>
                 )}
-                <Button
-                  variant={onOpenTemplates ? 'outline' : 'default'}
-                  size="lg"
-                  disabled={isCreatingRoot}
-                  onClick={handleCreateRootDoc}
-                >
-                  <Plus size={15} />
-                  <span>{isCreatingRoot ? '正在创建…' : '新建空白知识页'}</span>
-                </Button>
-                {onOpenSearch && (
-                  <Button variant="outline" size="lg" onClick={onOpenSearch}>
-                    <Search size={14} />
-                    <span>全局检索</span>
+                {canCreate && (
+                  <Button variant="outline" disabled={isCreatingRoot} onClick={handleCreateRootDoc}>
+                    <Plus size={14} aria-hidden="true" />
+                    <span>{isCreatingRoot ? '正在创建…' : '新建空白知识页'}</span>
                   </Button>
                 )}
                 {onOpenTopology && (
@@ -522,6 +539,70 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               </svg>
             </div>
           </Card>
+
+          <section className="space-y-3" aria-label="已核验知识">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck size={15} className="text-accent" aria-hidden="true" />
+                <h2 className="text-[15px] font-semibold tracking-tight text-ink">已核验知识</h2>
+                {verifiedDocs.length > 0 && <Badge variant="accent">{verifiedDocs.length} 篇</Badge>}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {verifiedDocs.length > 0 && (
+                  <Button size="sm" variant="ghost" onClick={() => showCatalogStatus('verified')}>查看全部已核验</Button>
+                )}
+                {healthSummary.reviewDueDocs.length > 0 && (
+                  <Button size="sm" variant="outline" onClick={() => showCatalogStatus('needsReview')}>
+                    待复审 · {healthSummary.reviewDueDocs.length} 篇
+                  </Button>
+                )}
+              </div>
+            </div>
+            {reviewIndex.error && (
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-subtle p-3 text-xs">
+                <span role="alert">核验状态未读取：{reviewIndex.error}</span>
+                <Button variant="outline" size="sm" onClick={reviewIndex.refresh}>重试</Button>
+              </div>
+            )}
+            {reviewIndex.loading && <p role="status" className="text-xs text-ink-muted">正在核查可见页面状态…</p>}
+            {!verifiedCoverageComplete && !reviewIndex.loading && !reviewIndex.error && (
+              <p className="text-xs text-ink-muted">部分页面核验状态未确认。仍可从目录或搜索查阅，但请不要将定稿视为有效性保证。</p>
+            )}
+            {verifiedDocs.length > 0 ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {verifiedDocs.slice(0, 6).map((doc) => {
+                  const review = reviewIndex.reviews.get(doc.id);
+                  return (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      onClick={() => onSelectDoc(doc.id)}
+                      className="group min-w-0 rounded-lg border border-accent-border/70 bg-surface p-3.5 text-left shadow-ambient hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <div className="flex flex-wrap gap-1.5">
+                        <KnowledgeReviewBadge status="VERIFIED" />
+                        {doc.isLocked && <Badge variant="subtle" className="gap-1"><Lock size={10} aria-hidden="true" />定稿锁定</Badge>}
+                      </div>
+                      <div className="mt-2 flex items-center gap-2">
+                        <DocEmblemIcon icon={doc.icon} size={15} className="shrink-0 text-accent" />
+                        <strong className="truncate text-[13.5px] text-ink">{doc.title || '无标题知识页'}</strong>
+                      </div>
+                      <p className="mt-1 truncate text-xs text-ink-muted">{breadcrumbSummary(doc.id)}</p>
+                      {review?.expiresAt && (
+                        <p className="mt-1 text-[11px] text-ink-subtle">
+                          有效至 <time dateTime={review.expiresAt}>{new Date(review.expiresAt).toLocaleDateString('zh-CN')}</time>
+                        </p>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : verifiedCoverageComplete && (
+              <Card className="border-dashed bg-surface/60 px-4 py-3 text-xs text-ink-muted">
+                当前可见页面中没有仍在有效期内的核验记录。可继续搜索或浏览知识目录。
+              </Card>
+            )}
+          </section>
 
           {/* Metrics Row */}
           <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4" aria-label="知识库统计概览">
@@ -565,7 +646,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           </section>
 
           {/* Quick KB Templates */}
-          <section className="space-y-3" aria-label="团队知识模板">
+          {canCreate && <section className="space-y-3" aria-label="团队知识模板">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <LayoutTemplate size={15} className="text-accent" aria-hidden="true" />
@@ -647,77 +728,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 </button>
               ))}
             </div>
-          </section>
-
-          {/* Verified / Locked Authoritative Knowledge */}
-          <section className="space-y-3" aria-label="已定稿权威知识">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck size={15} className="text-accent" aria-hidden="true" />
-                <h2 className="text-[15px] font-semibold tracking-tight text-ink">权威定稿知识</h2>
-                <Badge variant="accent" className="font-mono-tabular">
-                  {lockedDocs.length}
-                </Badge>
-              </div>
-              <span className="text-[11.5px] text-ink-subtle">只读保护 · 作为团队核验参考基准</span>
-            </div>
-
-            {lockedDocs.length > 0 ? (
-              <div
-                className={`grid grid-cols-1 gap-3 ${
-                  favoriteDocs.length === 1
-                    ? ''
-                    : favoriteDocs.length === 2
-                      ? 'sm:grid-cols-2'
-                      : 'sm:grid-cols-2 lg:grid-cols-3'
-                }`}
-              >
-                {lockedDocs.slice(0, 6).map((doc) => (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    onClick={() => onSelectDoc(doc.id)}
-                    className="group flex flex-col justify-between rounded-lg border border-accent-border/70 bg-surface p-4 text-left shadow-ambient transition-all hover:-translate-y-0.5 hover:border-accent"
-                  >
-                    <div>
-                      <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent">
-                          <Lock size={10.5} />
-                          <span>已定稿只读</span>
-                        </span>
-                        <span className="truncate text-[11px] text-ink-subtle">
-                          {breadcrumbSummary(doc.id)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <DocEmblemIcon icon={doc.icon} size={15} className="shrink-0 text-accent" />
-                        <strong className="truncate text-[13.5px] font-semibold text-ink">
-                          {doc.title || '无标题知识页'}
-                        </strong>
-                      </div>
-                      {doc.lockReason && (
-                        <p className="mt-1.5 line-clamp-1 text-[11.5px] text-ink-muted">
-                          说明：{doc.lockReason}
-                        </p>
-                      )}
-                    </div>
-                    <div className="mt-3 flex items-center justify-between border-t border-line pt-2 text-[11px] text-ink-subtle">
-                      <span>{formatRelativeTime(doc.lockedAt || doc.updatedAt)}定稿</span>
-                      <span className="inline-flex items-center gap-0.5 text-accent">
-                        查阅 <ChevronRight size={12} />
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <Card className="flex flex-wrap items-center justify-between gap-3 border-dashed bg-surface/60 px-4 py-3 text-xs text-ink-muted">
-                <span>
-                  当前空间暂无已定稿文档。对于团队制度、接口契约或正式规范，可在文档顶栏点击「定稿」冻结为全员只读参考版本。
-                </span>
-              </Card>
-            )}
-          </section>
+          </section>}
 
           {/* Starred Section */}
           {favoriteDocs.length > 0 && (
@@ -787,7 +798,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <FolderTree size={15} className="text-ink-muted" aria-hidden="true" />
-                  <h2 className="text-[15px] font-semibold tracking-tight text-ink">
+                  <h2 ref={catalogHeadingRef} tabIndex={-1} className="scroll-mt-3 text-[15px] font-semibold tracking-tight text-ink">
                     {hasActiveCatalogFilter ? '筛选结果目录' : '知识目录体系'}
                   </h2>
                   <Badge variant="neutral" className="font-mono-tabular">
@@ -808,20 +819,17 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       重置筛选
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleCreateRootDoc}
-                    disabled={isCreatingRoot}
-                  >
-                    <Plus size={13} />
-                    <span>新建目录页</span>
-                  </Button>
+                  {canCreate && (
+                    <Button variant="outline" size="sm" onClick={handleCreateRootDoc} disabled={isCreatingRoot}>
+                      <Plus size={13} aria-hidden="true" />
+                      新建目录页
+                    </Button>
+                  )}
                 </div>
               </div>
 
               {/* Tag & Status Filter Bar */}
-              {(tags.length > 0 || lockedDocs.length > 0 || healthSummary.staleDocs.length > 0 || healthSummary.untaggedDocs.length > 0) && (
+              {(tags.length > 0 || Object.values(catalogCounts).some((count) => count > 0)) && (
                 <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="知识目录筛选">
                   <button
                     type="button"
@@ -839,59 +847,32 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                     全部一级目录 ({rootDocs.length})
                   </button>
 
-                  {lockedDocs.length > 0 && (
-                    <button
-                      type="button"
-                      aria-pressed={onlyLockedDirectory}
-                      onClick={() =>
-                        setCatalogStatusFilter((prev) => (prev === 'locked' ? 'all' : 'locked'))
-                      }
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
-                        onlyLockedDirectory
-                          ? 'border-accent-border bg-accent-soft text-accent'
-                          : 'border-line bg-surface text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      <Lock size={10.5} />
-                      <span>仅已定稿 ({lockedDocs.length})</span>
-                    </button>
-                  )}
-
-                  {healthSummary.staleDocs.length > 0 && (
-                    <button
-                      type="button"
-                      aria-pressed={catalogStatusFilter === 'stale'}
-                      onClick={() =>
-                        setCatalogStatusFilter((prev) => (prev === 'stale' ? 'all' : 'stale'))
-                      }
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
-                        catalogStatusFilter === 'stale'
-                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                          : 'border-line bg-surface text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      <AlertCircle size={10.5} />
-                      <span>待复核 &gt;{STALE_DOC_DAYS}天 ({healthSummary.staleDocs.length})</span>
-                    </button>
-                  )}
-
-                  {healthSummary.untaggedDocs.length > 0 && (
-                    <button
-                      type="button"
-                      aria-pressed={catalogStatusFilter === 'untagged'}
-                      onClick={() =>
-                        setCatalogStatusFilter((prev) => (prev === 'untagged' ? 'all' : 'untagged'))
-                      }
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
-                        catalogStatusFilter === 'untagged'
-                          ? 'border-accent-border bg-accent-soft text-accent'
-                          : 'border-line bg-surface text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      <TagIcon size={10.5} />
-                      <span>未归类标签 ({healthSummary.untaggedDocs.length})</span>
-                    </button>
-                  )}
+                  {([
+                    ['verified', '已核验'],
+                    ['unverified', '未核验'],
+                    ['needsReview', '待复审'],
+                    ['locked', '定稿锁定'],
+                    ['stale', `超 ${STALE_DOC_DAYS} 天未更新`],
+                    ['untagged', '未归类标签'],
+                  ] as const).map(([status, label]) => {
+                    const count = catalogCounts[status] ?? 0;
+                    if (count === 0 && catalogStatusFilter !== status) return null;
+                    return (
+                      <button
+                        key={status}
+                        type="button"
+                        aria-pressed={catalogStatusFilter === status}
+                        onClick={() => setCatalogStatusFilter((prev) => (prev === status ? 'all' : status))}
+                        className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                          catalogStatusFilter === status
+                            ? 'border-accent-border bg-accent-soft text-accent'
+                            : 'border-line bg-surface text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {label} ({count})
+                      </button>
+                    );
+                  })}
 
                   {tags.map((tag) => {
                     const active = selectedTagId === tag.id;
@@ -937,17 +918,18 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectDoc(node.id)}
-                          className="block w-full text-left focus-visible:outline-none"
+                          className="block w-full rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           <div className="mb-3 flex items-center justify-between gap-2">
                             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-subtle text-ink transition-colors group-hover:border-accent-border group-hover:text-accent">
                               <DocEmblemIcon icon={node.icon} size={17} />
                             </span>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              <KnowledgeReviewBadge status={healthSummary.reviewStatusByDocId.get(node.id) ?? 'UNKNOWN'} />
                               {node.isLocked && (
                                 <Badge variant="accent" className="gap-1 text-[10px]">
                                   <Lock size={10} />
-                                  <span>定稿</span>
+                                  <span>定稿锁定</span>
                                 </Badge>
                               )}
                               {node.isRestricted && (
@@ -997,7 +979,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   );
                 })}
 
-                {!hasActiveCatalogFilter && (
+                {canCreate && !hasActiveCatalogFilter && (
                   <button
                     type="button"
                     onClick={onOpenTemplates || handleCreateRootDoc}
@@ -1021,9 +1003,9 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 )}
               </div>
 
-              {displayedCatalogDocs.length === 0 && hasActiveCatalogFilter && (
+              {displayedCatalogDocs.length === 0 && (
                 <Card className="px-5 py-8 text-center text-xs text-ink-muted">
-                  当前筛选条件下暂无匹配的知识页面。
+                  {hasActiveCatalogFilter ? '当前筛选条件下暂无匹配的知识页面。' : '当前工作空间没有可浏览的知识页面。'}
                 </Card>
               )}
             </section>
@@ -1116,13 +1098,13 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       variant={healthSummary.lockedCount === 0 ? 'subtle' : 'accent'}
                       className="font-mono-tabular text-[11px]"
                     >
-                      定稿率 {healthSummary.authorityRatio}%
+                      定稿率 {healthSummary.lockRatio}%
                     </Badge>
                   </div>
                   <Card className="space-y-3 p-3.5">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11.5px] text-ink-muted">
-                        <span>定稿权威基准覆盖</span>
+                        <span>定稿锁定覆盖（与核验独立）</span>
                         <span className="font-mono-tabular text-ink">
                           {healthSummary.lockedCount} / {healthSummary.totalCount} 篇
                         </span>
@@ -1130,7 +1112,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
                         <div
                           className="h-full rounded-full bg-accent transition-[width] duration-200"
-                          style={{ width: `${healthSummary.authorityRatio}%` }}
+                          style={{ width: `${healthSummary.lockRatio}%` }}
                         />
                       </div>
                     </div>
@@ -1169,7 +1151,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       </button>
                     </div>
 
-                    {/* 到期待复审（含已定稿） */}
+                    {/* Review queue: due, changed or unmaintained knowledge as reported by the server. */}
                     <div className="border-t border-line pt-3">
                       <div className="mb-2 flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-ink">
@@ -1181,7 +1163,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                                 : 'text-ink-subtle'
                             }
                           />
-                          <span>到期待复审（含已定稿）</span>
+                          <span>待复审队列（含已定稿）</span>
                         </span>
                         <Badge
                           variant={healthSummary.reviewDueDocs.length > 0 ? 'wip' : 'neutral'}
@@ -1192,7 +1174,12 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       </div>
                       {healthSummary.reviewDueDocs.length > 0 ? (
                         <div className="space-y-1.5">
-                          {healthSummary.reviewDueDocs.slice(0, 5).map((doc) => (
+                          {healthSummary.reviewDueDocs.slice(0, 5).map((doc) => {
+                            const review = reviewIndex.reviews.get(doc.id);
+                            const byDate = review?.expiresAt ?? doc.reviewAt;
+                            const subtitle = describeReviewReason(review?.reason) ??
+                              (isDocReviewDue(byDate) ? byDate?.slice(0, 10) : null);
+                            return (
                             <button
                               key={doc.id}
                               type="button"
@@ -1211,13 +1198,17 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                                 )}
                               </div>
                               <span className="shrink-0 font-mono-tabular text-[10.5px] text-amber-700 dark:text-amber-300">
-                                {doc.reviewAt ? doc.reviewAt.slice(0, 10) : ''}
+                                {subtitle || '待复审'}
                               </span>
                             </button>
-                          ))}
+                            );
+                          })}
+                          {healthSummary.reviewDueDocs.length > 5 && (
+                            <Button size="sm" variant="ghost" onClick={() => showCatalogStatus('needsReview')}>查看全部待复审</Button>
+                          )}
                         </div>
                       ) : (
-                        <p className="text-[11px] text-ink-subtle">暂无已到复审期限的知识文档</p>
+                        <p className="text-[11px] text-ink-subtle">当前未发现待复审页面{!verifiedCoverageComplete && '（核验状态未全部读取）'}</p>
                       )}
                     </div>
                   </Card>
@@ -1307,7 +1298,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   ) : (
                     <div className="px-4 py-8 text-center text-xs text-ink-muted">
                       <BookOpen size={22} className="mx-auto mb-2 text-ink-subtle" strokeWidth={1.3} />
-                      <p>团队尚未创建知识页面，请先从模板或空白页开始</p>
+                      <p>当前空间暂无可见的更新</p>
                     </div>
                   )}
                 </Card>
@@ -1321,7 +1312,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                       {tags.length} 个团队知识标签
                     </strong>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-ink-subtle">
-                      使用左侧边栏标签筛选与 Ctrl+K 全局检索，快速定位团队沉淀的权威规范。
+                      使用左侧边栏标签筛选与 Ctrl+K 全局检索，快速定位规范、指南和项目决策。
                     </p>
                   </div>
                 </div>

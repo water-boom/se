@@ -21,6 +21,7 @@ import { ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
 import { DocEmblemIcon } from '../Editor/emblems';
 import { toast } from 'sonner';
 import { copyTextToClipboard } from '../../lib/clipboard';
+import { buildWorkspacePath } from '../../services/workspaceNavigation';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -501,7 +502,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onSelect={async () => {
-                    const url = `${window.location.origin}/?docId=${encodeURIComponent(node.id)}`;
+                    const url = `${window.location.origin}${buildWorkspacePath(node.workspaceId, node.id)}`;
                     const copied = await copyTextToClipboard(url);
                     if (copied) {
                       toast.success('已复制页面链接');

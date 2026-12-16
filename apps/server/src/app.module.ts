@@ -21,6 +21,7 @@ import { CommentModule } from './modules/comment/comment.module';
 import { ExportModule } from './modules/export/export.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { TemplateModule } from './modules/template/template.module';
+import { KnowledgeReviewModule } from './modules/knowledge-review/knowledge-review.module';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
 import { RateLimitGuard, TransformInterceptor, GlobalExceptionFilter } from './common';
 
@@ -47,6 +48,7 @@ import { RateLimitGuard, TransformInterceptor, GlobalExceptionFilter } from './c
     ExportModule,
     AuditModule,
     TemplateModule,
+    KnowledgeReviewModule,
   ],
   controllers: [AppController],
   providers: [

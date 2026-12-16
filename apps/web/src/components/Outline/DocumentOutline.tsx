@@ -1539,7 +1539,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
         title={confirmRestoreVer ? `恢复至 V${confirmRestoreVer.versionNum}？` : '确认恢复版本'}
         description={
           confirmRestoreVer
-            ? `恢复至 V${confirmRestoreVer.versionNum} 将前向生成新版本并自动备份当前工作内容，历史快照不会被覆盖或删除。`
+            ? `恢复 V${confirmRestoreVer.versionNum} 会生成新版本，保留原有历史。若当前已保存内容与最新快照不同，将为它创建备份。未保存的编辑不在备份中，请先确认协作者都已保存。`
             : ''
         }
         confirmText="前向恢复"

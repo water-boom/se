@@ -11,7 +11,8 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { TagItem, LockState } from '../../services/knowledgeBaseStore';
-import { isDocReviewDue } from '../Dashboard/dashboardInsights';
+import { isDocReviewDue } from '../KnowledgeReview/knowledgeReviewStatus';
+import { KnowledgeReviewPanel } from '../KnowledgeReview/KnowledgeReviewPanel';
 import { COVER_PLATE_OPTIONS } from './coverPlates';
 import { GEOMETRIC_EMBLEMS, DocEmblemIcon } from './emblems';
 import { Button, Badge, Popover, PopoverTrigger, PopoverContent } from '../ui';
@@ -45,6 +46,8 @@ export interface DocumentMetaBarProps {
   charCount: number;
   isConnected: boolean;
   isSynced: boolean;
+  knowledgeContentChanging?: boolean;
+  knowledgePersistenceEpoch?: number;
   lockState: LockState;
   canUnlock: boolean;
   reviewAt?: string | null;
@@ -86,12 +89,14 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   charCount,
   isConnected,
   isSynced,
+  knowledgeContentChanging = false,
+  knowledgePersistenceEpoch = 0,
   lockState,
   canUnlock,
   reviewAt,
   workspaceTags,
   attachedTagIds,
-  ownerName = '当前协作者',
+  ownerName = '未记录',
   workspaceName,
   isRestricted = false,
   onUpdateReviewAt,
@@ -241,7 +246,7 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
             {lockState.isLocked ? (
               <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-medium text-accent">
                 <Lock size={10} />
-                <span>权威定稿章节</span>
+                <span>定稿锁定章节</span>
               </span>
             ) : isRestricted ? (
               <span className="inline-flex items-center gap-1 rounded bg-subtle px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">
@@ -336,7 +341,7 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
             />
             <span>
               {lockState.isLocked
-                ? '已定稿归档'
+                ? '已定稿只读'
                 : isConnected && isSynced
                   ? isEditorReadOnly
                     ? '只读浏览'
@@ -347,7 +352,7 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
         </div>
 
         <div className="flex min-h-[24px] items-center gap-3.5">
-          <span className="w-11 shrink-0 text-[11.5px] text-ink-subtle">负责人</span>
+          <span className="w-11 shrink-0 text-[11.5px] text-ink-subtle">创建者</span>
           <span className="truncate font-medium text-ink">{ownerName}</span>
         </div>
 
@@ -458,7 +463,7 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
         <div className="flex min-h-[24px] items-center gap-3.5">
           <span className="flex w-11 shrink-0 items-center gap-1 text-[11.5px] text-ink-subtle">
             <CalendarClock size={11} />
-            <span>复审</span>
+            <span>提醒</span>
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             {reviewDateStr ? (
@@ -496,7 +501,7 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                   </button>
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
-                  <div className="text-[11px] font-medium text-ink">设置知识复审到期日</div>
+                  <div className="text-[11px] font-medium text-ink">设置复审提醒日期</div>
                   <input
                     type="date"
                     aria-label="复审到期日"
@@ -539,6 +544,14 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
         </div>
 
       </section>
+      <KnowledgeReviewPanel
+        key={lockState.docId}
+        docId={lockState.docId}
+        reviewAt={reviewAt}
+        isReading={isEditorReadOnly}
+        contentChanging={knowledgeContentChanging}
+        freshnessKey={`${lockState.isLocked}:${lockState.lockedAt ?? ''}:${isSynced}:${isEditorReadOnly}:${knowledgePersistenceEpoch}:${localTitle}`}
+      />
     </div>
   );
 };

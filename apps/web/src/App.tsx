@@ -18,6 +18,12 @@ import { apiClient, ApiRequestError } from './services/apiClient';
 import { formatApiErrorMessage } from './lib/errorMessage';
 import { isDemoEnabled } from './config/demo';
 import { downloadDocument, ExportFormat } from './services/downloadDocument';
+import {
+  buildWorkspacePath,
+  parseWorkspaceRoute,
+  resolveWorkspaceRoute,
+  writeWorkspacePath,
+} from './services/workspaceNavigation';
 import { AuthScreen } from './components/AuthScreen';
 import {
   UserProfile,
@@ -176,55 +182,37 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     };
   });
 
-  const searchParams =
-    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const initialModal = searchParams?.get('modal');
-  const initialTab = searchParams?.get('tab') as SettingsTab | null;
-  const initialDocParam = searchParams?.get('docId');
-  const initialViewParam = searchParams?.get('view');
+  const [treeData, setTreeData] = useState<ExtendedDocNode[]>([]);
+  const [selectedDocId, setSelectedDocId] = useState('');
+  const [navigationStatus, setNavigationStatus] =
+    useState<'loading' | 'ready' | 'unavailable' | 'retryable'>('loading');
 
-  const [treeData, setTreeData] = useState<ExtendedDocNode[]>(() => kbStore.getTree());
-  const [selectedDocId, setSelectedDocId] = useState<string>(() => {
-    if (initialViewParam === 'dashboard') return '';
-    if (initialDocParam) return initialDocParam;
-    if (initialViewParam === 'editor') {
-      const list = kbStore.getTree();
-      return list[0]?.id || '';
-    }
-    return '';
-  });
-
-  const [activeWorkspace, setActiveWorkspace] = useState(() => kbStore.getActiveWorkspace());
-  const [allWorkspaces, setAllWorkspaces] = useState(() => kbStore.getWorkspaces());
+  const [activeWorkspace, setActiveWorkspace] = useState(() =>
+    kbStore.hasLoadedWorkspaceList() ? kbStore.getActiveWorkspace() : null,
+  );
+  const [allWorkspaces, setAllWorkspaces] = useState(() =>
+    kbStore.hasLoadedWorkspaceList() ? kbStore.getWorkspaces() : [],
+  );
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
   const [isCreatingDoc, setIsCreatingDoc] = useState(false);
   const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
   const creatingDocRef = useRef(false);
   const workspaceNavSeqRef = useRef(0);
-  const [favorites, setFavorites] = useState<ExtendedDocNode[]>(() => kbStore.getFavorites());
-  const [trashCount, setTrashCount] = useState<number>(() => kbStore.getTrash().length);
+  const lastRouteRef = useRef('');
+  const [favorites, setFavorites] = useState<ExtendedDocNode[]>([]);
+  const [trashCount, setTrashCount] = useState(0);
   const [autoEditDocId, setAutoEditDocId] = useState<string>('');
-
-  // Instant clean navigation without full-screen ViewTransition ghosting
-  const navigateToDoc = (id: string) => {
-    workspaceNavSeqRef.current += 1;
-    if (typeof window !== 'undefined' && window.innerWidth < 768) setIsSidebarOpen(false);
-    if (id !== autoEditDocId) {
-      setAutoEditDocId('');
-    }
-    setSelectedDocId(id);
-  };
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [topologyOpen, setTopologyOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(() => initialModal === 'share');
+  const [shareOpen, setShareOpen] = useState(false);
   const [shareTargetDocId, setShareTargetDocId] = useState<string>('');
   const { activeDrawer, versionFocus, setActiveDrawer, toggleDrawer, closeDrawer } = useDrawerStore();
   const [attachmentListRevision, setAttachmentListRevision] = useState(0);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('');
-  const [settingsOpen, setSettingsOpen] = useState(() => initialModal === 'settings');
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>(() => initialTab || 'general');
-  const [trashOpen, setTrashOpen] = useState(() => initialModal === 'trash');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [trashOpen, setTrashOpen] = useState(false);
   const [newWsPromptOpen, setNewWsPromptOpen] = useState(false);
   const [newWsName, setNewWsName] = useState('');
   const [newWsSlug, setNewWsSlug] = useState('');
@@ -236,9 +224,10 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [storeError, setStoreError] = useState<string | null>(() => kbStore.getLastError());
 
   const refreshTree = () => {
-    setTreeData([...kbStore.getTree()]);
-    setFavorites(kbStore.getFavorites());
-    setTrashCount(kbStore.getTrash().length);
+    const ready = kbStore.hasLoadedActiveWorkspaceTree();
+    setTreeData(ready ? [...kbStore.getTree()] : []);
+    setFavorites(ready ? kbStore.getFavorites() : []);
+    setTrashCount(ready ? kbStore.getTrash().length : 0);
     setStoreError(kbStore.getLastError());
   };
 
@@ -258,98 +247,137 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     }
   }, [selectedDocId, selectedNode?.title]);
 
+  const openWorkspaceAddress = async (editNewDoc = false, retry = false) => {
+    const { pathname, search } = window.location;
+    const route = parseWorkspaceRoute(search);
+    const request = ++workspaceNavSeqRef.current;
+    const isCurrent = () => request === workspaceNavSeqRef.current;
+    const previousWorkspaceId = kbStore.getActiveWorkspace()?.id;
+
+    lastRouteRef.current = pathname + search;
+    setNavigationStatus('loading');
+    setSelectedDocId('');
+    setAutoEditDocId('');
+    setWsDropdownOpen(false);
+    closeDrawer();
+    setShareOpen(false);
+    setShareTargetDocId('');
+    setSettingsOpen(false);
+    setTrashOpen(false);
+    setSearchOpen(false);
+    setTopologyOpen(false);
+    setTemplateModalState({ open: false, parentId: null });
+    if (window.innerWidth < 768) setIsSidebarOpen(false);
+
+    if (retry || !kbStore.hasLoadedWorkspaceList()) {
+      // Deep links select the correct authorized tree after membership loads, not the cached tree.
+      await kbStore.init({ loadActiveWorkspace: false });
+    }
+    if (!isCurrent()) return;
+    const result = await resolveWorkspaceRoute(
+      route,
+      {
+        getAuthorizedWorkspaceIds: () =>
+          kbStore.hasLoadedWorkspaceList() ? kbStore.getWorkspaces().map(({ id }) => id) : null,
+        getActiveWorkspaceId: () => kbStore.getActiveWorkspace()?.id || null,
+        isDemoMode: () => kbStore.getIsDemoMode(),
+        lookupDocument: (id) => apiClient.getDocument(id),
+        loadWorkspace: (id, seedIfEmpty) =>
+          kbStore.setActiveWorkspace(id, {
+            seedIfEmpty,
+            forceReload: retry || Boolean(route?.docId && !kbStore.findDoc(route.docId)),
+          }),
+        getVisibleDocumentWorkspaceId: (id) => kbStore.findDoc(id)?.workspaceId || null,
+        getFirstVisibleDocumentId: () => kbStore.getTree()[0]?.id ?? null,
+      },
+      isCurrent,
+    );
+    if (!isCurrent() || result.status === 'superseded') return;
+    setNavigationStatus(result.status);
+    if (result.status !== 'ready') return;
+
+    if (previousWorkspaceId !== result.workspaceId) setSelectedTagFilter('');
+    const canonicalPath = buildWorkspacePath(result.workspaceId, result.docId, search);
+    writeWorkspacePath(canonicalPath + window.location.hash, 'replace');
+    lastRouteRef.current = canonicalPath;
+    setSelectedDocId(result.docId || '');
+    setAutoEditDocId(editNewDoc ? result.docId || '' : '');
+
+    // Keep the existing demo/inspection URL parameters working after workspace resolution.
+    const params = new URLSearchParams(search);
+    const modal = params.get('modal');
+    if (modal === 'settings') {
+      setSettingsTab((params.get('tab') as SettingsTab | null) || 'general');
+      setSettingsOpen(true);
+    } else if (modal === 'trash') {
+      setTrashOpen(true);
+    } else if (result.docId) {
+      if (modal === 'comments') setActiveDrawer('comments');
+      else if (modal === 'version') setActiveDrawer('versions');
+      else if (modal === 'audit') setActiveDrawer('audit');
+      else if (modal === 'share') setShareOpen(true);
+    }
+  };
+
   useEffect(() => {
-    kbStore.init().then(() => {
-      refreshTree();
-      const currentWs = kbStore.getActiveWorkspace();
-      if (currentWs) setActiveWorkspace(currentWs);
-      setAllWorkspaces([...kbStore.getWorkspaces()]);
-      const currentTree = kbStore.getTree();
-
-      const params = new URLSearchParams(window.location.search);
-      const viewParam = params.get('view');
-      const docParam = params.get('docId');
-      const modalParam = params.get('modal');
-      const tabParam = params.get('tab') as SettingsTab | null;
-
-      if (viewParam === 'dashboard') {
-        setSelectedDocId('');
-      } else if (docParam) {
-        setSelectedDocId(docParam);
-      } else if (viewParam === 'editor' && currentTree.length > 0 && (!selectedDocId || !kbStore.findDoc(selectedDocId))) {
-        setSelectedDocId(currentTree[0].id);
-      } else if (selectedDocId && !kbStore.findDoc(selectedDocId)) {
-        setSelectedDocId('');
-      }
-
-      if (modalParam === 'settings') {
-        setSettingsOpen(true);
-        if (tabParam) setSettingsTab(tabParam);
-      } else if (modalParam === 'comments') {
-        setActiveDrawer('comments');
-      } else if (modalParam === 'version') {
-        setActiveDrawer('versions');
-      } else if (modalParam === 'audit') {
-        setActiveDrawer('audit');
-      } else if (modalParam === 'share') {
-        setShareOpen(true);
-      } else if (modalParam === 'trash') {
-        setTrashOpen(true);
-      }
-
-      const user = apiClient.getCurrentUser();
-      if (user) {
-        setCurrentUser({
-          id: user.id,
-          name: user.username,
-          color: '#B8422C',
-          avatar: user.avatarUrl || '/avatars/slate.svg',
-        });
-      }
-    });
-
     const unsubscribe = kbStore.subscribe(() => {
       refreshTree();
-      const currentWs = kbStore.getActiveWorkspace();
-      if (currentWs) setActiveWorkspace(currentWs);
-      setAllWorkspaces([...kbStore.getWorkspaces()]);
+      if (kbStore.hasLoadedWorkspaceList()) {
+        setActiveWorkspace(kbStore.getActiveWorkspace());
+        setAllWorkspaces([...kbStore.getWorkspaces()]);
+      }
     });
+    const handlePopState = () => {
+      const { pathname, search } = window.location;
+      if (pathname + search !== lastRouteRef.current) void openWorkspaceAddress();
+    };
+    window.addEventListener('popstate', handlePopState);
+    refreshTree();
+    void openWorkspaceAddress();
 
-    return () => unsubscribe();
+    const user = apiClient.getCurrentUser();
+    if (user) {
+      setCurrentUser({
+        id: user.id,
+        name: user.username,
+        color: '#B8422C',
+        avatar: user.avatarUrl || '/avatars/slate.svg',
+      });
+    }
+
+    return () => {
+      workspaceNavSeqRef.current += 1;
+      window.removeEventListener('popstate', handlePopState);
+      unsubscribe();
+    };
   }, []);
 
-  const switchWorkspace = async (wsId: string, seq: number): Promise<boolean> => {
-    await kbStore.setActiveWorkspace(wsId);
+  const navigateToWorkspace = (
+    workspaceId: string | null,
+    docId?: string | null,
+    editNewDoc = false,
+    mode: 'push' | 'replace' = 'push',
+  ) => {
+    const path = buildWorkspacePath(workspaceId, docId);
+    writeWorkspacePath(path, mode);
+    void openWorkspaceAddress(editNewDoc);
+  };
+
+  const navigateToDoc = (id: string) => {
     if (
-      seq !== workspaceNavSeqRef.current ||
-      kbStore.getActiveWorkspace()?.id !== wsId
+      navigationStatus === 'ready' && id === selectedDocId &&
+      !new URLSearchParams(window.location.search).has('modal')
     ) {
-      return false;
+      if (window.innerWidth < 768) setIsSidebarOpen(false);
+      return;
     }
-    setActiveWorkspace(kbStore.getActiveWorkspace());
-    const newTree = kbStore.getTree();
-    setTreeData(newTree);
-    setSelectedTagFilter('');
-    setAutoEditDocId('');
-    setSelectedDocId('');
-    setWsDropdownOpen(false);
-    refreshTree();
-    return true;
+    const workspaceId = kbStore.findDoc(id)?.workspaceId || kbStore.getActiveWorkspace()?.id || null;
+    navigateToWorkspace(workspaceId, id);
   };
 
-  const handleSelectWorkspace = async (wsId: string) => {
-    const seq = ++workspaceNavSeqRef.current;
-    await switchWorkspace(wsId, seq);
-  };
-
-  const handleSelectCrossWorkspaceDoc = async (workspaceId: string, docId: string) => {
-    const seq = ++workspaceNavSeqRef.current;
-    if (workspaceId && workspaceId !== activeWorkspace?.id) {
-      const ok = await switchWorkspace(workspaceId, seq);
-      if (!ok) return;
-    }
-    navigateToDoc(docId);
-  };
+  const handleSelectWorkspace = (workspaceId: string) => navigateToWorkspace(workspaceId);
+  const handleSelectCrossWorkspaceDoc = (workspaceId: string, docId: string) =>
+    navigateToWorkspace(workspaceId, docId);
 
   const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -360,8 +388,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       setAllWorkspaces([...kbStore.getWorkspaces()]);
       setActiveWorkspace(ws);
       setSelectedTagFilter('');
-      setAutoEditDocId('');
-      setSelectedDocId('');
+      navigateToWorkspace(ws.id);
       setNewWsName('');
       setNewWsSlug('');
       setNewWsPromptOpen(false);
@@ -383,6 +410,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     if (creatingDocRef.current || activeWorkspace?.role === UserRole.VIEWER) return;
     creatingDocRef.current = true;
     setIsCreatingDoc(true);
+    const navigationBeforeCreate = workspaceNavSeqRef.current;
     try {
       const doc = await kbStore.createDoc(
         parentId,
@@ -392,9 +420,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       );
       if (kbStore.getActiveWorkspace()?.id === doc.workspaceId) {
         refreshTree();
-        if (kbStore.findDoc(doc.id)) {
-          setAutoEditDocId(doc.id);
-          setSelectedDocId(doc.id);
+        if (navigationBeforeCreate === workspaceNavSeqRef.current && kbStore.findDoc(doc.id)) {
+          navigateToWorkspace(doc.workspaceId, doc.id, true);
         }
       }
       setTemplateModalState({ open: false, parentId: null });
@@ -424,6 +451,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     if (!source) return;
     creatingDocRef.current = true;
     setIsCreatingDoc(true);
+    const navigationBeforeCreate = workspaceNavSeqRef.current;
     try {
       let initialAst = kbStore.getDocContentAst(docId);
       let contentMd = source.contentMd;
@@ -448,9 +476,8 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       );
       if (kbStore.getActiveWorkspace()?.id === duplicated.workspaceId) {
         refreshTree();
-        if (kbStore.findDoc(duplicated.id)) {
-          setAutoEditDocId(duplicated.id);
-          setSelectedDocId(duplicated.id);
+        if (navigationBeforeCreate === workspaceNavSeqRef.current && kbStore.findDoc(duplicated.id)) {
+          navigateToWorkspace(duplicated.workspaceId, duplicated.id, true);
         }
       }
       toast.success('已复制为新页面');
@@ -498,11 +525,17 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   };
 
   const handleDeleteDoc = async (docId: string) => {
+    const navigationBeforeDelete = workspaceNavSeqRef.current;
     try {
       await kbStore.deleteDoc(docId);
       refreshTree();
-      if (docId === autoEditDocId) setAutoEditDocId('');
-      if (!kbStore.findDoc(selectedDocId)) setSelectedDocId('');
+      if (
+        navigationBeforeDelete === workspaceNavSeqRef.current &&
+        selectedDocId &&
+        !kbStore.findDoc(selectedDocId)
+      ) {
+        navigateToWorkspace(kbStore.getActiveWorkspace()?.id || null, null, false, 'replace');
+      }
       toast.success('已移入回收站');
     } catch (error) {
       toast.error(`删除页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
@@ -705,6 +738,9 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const routeNotVisible = navigationStatus === 'unavailable' ||
+    (navigationStatus === 'ready' && Boolean(selectedDocId) && !selectedNode);
+
   return (
     <div className="sn-shell flex h-screen w-screen overflow-hidden bg-canvas text-ink select-none">
       <a
@@ -729,7 +765,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         selectedTagFilter={selectedTagFilter}
         treeData={treeData}
         filteredDocs={
-          selectedTagFilter
+          selectedTagFilter && kbStore.hasLoadedActiveWorkspaceTree()
             ? kbStore.getAllDocs().filter((d) => d.tags?.includes(selectedTagFilter))
             : treeData
         }
@@ -749,8 +785,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         }}
         onNavigateHome={() => {
           setIsFocusMode(false);
-          setSelectedDocId('');
-          if (window.innerWidth < 768) setIsSidebarOpen(false);
+          navigateToDoc('');
         }}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenTopology={() => setTopologyOpen(true)}
@@ -796,7 +831,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         {...(isMobileViewport && isSidebarOpen && !isFocusMode ? { inert: '' } : {})}
         className="relative flex h-full flex-1 flex-col overflow-hidden bg-canvas outline-none"
       >
-        {storeError && (
+        {storeError && navigationStatus === 'ready' && (
           <div
             role="alert"
             className="flex items-center justify-between border-b border-rose-500/20 bg-rose-500/10 px-4 py-1.5 text-xs text-rose-600 dark:text-rose-300"
@@ -811,7 +846,27 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             </button>
           </div>
         )}
-        {selectedDocId && selectedNode ? (
+        {navigationStatus === 'loading' ? (
+          <div role="status" className="m-auto p-6 text-sm text-ink-muted">
+            正在打开工作空间…
+          </div>
+        ) : navigationStatus === 'retryable' || routeNotVisible ? (
+          <div role="status" className="m-auto max-w-md space-y-4 p-6 text-sm text-ink">
+            <p>
+              {routeNotVisible
+                ? '此页面或工作空间不可访问，可能已删除或不在你的授权范围内。'
+                : '暂时无法载入此链接。地址已保留，可以重试。'}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => void openWorkspaceAddress(false, true)}>
+                重试链接
+              </Button>
+              <Button onClick={() => navigateToWorkspace(kbStore.getActiveWorkspace()?.id || null)}>
+                返回工作台
+              </Button>
+            </div>
+          </div>
+        ) : selectedDocId && selectedNode ? (
           <CollabEditor
             key={selectedDocId}
             docId={selectedDocId}
@@ -822,6 +877,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             initialEditMode={selectedDocId === autoEditDocId}
             isFavorite={selectedNode.isFavorite}
             workspaceName={activeWorkspace?.name || 'Noter 工作空间'}
+            workspaceId={selectedNode.workspaceId}
             isSidebarOpen={isSidebarOpen}
             isFocusMode={isFocusMode}
             onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
@@ -964,7 +1020,7 @@ function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           const newTree = kbStore.getTree();
           setTreeData(newTree);
           setSelectedTagFilter('');
-          setSelectedDocId('');
+          navigateToWorkspace(nextWs?.id || null, null, false, 'replace');
           refreshTree();
         }}
       />

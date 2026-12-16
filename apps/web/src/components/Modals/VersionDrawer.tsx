@@ -401,7 +401,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
         title="恢复历史版本"
         description={
           confirmRestoreVer
-            ? `恢复 V${confirmRestoreVer.versionNum} 将前向生成新版本并触发协同热重置。恢复前系统会自动备份当前内容，是否继续？`
+            ? `恢复 V${confirmRestoreVer.versionNum} 会生成新版本，保留原有历史。若当前已保存内容与最新快照不同，将为它创建备份。未保存的编辑不在备份中，请先确认协作者都已保存。`
             : ''
         }
         confirmText="确认恢复"

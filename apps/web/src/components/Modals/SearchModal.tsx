@@ -13,17 +13,20 @@ import {
   Settings,
   Lock,
   ShieldAlert,
-  AlertCircle,
-  Clock,
 } from 'lucide-react';
-import type { SearchQueryDto, SearchResultItem } from '@syncnote/shared';
+import { UserRole, type SearchQueryDto, type SearchResultItem } from '@syncnote/shared';
 import { kbStore, ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
-import { isDocReviewDue } from '../Dashboard/dashboardInsights';
+import { KnowledgeReviewBadge } from '../KnowledgeReview/KnowledgeReviewBadge';
+import { resolveKnowledgeReviewStatus } from '../KnowledgeReview/knowledgeReviewStatus';
+import { useKnowledgeReviewIndex } from '../KnowledgeReview/useKnowledgeReviewIndex';
 import { DocEmblemIcon } from '../Editor/emblems';
 import { useTheme } from '../../stores/themeStore';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, Badge, Kbd, ScrollArea } from '../ui';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
+import { matchesLocalSearchFilters, resolveSearchDateWindow, type SearchUpdatedRange } from './searchFilters';
+
+export { resolveUpdatedAfterIso, type SearchUpdatedRange } from './searchFilters';
 
 export function HighlightedSnippet({ text }: { text: string }) {
   return (
@@ -45,27 +48,11 @@ export function HighlightedSnippet({ text }: { text: string }) {
 }
 
 export type SearchScope = 'workspace' | 'all';
-export type SearchUpdatedRange = 'all' | '7d' | '30d' | '90d';
 
 export interface SearchModalResult {
   doc: ExtendedDocNode;
   matchedSnippet: string;
   workspaceName?: string;
-}
-
-const UPDATED_RANGE_DAYS: Record<Exclude<SearchUpdatedRange, 'all'>, number> = {
-  '7d': 7,
-  '30d': 30,
-  '90d': 90,
-};
-
-export function resolveUpdatedAfterIso(
-  range: SearchUpdatedRange,
-  nowMs = Date.now(),
-): string | undefined {
-  if (range === 'all') return undefined;
-  const days = UPDATED_RANGE_DAYS[range];
-  return new Date(nowMs - days * 24 * 60 * 60 * 1000).toISOString();
 }
 
 export async function executeMultiFilterSearch(params: {
@@ -75,15 +62,23 @@ export async function executeMultiFilterSearch(params: {
   onlyLocked: boolean;
   selectedTagId: string;
   updatedRange: SearchUpdatedRange;
+  authorId?: string;
+  startDate?: string;
+  endDate?: string;
   nowMs?: number;
 }): Promise<SearchResultItem[]> {
   const trimmed = params.query.trim();
-  const updatedAfter = resolveUpdatedAfterIso(params.updatedRange, params.nowMs);
+  const { updatedAfter, updatedBefore, error } = resolveSearchDateWindow(
+    params.updatedRange, params.startDate, params.endDate, params.nowMs,
+  );
+  if (error) throw new Error(error);
   const queryDto: SearchQueryDto = {
     ...(trimmed ? { q: trimmed } : {}),
     ...(params.onlyLocked ? { isLocked: true } : {}),
     ...(params.scope === 'workspace' && params.selectedTagId ? { tagId: params.selectedTagId } : {}),
+    ...(params.authorId ? { createdBy: params.authorId } : {}),
     ...(updatedAfter ? { updatedAfter } : {}),
+    ...(updatedBefore ? { updatedBefore } : {}),
     limit: 30,
   };
 
@@ -112,6 +107,7 @@ export function mapBackendSearchItems(
           reviewAt: item.reviewAt !== undefined ? item.reviewAt : foundLocal.reviewAt,
           tags: item.tagIds ?? foundLocal.tags,
           updatedAt: item.updatedAt || foundLocal.updatedAt,
+          createdBy: item.createdBy ?? foundLocal.createdBy,
           workspaceId: resolvedWsId || foundLocal.workspaceId,
         }
       : ({
@@ -182,127 +178,129 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<SearchScope>('workspace');
   const [updatedRange, setUpdatedRange] = useState<SearchUpdatedRange>('all');
-  const [results, setResults] = useState<SearchModalResult[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState('');
   const [onlyLocked, setOnlyLocked] = useState(false);
   const [selectedTagId, setSelectedTagId] = useState('');
+  const [authorId, setAuthorId] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [response, setResponse] = useState<{ key: string; items?: SearchModalResult[]; error?: string }>();
   const [workspaceTags, setWorkspaceTags] = useState<TagItem[]>(() => kbStore.getTags());
   const { resolved, toggle: toggleTheme } = useTheme();
+  const activeWorkspace = kbStore.getActiveWorkspace();
+  const activeWorkspaceId = activeWorkspace?.id;
+  const canCreate = Boolean(activeWorkspace && activeWorkspace.role !== UserRole.VIEWER);
+  const signedIn = Boolean(apiClient.getToken() && !kbStore.getIsDemoMode());
+
+  const clearFilters = () => {
+    setOnlyLocked(false);
+    setSelectedTagId('');
+    setUpdatedRange('all');
+    setAuthorId('');
+    setStartDate('');
+    setEndDate('');
+  };
 
   useEffect(() => {
     if (isOpen) {
       setQuery('');
       setScope('workspace');
-      setUpdatedRange('all');
-      setResults([]);
-      setSearching(false);
-      setSearchError('');
-      setOnlyLocked(false);
-      setSelectedTagId('');
+      setResponse(undefined);
+      clearFilters();
       setWorkspaceTags([...kbStore.getTags()]);
     }
   }, [isOpen]);
 
-  const hasActiveFilter =
-    onlyLocked ||
-    (scope === 'workspace' && Boolean(selectedTagId)) ||
-    updatedRange !== 'all';
+  const trimmed = query.trim();
+  const searchDate = useMemo(() => Date.now(), [isOpen, trimmed, scope, updatedRange, startDate, endDate, attempt]);
+  const dateWindow = resolveSearchDateWindow(updatedRange, startDate, endDate, searchDate);
+  const workspaceTagId = scope === 'workspace' ? selectedTagId : '';
+  const hasActiveFilter = Boolean(onlyLocked || workspaceTagId || authorId ||
+    dateWindow.updatedAfter || dateWindow.updatedBefore || dateWindow.error);
+  const searchActive = Boolean(trimmed || hasActiveFilter);
+  const canRequest = signedIn && (scope === 'all' || Boolean(activeWorkspaceId));
+  const requestKey = JSON.stringify([activeWorkspaceId, scope, trimmed, onlyLocked, workspaceTagId, authorId,
+    dateWindow.updatedAfter, dateWindow.updatedBefore, attempt]);
+  const matchingResponse = response?.key === requestKey ? response : undefined;
+  const searching = isOpen && canRequest && searchActive && !dateWindow.error && !matchingResponse;
+  const searchError = canRequest && searchActive && !dateWindow.error ? matchingResponse?.error : undefined;
 
   useEffect(() => {
-    if (!isOpen) return;
-    let isCancelled = false;
-    const trimmed = query.trim();
-    if (!trimmed && !hasActiveFilter) {
-      setResults([]);
-      setSearching(false);
-      setSearchError('');
-      return;
-    }
-
-    const activeWs = kbStore.getActiveWorkspace();
-    const workspaceNameMap = new Map(
-      kbStore.getWorkspaces().map((ws) => [ws.id, ws.name]),
-    );
-    const updatedAfterIso = resolveUpdatedAfterIso(updatedRange);
-    const cutoffMs = updatedAfterIso ? new Date(updatedAfterIso).getTime() : null;
-
-    const matchesLocal = (doc: ExtendedDocNode) => {
-      if (onlyLocked && !doc.isLocked) return false;
-      if (scope === 'workspace' && selectedTagId && !(doc.tags || []).includes(selectedTagId)) {
-        return false;
-      }
-      if (cutoffMs !== null) {
-        const ts = new Date(doc.updatedAt || 0).getTime();
-        if (Number.isNaN(ts) || ts < cutoffMs) return false;
-      }
-      return true;
-    };
-
-    const localResults: SearchModalResult[] = trimmed
-      ? kbStore
-          .search(trimmed)
-          .filter(({ doc }) => matchesLocal(doc))
-          .map((item) => ({ ...item, workspaceName: activeWs?.name }))
-      : kbStore
-          .getAllDocs()
-          .filter(matchesLocal)
-          .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime())
-          .map((doc) => ({ doc, matchedSnippet: '', workspaceName: activeWs?.name }));
-
-    setResults(localResults);
-    setSearchError('');
-
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (apiClient.getToken() && !kbStore.getIsDemoMode() && (scope === 'all' || Boolean(activeWs?.id))) {
-      setSearching(true);
-      timer = setTimeout(() => {
-        executeMultiFilterSearch({
-          scope,
-          workspaceId: activeWs?.id,
-          query: trimmed,
-          onlyLocked,
-          selectedTagId,
-          updatedRange,
-        })
-          .then((backendItems) => {
-            if (isCancelled || !backendItems) return;
-            setResults(mapBackendSearchItems(backendItems, activeWs?.id, workspaceNameMap));
-          })
-          .catch((err) => {
-            if (!isCancelled) {
-              setSearchError(formatApiErrorMessage(err, '全文检索暂不可用，已展示本地匹配结果'));
-            }
-          })
-          .finally(() => {
-            if (!isCancelled) setSearching(false);
-          });
-      }, 220);
-    } else {
-      setSearching(false);
-    }
-
+    if (!isOpen || !canRequest || !searchActive || dateWindow.error) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const workspaceNameMap = new Map(kbStore.getWorkspaces().map((ws) => [ws.id, ws.name]));
+      void executeMultiFilterSearch({
+        scope,
+        workspaceId: activeWorkspaceId,
+        query: trimmed,
+        onlyLocked,
+        selectedTagId: workspaceTagId,
+        updatedRange,
+        authorId,
+        startDate,
+        endDate,
+        nowMs: searchDate,
+      }).then((items) => {
+        if (!cancelled) setResponse({ key: requestKey, items: mapBackendSearchItems(items, activeWorkspaceId, workspaceNameMap) });
+      }).catch((error: unknown) => {
+        if (!cancelled) setResponse({ key: requestKey, error: formatApiErrorMessage(error, '无法完成全文检索') });
+      });
+    }, 220);
     return () => {
-      isCancelled = true;
-      if (timer) clearTimeout(timer);
+      cancelled = true;
+      clearTimeout(timer);
     };
-  }, [isOpen, query, scope, onlyLocked, selectedTagId, updatedRange, hasActiveFilter]);
+  }, [isOpen, canRequest, searchActive, dateWindow.error, requestKey, scope, activeWorkspaceId,
+    trimmed, onlyLocked, workspaceTagId, updatedRange, authorId, startDate, endDate, searchDate]);
 
-  const tagMap = useMemo(() => {
-    const map = new Map<string, TagItem>();
-    for (const tag of workspaceTags) map.set(tag.id, tag);
-    return map;
-  }, [workspaceTags]);
+  const useLocalFallback = !canRequest || Boolean(searchError);
+  const results = useMemo<SearchModalResult[]>(() => {
+    if (!isOpen || !searchActive || dateWindow.error) return [];
+    if (!useLocalFallback) return matchingResponse?.items ?? [];
+    const criteria = {
+      isLocked: onlyLocked ? true : undefined,
+      tagId: workspaceTagId,
+      createdBy: authorId,
+      updatedAfter: dateWindow.updatedAfter,
+      updatedBefore: dateWindow.updatedBefore,
+    };
+    const matches = (doc: ExtendedDocNode) => matchesLocalSearchFilters(doc, criteria);
+    const localItems = trimmed
+      ? kbStore.search(trimmed).filter(({ doc }) => matches(doc))
+      : kbStore.getAllDocs().filter(matches)
+          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+          .map((doc) => ({ doc, matchedSnippet: '' }));
+    return localItems.slice(0, 30).map((item) => ({ ...item, workspaceName: activeWorkspace?.name }));
+  }, [isOpen, searchActive, useLocalFallback, matchingResponse?.items, dateWindow.error, dateWindow.updatedAfter,
+    dateWindow.updatedBefore, onlyLocked, workspaceTagId, authorId, trimmed, activeWorkspace?.name]);
 
-  const recentDocs = !query.trim() && !hasActiveFilter
-    ? kbStore
-        .getAllDocs()
-        .slice()
-        .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime())
-        .slice(0, 5)
+  const tagMap = useMemo(() => new Map(workspaceTags.map((tag) => [tag.id, tag])), [workspaceTags]);
+  const authorOptions = new Map<string, string>();
+  if (scope === 'all') {
+    for (const ws of kbStore.getWorkspaces()) {
+      for (const member of kbStore.getMembers(ws.id)) authorOptions.set(member.userId, member.username);
+    }
+  } else {
+    for (const member of kbStore.getMembers(activeWorkspaceId)) authorOptions.set(member.userId, member.username);
+  }
+  const me = apiClient.getCurrentUser();
+  if (me) authorOptions.set(me.id, `${me.username}（我）`);
+
+  const recentDocs = isOpen && !searchActive
+    ? kbStore.getAllDocs().slice()
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 5)
     : [];
+  const reviewDocs = searchActive ? results.map(({ doc }) => doc) : recentDocs;
+  const reviewIndex = useKnowledgeReviewIndex(
+    reviewDocs,
+    isOpen && signedIn && (!searchActive || !useLocalFallback),
+    `${activeWorkspaceId ?? ''}:${scope}`,
+  );
 
-  const activeWorkspaceId = kbStore.getActiveWorkspace()?.id;
+  const stopCommandKeys = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Enter' || event.key.startsWith('Arrow')) event.stopPropagation();
+  };
 
   const handleSelectResult = (doc: ExtendedDocNode) => {
     resolveSearchResultNavigation(
@@ -347,14 +345,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             <span>已定稿</span>
           </Badge>
         )}
-        {isDocReviewDue(doc.reviewAt) && (
-          <Badge
-            variant="neutral"
-            className="gap-0.5 border border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[9.5px] text-amber-700 dark:text-amber-300"
-          >
-            <AlertCircle size={9} />
-            <span>已到复审期</span>
-          </Badge>
+        <KnowledgeReviewBadge status={resolveKnowledgeReviewStatus(reviewIndex.reviews.get(doc.id), doc.reviewAt)} />
+        {doc.createdBy && authorOptions.has(doc.createdBy) && (
+          <span className="max-w-[14rem] truncate">作者：{authorOptions.get(doc.createdBy)}</span>
         )}
         {doc.isRestricted && (
           <Badge variant="neutral" className="gap-0.5 px-1.5 py-0 text-[9.5px]">
@@ -380,187 +373,156 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex max-h-[85vh] max-w-[580px] flex-col overflow-hidden p-0">
+      <DialogContent className="flex max-h-[85vh] max-w-[580px] flex-col overflow-hidden p-0 supports-[height:100dvh]:max-h-[85dvh]">
         <DialogTitle className="sr-only">全局命令与知识检索</DialogTitle>
         <DialogDescription className="sr-only">
-          搜索工作空间文档标题与正文内容，按定稿状态与标签过滤，或快速执行知识库操作
+          搜索工作空间文档标题与正文。可按作者、更新时间和定稿锁筛选，并查看各篇内容的核验状态。
         </DialogDescription>
         <Command shouldFilter={false} className="flex min-h-0 flex-1 flex-col bg-transparent text-ink">
-          {/* Search Input Header */}
-          <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-            <Search size={15} className="shrink-0 text-accent" aria-hidden="true" />
+          <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
+            <Search size={16} className="shrink-0 text-accent" aria-hidden="true" />
             <Command.Input
+              aria-label="搜索知识库"
               value={query}
               onValueChange={setQuery}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
-                  e.stopPropagation();
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+                  event.stopPropagation();
                 }
               }}
-              placeholder="检索知识库标题、正文、章节或执行指令…"
+              placeholder="搜索规范、指南和项目决策…"
               autoFocus
-              className="nt-bare-input flex-1 bg-transparent py-0.5 text-[13.5px] text-ink placeholder:text-ink-subtle focus:outline-none"
+              className="nt-bare-input min-w-0 flex-1 bg-transparent py-2 text-[13.5px] text-ink placeholder:text-ink-subtle focus:outline-none"
             />
-            {searching && (
-              <span role="status" aria-live="polite" className="shrink-0 text-[11px] text-ink-subtle">
-                检索中…
-              </span>
-            )}
             {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                aria-label="清空搜索"
-                className="rounded-md p-1 text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
-              >
-                <X size={13} />
+              <button type="button" onClick={() => setQuery('')} onKeyDown={stopCommandKeys} className="shrink-0 px-1 text-xs text-ink-muted hover:text-ink">
+                清空<span className="sr-only">搜索</span>
+              </button>
+            )}
+            <button type="button" onClick={onClose} onKeyDown={stopCommandKeys} aria-label="关闭检索"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-hover hover:text-ink">
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line bg-sidebar/70 px-3 py-2 sm:px-4" onKeyDown={stopCommandKeys}>
+            <div role="group" aria-label="检索范围" className="inline-flex items-center rounded-md border border-line bg-surface p-0.5">
+              {([
+                ['workspace', '当前空间'],
+                ['all', '全部空间'],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={scope === value}
+                  onClick={() => {
+                    setScope(value);
+                    if (value === 'all') setSelectedTagId('');
+                    if (value === 'workspace' && authorId && authorId !== me?.id
+                      && !kbStore.getMembers(activeWorkspaceId).some((member) => member.userId === authorId)) setAuthorId('');
+                  }}
+                  className={`min-h-8 rounded px-2 text-xs font-medium ${scope === value ? 'bg-accent-soft text-accent' : 'text-ink-muted hover:text-ink'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button type="button" aria-pressed={onlyLocked} onClick={() => setOnlyLocked((value) => !value)}
+              className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-xs ${
+                onlyLocked ? 'border-accent-border bg-accent-soft text-accent' : 'border-line bg-surface text-ink-muted'
+              }`}>
+              <Lock size={10} aria-hidden="true" />仅看已定稿
+            </button>
+            {hasActiveFilter && (
+              <button type="button" onClick={clearFilters} className="min-h-8 px-2 text-xs text-accent hover:underline">
+                清除筛选
               </button>
             )}
           </div>
 
-          {/* Scope Switch & Multi-Filter Bar */}
-          <div className="space-y-1.5 border-b border-line bg-sidebar/70 px-4 py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div role="tablist" aria-label="检索范围" className="inline-flex items-center rounded-md border border-line bg-surface p-0.5">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={scope === 'workspace'}
-                  onClick={() => setScope('workspace')}
-                  className={`rounded-[4px] px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                    scope === 'workspace'
-                      ? 'bg-accent-soft text-accent'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  当前空间
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={scope === 'all'}
-                  onClick={() => {
-                    setScope('all');
-                    setSelectedTagId('');
-                  }}
-                  className={`rounded-[4px] px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                    scope === 'all'
-                      ? 'bg-accent-soft text-accent'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  全部空间
-                </button>
+          <ScrollArea className="min-h-0 max-h-[440px] flex-1 overscroll-contain" viewportClassName="max-h-[440px]">
+            <details className="mx-3 my-2 rounded-md border border-line bg-surface text-xs sm:mx-4" onKeyDown={stopCommandKeys}>
+              <summary className="cursor-pointer px-2.5 py-2 font-medium text-ink">按作者、时间或标签筛选</summary>
+              <div className="space-y-2 border-t border-line px-2.5 py-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="grid min-w-0 gap-1 text-ink-muted">
+                    作者（页面创建者）
+                    <select aria-label="作者（页面创建者）" className="nt-input h-9 w-full rounded px-2 text-xs" value={authorId} onChange={(event) => setAuthorId(event.target.value)}>
+                      <option value="">全部作者</option>
+                      {authorId && !authorOptions.has(authorId) && <option value={authorId}>已选作者</option>}
+                      {[...authorOptions.entries()].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN')).map(([id, name]) => (
+                        <option key={id} value={id}>{name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid min-w-0 gap-1 text-ink-muted">
+                    更新时间范围
+                    <select aria-label="更新时间范围" className="nt-input h-9 w-full rounded px-2 text-xs" value={updatedRange}
+                      onChange={(event) => setUpdatedRange(event.target.value as SearchUpdatedRange)}>
+                      <option value="all">全部时间</option>
+                      <option value="7d">近 7 天</option>
+                      <option value="30d">近 30 天</option>
+                      <option value="90d">近 90 天</option>
+                      <option value="custom">自定义日期</option>
+                    </select>
+                  </label>
+                </div>
+                {scope === 'all' && <p className="text-[11px] text-ink-muted">作者候选来自已加载的空间成员；所选作者在全部有权访问的空间中检索。</p>}
+                {updatedRange === 'custom' && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label className="grid min-w-0 gap-1 text-ink-muted">
+                      起始日期
+                      <input type="date" className="nt-input h-9 w-full min-w-0 rounded px-2 text-xs" value={startDate}
+                        aria-invalid={Boolean(dateWindow.error)} onChange={(event) => setStartDate(event.target.value)} />
+                    </label>
+                    <label className="grid min-w-0 gap-1 text-ink-muted">
+                      结束日期
+                      <input type="date" className="nt-input h-9 w-full min-w-0 rounded px-2 text-xs" value={endDate}
+                        aria-invalid={Boolean(dateWindow.error)} onChange={(event) => setEndDate(event.target.value)} />
+                    </label>
+                    <p className="text-[11px] text-ink-muted sm:col-span-2">按本地日期计算，包含结束日。可只填一端。</p>
+                  </div>
+                )}
+                {scope === 'workspace' && workspaceTags.length > 0 && (
+                  <label className="grid min-w-0 gap-1 text-ink-muted">
+                    标签
+                    <select aria-label="标签" className="nt-input h-9 w-full rounded px-2 text-xs" value={selectedTagId}
+                      onChange={(event) => setSelectedTagId(event.target.value)}>
+                      <option value="">全部标签</option>
+                      {workspaceTags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+                    </select>
+                  </label>
+                )}
               </div>
+            </details>
 
-              <div role="group" aria-label="更新时间范围" className="flex flex-wrap items-center gap-1">
-                <Clock size={11} className="mr-0.5 text-ink-subtle" aria-hidden="true" />
-                {(
-                  [
-                    { id: 'all', label: '全部时间' },
-                    { id: '7d', label: '近 7 天' },
-                    { id: '30d', label: '近 30 天' },
-                    { id: '90d', label: '近 90 天' },
-                  ] as const
-                ).map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    aria-pressed={updatedRange === preset.id}
-                    onClick={() => setUpdatedRange(preset.id)}
-                    className={`rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
-                      updatedRange === preset.id
-                        ? 'border-accent-border bg-accent-soft text-accent'
-                        : 'border-line bg-surface text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+            {dateWindow.error && <p role="alert" className="mx-4 my-2 text-xs text-ink">{dateWindow.error}</p>}
+            {searching && <p role="status" className="mx-4 my-3 text-xs text-ink-muted">正在检索{scope === 'all' ? '全部有权访问的空间' : '当前空间'}…</p>}
+            {searchError && (
+              <div role="status" className="mx-4 my-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                全文检索未完成：{searchError}。以下仅为当前空间的本地匹配。
+                <button type="button" className="text-accent hover:underline" onKeyDown={stopCommandKeys}
+                  onClick={() => setAttempt((value) => value + 1)}>重试检索</button>
               </div>
-            </div>
+            )}
+            {searchActive && !canRequest && !dateWindow.error && (
+              <p role="status" className="mx-4 my-2 text-xs text-ink-muted">当前只检索本地可见的空间内容；无法执行跨空间检索。</p>
+            )}
+            {reviewIndex.error && (
+              <p role="status" className="mx-4 my-2 text-xs text-ink-muted">
+                核验状态暂无法读取。{' '}
+                <button type="button" className="text-accent hover:underline" onKeyDown={stopCommandKeys} onClick={reviewIndex.refresh}>
+                  重试核验状态
+                </button>
+              </p>
+            )}
 
-            <div
-              role="group"
-              aria-label="检索过滤条件"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              <button
-                type="button"
-                aria-pressed={!hasActiveFilter}
-                onClick={() => {
-                  setOnlyLocked(false);
-                  setSelectedTagId('');
-                  setUpdatedRange('all');
-                }}
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                  !hasActiveFilter
-                    ? 'border-accent-border bg-accent-soft text-accent'
-                    : 'border-line bg-surface text-ink-muted hover:text-ink'
-                }`}
-              >
-                全部范围
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={onlyLocked}
-                onClick={() => setOnlyLocked((prev) => !prev)}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                  onlyLocked
-                    ? 'border-accent-border bg-accent-soft text-accent'
-                    : 'border-line bg-surface text-ink-muted hover:text-ink'
-                }`}
-              >
-                <Lock size={10} />
-                <span>仅看已定稿</span>
-              </button>
-
-              {scope === 'workspace' &&
-                workspaceTags.map((tag) => {
-                  const active = selectedTagId === tag.id;
-                  return (
-                    <button
-                      key={tag.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setSelectedTagId(active ? '' : tag.id)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                        active
-                          ? 'border-accent-border bg-accent-soft text-accent'
-                          : 'border-line bg-surface text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: tag.color }}
-                      />
-                      <span>{tag.name}</span>
-                    </button>
-                  );
-                })}
-            </div>
-          </div>
-
-          {searchError && (query.trim() !== '' || hasActiveFilter) && (
-            <div
-              role="status"
-              className="border-b border-line bg-subtle px-4 py-1.5 text-[11px] text-ink-muted"
-            >
-              {searchError}（当前展示本地目录匹配结果）
-            </div>
-          )}
-
-          <ScrollArea
-            className="min-h-0 max-h-[360px] flex-1 overscroll-contain"
-            viewportClassName="max-h-[360px]"
-          >
             <Command.List className="p-2 pb-6">
-              {query.trim() === '' && !hasActiveFilter ? (
+              {!searchActive ? (
                 <>
                   {recentDocs.length > 0 && (
                     <Command.Group
-                      heading="最近更新章节"
+                      heading="当前空间最近更新"
                       className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-ink-subtle"
                     >
                       {recentDocs.map((doc) => (
@@ -599,7 +561,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                     heading="快捷操作"
                     className="mt-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-ink-subtle"
                   >
-                    {onOpenTemplates && (
+                    {canCreate && onOpenTemplates && (
                       <Command.Item
                         value="cmd-templates"
                         onSelect={() => {
@@ -612,7 +574,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                         <span>从团队标准模板新建页面…</span>
                       </Command.Item>
                     )}
-                    {onCreateDoc && (
+                    {canCreate && onCreateDoc && (
                       <Command.Item
                         value="cmd-create-doc"
                         onSelect={() => {
@@ -681,11 +643,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                     )}
                   </Command.Group>
                 </>
-              ) : results.length === 0 ? (
-                <div className="py-12 text-center text-xs text-ink-subtle">
-                  {query.trim()
-                    ? `未找到与 “${query}” 匹配的知识页面`
-                    : '当前过滤条件下暂无匹配的知识页面'}
+              ) : searching || dateWindow.error ? null : results.length === 0 ? (
+                <div role="status" className="space-y-1 px-3 py-8 text-center text-xs text-ink-muted">
+                  <p>{trimmed ? '没有匹配的知识页面。' : '当前筛选条件下没有匹配的知识页面。'}</p>
+                  <p>试试更短的关键词、清除筛选，或切换到全部空间。</p>
                 </div>
               ) : (
                 <Command.Group
@@ -696,6 +657,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                   }
                   className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-ink-subtle"
                 >
+                  {results.length === 30 && <p className="px-2.5 py-1 text-xs text-ink-muted">最多展示 30 条结果，可缩小检索范围。</p>}
                   {results.map(({ doc, matchedSnippet, workspaceName }) => {
                     const cleanSnippet =
                       matchedSnippet &&

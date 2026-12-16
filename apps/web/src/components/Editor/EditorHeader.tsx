@@ -30,6 +30,7 @@ import { BreadcrumbItem, LockState } from '../../services/knowledgeBaseStore';
 import { CollabUser } from './CollabEditor';
 import { DocEmblemIcon } from './emblems';
 import { copyTextToClipboard } from '../../lib/clipboard';
+import { buildWorkspacePath } from '../../services/workspaceNavigation';
 import {
   Button,
   Separator,
@@ -52,6 +53,7 @@ export type LockReviewPreset = 'none' | '30d' | '90d' | '180d' | 'custom';
 
 export interface EditorHeaderProps {
   docId?: string;
+  workspaceId?: string;
   docEmoji: string;
   localTitle: string;
   workspaceName: string;
@@ -124,6 +126,7 @@ export interface EditorHeaderProps {
 
 export const EditorHeader: React.FC<EditorHeaderProps> = ({
   docId,
+  workspaceId,
   docEmoji,
   localTitle,
   workspaceName,
@@ -188,7 +191,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
       return;
     }
     const targetUrl = docId
-      ? `${window.location.origin}/?docId=${encodeURIComponent(docId)}`
+      ? `${window.location.origin}${buildWorkspacePath(workspaceId, docId)}`
       : window.location.href;
     const copied = await copyTextToClipboard(targetUrl);
     if (copied) {
