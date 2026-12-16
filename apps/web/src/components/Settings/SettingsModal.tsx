@@ -1,18 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  X,
-  User,
-  Shield,
-  Sliders,
-  Users,
-  Settings as SettingsIcon,
-  Building,
-  ScrollText,
-  HardDrive,
-  Tag,
+  Building2, HardDrive, ScrollText, Settings2, ShieldCheck, Tag, UserRound, Users, X,
 } from 'lucide-react';
-import { UserProfile, UserRole, WorkspaceSummary } from '@syncnote/shared';
+import { UserRole, type UserProfile, type WorkspaceSummary } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
+import { useNarrowLayout } from '../Layout/workspaceChrome';
+import { DocEmblemIcon } from '../Editor/emblems';
+import {
+  Button, Dialog, DialogContent, DialogDescription, DialogTitle,
+  Tabs, TabsContent, TabsList, TabsTrigger,
+} from '../ui';
 import { ProfileSettings } from './tabs/ProfileSettings';
 import { SecuritySettings } from './tabs/SecuritySettings';
 import { WorkspaceGeneral } from './tabs/WorkspaceGeneral';
@@ -20,22 +17,50 @@ import { MemberMatrix } from './tabs/MemberMatrix';
 import { AuditLogConsole } from './tabs/AuditLogConsole';
 import { TagSettings } from './tabs/TagSettings';
 import { StorageQuotaView } from './tabs/StorageQuotaView';
-import { DocEmblemIcon } from '../Editor/emblems';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Button,
-  Kbd,
-  ScrollArea,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from '../ui';
-import { cn } from '../../lib/utils';
 
-export type SettingsTab = 'profile' | 'security' | 'general' | 'members' | 'audit' | 'storage' | 'tags';
+const TAB_LABELS = {
+  profile: '个人资料',
+  security: '密码与安全',
+  general: '空间设置',
+  members: '成员与权限',
+  audit: '操作审计',
+  storage: '存储与附件',
+  tags: '空间标签',
+} as const;
+
+export type SettingsTab = keyof typeof TAB_LABELS;
+
+export function parseSettingsTab(value: string | null): SettingsTab {
+  return value && Object.prototype.hasOwnProperty.call(TAB_LABELS, value)
+    ? (value as SettingsTab)
+    : 'general';
+}
+
+export function getSettingsTabs(workspace: WorkspaceSummary | null): SettingsTab[] {
+  const personal: SettingsTab[] = ['profile', 'security'];
+  if (!workspace) return personal;
+  const role = workspace.role;
+  const canAdmin = role === UserRole.ADMIN || role === UserRole.OWNER;
+  const canEdit = canAdmin || role === UserRole.EDITOR;
+  return [
+    ...personal, 'general', 'members',
+    ...(canEdit ? ['tags' as const] : []),
+    'storage',
+    ...(canAdmin ? ['audit' as const] : []),
+  ];
+}
+
+const TAB_ICONS = {
+  profile: UserRound, security: ShieldCheck, general: Building2, members: Users,
+  tags: Tag, storage: HardDrive, audit: ScrollText,
+} satisfies Record<SettingsTab, typeof Tag>;
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  OWNER: '所有者',
+  ADMIN: '管理员',
+  EDITOR: '可编辑',
+  VIEWER: '只读成员',
+};
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -45,197 +70,130 @@ export interface SettingsModalProps {
   onProfileUpdated?: (user: UserProfile) => void;
   onWorkspaceUpdated?: (ws: WorkspaceSummary) => void;
   onWorkspaceDeleted?: (wsId: string) => void;
+  onMembershipChanged?: () => void;
   onSelectDoc?: (docId: string) => void;
 }
 
-const TAB_LABELS: Record<SettingsTab, string> = {
-  profile: '个人资料',
-  security: '账户安全',
-  general: '空间通用属性',
-  members: '成员与权限',
-  audit: '操作审计日志',
-  storage: '存储用量与附件',
-  tags: '标签管理',
-};
-
-export const SettingsModal: React.FC<SettingsModalProps> = ({
-  isOpen,
-  onClose,
-  initialTab = 'general',
-  activeWorkspace: propWorkspace,
-  onProfileUpdated,
-  onWorkspaceUpdated,
-  onWorkspaceDeleted,
-  onSelectDoc,
-}) => {
+export function SettingsModal({
+  isOpen, onClose, initialTab = 'general', activeWorkspace: propWorkspace,
+  onProfileUpdated, onWorkspaceUpdated, onWorkspaceDeleted, onMembershipChanged, onSelectDoc,
+}: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
-  const activeWorkspace = propWorkspace || kbStore.getActiveWorkspace();
-  const role = activeWorkspace?.role;
+  const narrow = useNarrowLayout();
+  const navRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const workspace = propWorkspace === undefined ? kbStore.getActiveWorkspace() : propWorkspace;
+  const role = workspace?.role;
   const canAdmin = role === UserRole.ADMIN || role === UserRole.OWNER;
   const canEdit = canAdmin || role === UserRole.EDITOR;
-  const resolvedTab =
-    (!canAdmin && activeTab === 'audit') || (!canEdit && activeTab === 'tags')
-      ? 'general'
-      : activeTab;
-  const resolvedTabLabel =
-    resolvedTab === 'storage' && !canAdmin ? '空间文件资料库' : TAB_LABELS[resolvedTab];
+  const tabs = getSettingsTabs(workspace);
+  const selected = tabs.includes(activeTab) ? activeTab : workspace ? 'general' : 'profile';
 
   useEffect(() => {
-    if (isOpen) {
-      setActiveTab(initialTab);
-    }
+    if (isOpen) setActiveTab(initialTab);
   }, [isOpen, initialTab]);
+  useEffect(() => {
+    if (!isOpen) return;
+    if (panelRef.current) panelRef.current.scrollTop = 0;
+    if (narrow) {
+      navRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+      });
+    }
+  }, [isOpen, selected, narrow]);
 
-  const handleWorkspaceDeleted = (wsId: string) => {
-    onWorkspaceDeleted?.(wsId);
-    onClose();
-  };
-
-  const navItemClass = (isActive: boolean) =>
-    cn(
-      'flex w-full items-center justify-start gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
-      isActive
-        ? 'bg-accent-soft font-semibold text-accent'
-        : 'text-ink-muted hover:bg-hover hover:text-ink',
+  const item = (tab: SettingsTab) => {
+    const Icon = TAB_ICONS[tab];
+    return (
+      <TabsTrigger
+        key={tab}
+        value={tab}
+        className="h-10 min-w-max justify-start gap-2 px-3 text-[13px] data-[state=active]:font-semibold md:h-9 md:w-full md:min-w-0"
+      >
+        <Icon size={15} aria-hidden="true" />
+        {tab === 'storage' && !canAdmin ? '空间文件' : TAB_LABELS[tab]}
+      </TabsTrigger>
     );
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex h-[88vh] max-h-[90vh] max-w-4xl flex-col overflow-hidden p-0 md:h-[640px] md:flex-row">
-        <DialogDescription className="sr-only">
-          配置个人资料、账户安全、工作空间属性、成员权限、操作审计与存储配额
-        </DialogDescription>
+      <DialogContent className="flex h-[min(690px,94dvh)] w-[calc(100vw-1rem)] max-w-[940px] flex-col overflow-hidden p-0 sm:w-[calc(100vw-3rem)]">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-4 sm:px-5">
+          <Settings2 size={17} aria-hidden="true" className="shrink-0 text-accent" />
+          <DialogTitle className="shrink-0 text-base font-semibold">设置</DialogTitle>
+          <DialogDescription className="sr-only">管理个人账户和当前工作空间。</DialogDescription>
+          {workspace && (
+            <span title={workspace.name} className="ml-1 min-w-0 flex-1 truncate border-l border-line pl-3 text-xs text-ink-muted">
+              {workspace.name}
+            </span>
+          )}
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="关闭设置弹窗" className="ml-auto shrink-0">
+            <X size={17} aria-hidden="true" />
+          </Button>
+        </header>
         <Tabs
-          value={resolvedTab}
-          onValueChange={(v) => setActiveTab(v as SettingsTab)}
-          orientation="vertical"
-          className="flex h-full min-h-0 w-full flex-col md:flex-row"
+          value={selected}
+          onValueChange={(value) => setActiveTab(parseSettingsTab(value))}
+          orientation={narrow ? 'horizontal' : 'vertical'}
+          className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row"
         >
-          {/* Left Vertical Navigation Rail */}
-          <div className="flex max-h-[210px] w-full shrink-0 flex-col justify-between border-b border-line bg-sidebar md:max-h-none md:w-64 md:border-b-0 md:border-r select-none">
-            <ScrollArea className="flex-1 min-h-0">
-              <div className="space-y-6 p-4">
-                <div className="flex items-center gap-2 px-2 pt-1 text-ink">
-                  <SettingsIcon size={15} className="text-accent" aria-hidden="true" />
-                  <DialogTitle className="text-sm font-semibold tracking-tight">
-                    系统与空间设置
-                  </DialogTitle>
+          <div className="shrink-0 border-b border-line bg-sidebar md:w-[202px] md:overflow-y-auto md:border-b-0 md:border-r">
+            {workspace && (
+              <div className="mx-3 mt-3 hidden min-w-0 items-center gap-2 border-b border-line px-1 pb-3 md:flex">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-accent-soft text-accent">
+                  <DocEmblemIcon icon={workspace.icon} size={16} />
+                </span>
+                <div className="min-w-0 text-xs">
+                  <div className="truncate font-medium text-ink" title={workspace.name}>{workspace.name}</div>
+                  <div className="mt-0.5 text-ink-muted">{role && ROLE_LABELS[role]}</div>
                 </div>
-
-                <TabsList className="flex h-auto w-full flex-col items-stretch gap-5 border-none bg-transparent p-0">
-                  {/* Personal Center */}
-                  <div className="space-y-1">
-                    <div className="px-2 text-[10.5px] font-semibold uppercase tracking-wider text-ink-subtle">
-                      个人中心
-                    </div>
-                    <TabsTrigger value="profile" className={navItemClass(activeTab === 'profile')}>
-                      <User size={14} />
-                      <span>个人基本资料</span>
-                    </TabsTrigger>
-                    <TabsTrigger value="security" className={navItemClass(activeTab === 'security')}>
-                      <Shield size={14} />
-                      <span>安全凭证与密码</span>
-                    </TabsTrigger>
-                  </div>
-
-                  {/* Workspace Domain */}
-                  <div className="space-y-1">
-                    <div className="px-2 text-[10.5px] font-semibold uppercase tracking-wider text-ink-subtle">
-                      空间管理
-                    </div>
-
-                    {activeWorkspace && (
-                      <div className="mx-1 mb-2 rounded-lg border border-line bg-canvas px-2.5 py-2">
-                        <div className="flex items-center gap-2">
-                          <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-line bg-surface text-ink-muted">
-                            <DocEmblemIcon icon={activeWorkspace.icon} size={12} />
-                          </div>
-                          <span className="truncate text-xs font-medium text-ink">
-                            {activeWorkspace.name}
-                          </span>
-                        </div>
-                        <div className="mt-1 truncate pl-7 font-mono-tabular text-[10px] text-ink-subtle">
-                          {activeWorkspace.slug}
-                        </div>
-                      </div>
-                    )}
-
-                    <TabsTrigger value="general" className={navItemClass(activeTab === 'general')}>
-                      <Sliders size={14} />
-                      <span>空间设置</span>
-                    </TabsTrigger>
-                    <TabsTrigger value="members" className={navItemClass(activeTab === 'members')}>
-                      <Users size={14} />
-                      <span>成员与权限矩阵</span>
-                    </TabsTrigger>
-                    {canEdit && <TabsTrigger value="tags" className={navItemClass(resolvedTab === 'tags')}>
-                      <Tag size={14} /><span>标签管理</span>
-                    </TabsTrigger>}
-                    {canAdmin && <TabsTrigger value="audit" className={navItemClass(activeTab === 'audit')}>
-                      <ScrollText size={14} />
-                      <span>操作审计日志</span>
-                    </TabsTrigger>}
-                    <TabsTrigger value="storage" className={navItemClass(activeTab === 'storage')}>
-                      <HardDrive size={14} />
-                      <span>{canAdmin ? '存储用量与附件' : '空间文件资料库'}</span>
-                    </TabsTrigger>
-                  </div>
-                </TabsList>
               </div>
-            </ScrollArea>
-
-            <div className="hidden md:flex items-center justify-between border-t border-line px-4 py-3 text-[11px] text-ink-subtle">
-              <span className="flex items-center gap-1.5">
-                <Building size={12} />
-                <span>Noter 设置中心</span>
-              </span>
-              <Kbd>ESC</Kbd>
-            </div>
+            )}
+            <TabsList
+              ref={navRef}
+              aria-label="设置分区"
+              className="flex h-auto min-w-0 max-w-full gap-1 overflow-x-auto overscroll-x-contain rounded-none border-0 bg-transparent px-2 py-1.5 md:w-full md:flex-col md:items-stretch md:overflow-visible md:p-3"
+            >
+              <span aria-hidden="true" className="hidden px-2 py-1 text-xs font-medium text-ink-muted md:block">账户</span>
+              {tabs.slice(0, 2).map(item)}
+              {workspace && (
+                <>
+                  <span aria-hidden="true" className="hidden px-2 pb-1 pt-3 text-xs font-medium text-ink-muted md:block">当前空间</span>
+                  {tabs.slice(2).map(item)}
+                </>
+              )}
+            </TabsList>
           </div>
-
-          {/* Right Main Content Pane */}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
-            <div className="flex shrink-0 items-center justify-between border-b border-line px-6 py-4">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-ink-subtle">
-                <span>系统设置</span>
-                <span>/</span>
-                <span className="font-semibold text-ink">{resolvedTabLabel}</span>
-              </div>
-              <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭设置弹窗">
-                <X size={15} />
-              </Button>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="p-6 pb-10">
-                {resolvedTab === 'profile' && <ProfileSettings onProfileUpdated={onProfileUpdated} />}
-                {resolvedTab === 'security' && <SecuritySettings />}
-                {resolvedTab === 'general' && (
-                  <WorkspaceGeneral
-                    workspace={activeWorkspace}
-                    onWorkspaceUpdated={onWorkspaceUpdated}
-                    onWorkspaceDeleted={handleWorkspaceDeleted}
-                  />
-                )}
-                {resolvedTab === 'members' && <MemberMatrix workspaceId={activeWorkspace?.id} />}
-                {resolvedTab === 'tags' && <TagSettings key={activeWorkspace?.id} />}
-                {resolvedTab === 'audit' && <AuditLogConsole workspaceId={activeWorkspace?.id} />}
-                {resolvedTab === 'storage' && (
-                  <StorageQuotaView
-                    workspaceId={activeWorkspace?.id}
-                    canViewStats={canAdmin}
-                    canEditFiles={canEdit}
-                    onSelectDoc={(docId) => {
-                      onSelectDoc?.(docId);
-                      onClose();
-                    }}
-                  />
-                )}
-              </div>
-            </div>
+          <div ref={panelRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-canvas">
+            <TabsContent value={selected} className="mx-auto min-w-0 max-w-[780px] p-4 pb-8 sm:p-6 sm:pb-10">
+              {selected === 'profile' && <ProfileSettings onProfileUpdated={onProfileUpdated} />}
+              {selected === 'security' && <SecuritySettings />}
+              {selected === 'general' && (
+                <WorkspaceGeneral
+                  key={workspace?.id}
+                  workspace={workspace}
+                  onWorkspaceUpdated={onWorkspaceUpdated}
+                  onWorkspaceDeleted={(id) => { onWorkspaceDeleted?.(id); onClose(); }}
+                />
+              )}
+              {selected === 'members' && <MemberMatrix key={workspace?.id} workspaceId={workspace?.id} onMembershipChanged={onMembershipChanged} />}
+              {selected === 'tags' && <TagSettings key={workspace?.id} />}
+              {selected === 'audit' && <AuditLogConsole key={workspace?.id} workspaceId={workspace?.id} />}
+              {selected === 'storage' && (
+                <StorageQuotaView
+                  key={workspace?.id}
+                  workspaceId={workspace?.id}
+                  canViewStats={canAdmin}
+                  canEditFiles={canEdit}
+                  onSelectDoc={(docId) => { onSelectDoc?.(docId); onClose(); }}
+                />
+              )}
+            </TabsContent>
           </div>
         </Tabs>
       </DialogContent>
     </Dialog>
   );
-};
+}

@@ -184,21 +184,21 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-base font-semibold text-ink">个人基本资料</h3>
-        <p className="mt-1 text-xs text-ink-muted">
-          更新您的公开显示名称、几何徽章头像与外观偏好。
+        <h3 className="text-lg font-semibold tracking-tight text-ink">个人资料</h3>
+        <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
+          设置同事看到的名称、头像和你自己的阅读外观。
         </p>
       </div>
 
       {successMsg && (
-        <div className="flex items-center gap-2 rounded-lg border border-status-ready/30 bg-status-ready/10 px-3.5 py-2.5 text-xs text-status-ready">
+        <div role="status" className="flex items-center gap-2 border-l-2 border-status-ready px-3 py-1 text-[13px] text-status-ready">
           <Check size={14} className="shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-500">
+        <div role="alert" className="flex items-center gap-2 border-l-2 border-rose-500/50 px-3 py-1 text-[13px] text-rose-700 dark:text-rose-300">
           <AlertCircle size={14} className="shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -245,6 +245,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                       type="button"
                       title={preset.label}
                       aria-label={preset.label}
+                      aria-pressed={selected}
                       onClick={() => {
                         setAvatarUrl(preset.url);
                         setErrorMsg('');
@@ -279,6 +280,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle"
               />
               <Input
+                aria-label="自定义头像图片链接"
                 type="url"
                 value={avatarUrl}
                 onChange={(e) => setAvatarUrl(e.target.value)}
@@ -300,7 +302,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
         {/* Username */}
         <div>
-          <label className="mb-1 block text-xs font-medium text-ink">显示名称</label>
+          <label htmlFor="profile-display-name" className="mb-1 block text-xs font-medium text-ink">显示名称</label>
           <div className="relative">
             <User
               size={14}
@@ -308,6 +310,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             />
             <Input
               type="text"
+              id="profile-display-name"
+              autoComplete="nickname"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               maxLength={50}
@@ -320,7 +324,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
         {/* Email (Read-Only) */}
         <div>
-          <label className="mb-1 block text-xs font-medium text-ink">注册邮箱（只读）</label>
+          <label htmlFor="profile-email" className="mb-1 block text-xs font-medium text-ink">注册邮箱（只读）</label>
           <div className="relative">
             <Mail
               size={14}
@@ -328,8 +332,9 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             />
             <Input
               type="email"
+              id="profile-email"
               value={currentUser.email || fallbackUser.email}
-              disabled
+              readOnly
               className="pl-9 select-none"
             />
           </div>
@@ -341,9 +346,9 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
         {/* Appearance Theme (3-state) */}
         <div className="border-t border-line pt-4">
           <label className="mb-2 block text-xs font-medium text-ink">
-            界面外观主题 (Color Scheme)
+            显示主题
           </label>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="显示主题">
             {(
               [
                 {
@@ -351,8 +356,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                   label: `跟随系统 (${systemTheme === 'dark' ? '深色' : '浅色'})`,
                   icon: Monitor,
                 },
-                { id: 'light', label: '宣纸浅色', icon: Sun },
-                { id: 'dark', label: '墨玉深色', icon: Moon },
+                { id: 'light', label: '浅色', icon: Sun },
+                { id: 'dark', label: '深色', icon: Moon },
               ] as Array<{ id: ThemePreference; label: string; icon: typeof Sun }>
             ).map((opt) => {
               const Icon = opt.icon;
@@ -361,6 +366,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setThemePref(opt.id)}
                   className={cn(
                     'flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs transition-colors',
@@ -369,7 +375,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                       : 'border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink',
                   )}
                 >
-                  <Icon size={13} />
+                  <Icon size={14} className="shrink-0" aria-hidden="true" />
                   <span className="truncate">{opt.label}</span>
                 </button>
               );
@@ -378,14 +384,14 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
         </div>
 
         {/* Submit */}
-        <div className="flex items-center justify-between border-t border-line pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
           <div className="text-xs text-ink-muted">
             {hasChanges ? (
               <span className="flex items-center gap-1 font-medium text-status-wip">
-                <Sparkles size={13} /> 检测到未保存的修改
+                <Sparkles size={13} /> 有未保存的修改
               </span>
             ) : (
-              '资料已是最新'
+              '没有待保存的资料修改'
             )}
           </div>
           <Button type="submit" variant="accent" disabled={loading || !hasChanges}>

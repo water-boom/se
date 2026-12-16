@@ -31,7 +31,7 @@ import {
 } from '@syncnote/shared';
 import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
-import { ConfirmDialog } from '../../ui';
+import { Button, ConfirmDialog } from '../../ui';
 
 export type { AttachmentCategory, AttachmentScope };
 
@@ -349,18 +349,18 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="min-w-0 space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[var(--nt-line)]">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-[var(--nt-ink)] flex items-center gap-2">
+          <h3 className="text-lg font-semibold tracking-tight text-ink flex items-center gap-2">
             <HardDrive size={17} className="text-[var(--nt-accent)]" />
             {canViewStats ? '存储用量与附件资产' : '团队空间文件资料库'}
           </h3>
-          <p className="text-xs text-[var(--nt-muted)] mt-1">
+          <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
             {canViewStats
-              ? '监控对象存储用量，上传空间共享资料，或按归属与类型检索、下载与管理团队附件'
-              : '集中浏览、检索与下载空间共享资料及可访问文档中的图片、PDF 与表格附件'}
+              ? '查看容量，管理空间共享资料和文档附件。'
+              : '浏览和下载空间共享资料及有权访问的文档附件。'}
           </p>
         </div>
 
@@ -378,7 +378,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading || !currentWsId}
-                className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-white bg-[var(--nt-accent)] rounded-md hover:opacity-90 transition-opacity disabled:opacity-50"
+                className="nt-focus flex min-h-8 items-center gap-1.5 rounded-md bg-accent-btn px-3 text-xs font-medium text-white hover:bg-accent-btn-hover disabled:opacity-50"
               >
                 <Upload size={13} className={uploading ? 'animate-pulse' : ''} />
                 <span>{uploading ? '正在上传...' : '上传空间共享资料'}</span>
@@ -392,7 +392,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
             className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[var(--nt-ink)] bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-md hover:bg-[var(--nt-hover)] transition-colors"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin text-[var(--nt-accent)]' : ''} />
-            <span>刷新数据</span>
+            <span>刷新</span>
           </button>
         </div>
       </div>
@@ -406,52 +406,32 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
       )}
 
       {successMsg && (
-        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs text-emerald-500 flex items-center gap-2">
+        <div role="status" className="flex items-center gap-2 border-l-2 border-status-ready px-3 py-1 text-[13px] text-status-ready">
           <CheckCircle2 size={14} className="flex-shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* Quota Progress Card (Admin/Owner only) */}
       {canViewStats && stats && (
-        <div className="p-4 bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl space-y-4">
-          <div className="flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 text-[var(--nt-ink)] font-medium">
-              <Database size={14} className="text-[var(--nt-accent)]" />
-              <span>MinIO 对象存储配额进度</span>
-            </div>
-            <div className="font-mono text-[var(--nt-muted)] text-xs">
-              <span className="font-semibold text-[var(--nt-ink)]">{formatBytes(usedBytes)}</span> / {formatBytes(quotaBytes)}
-              <span className="ml-2 font-medium text-[var(--nt-accent)]">({usedPercentage.toFixed(1)}%)</span>
-            </div>
+        <section aria-label="存储配额" className="space-y-3 border-y border-line py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+            <h4 className="flex items-center gap-2 font-medium text-ink">
+              <Database size={15} className="text-accent" aria-hidden="true" />
+              MinIO 对象存储配额进度
+            </h4>
+            <p className="font-mono-tabular text-xs text-ink-muted">
+              <strong className="text-ink">{formatBytes(usedBytes)}</strong> / {formatBytes(quotaBytes)}
+            </p>
           </div>
-
-          {/* Progress Bar */}
-          <div className="w-full h-2 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${getProgressColor()}`}
-              style={{ width: `${usedBytes > 0 ? Math.max(usedPercentage, 1) : 0}%` }}
-            />
+          <div role="progressbar" aria-label="已用存储配额" aria-valuenow={Math.round(usedPercentage)}
+            className="h-1.5 w-full overflow-hidden rounded-md bg-subtle">
+            <div className={'h-full rounded-md ' + getProgressColor()} style={{ width: usedPercentage + '%' }} />
           </div>
-
-          {/* 3 Metric Mini Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-            <div className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-lg">
-              <div className="text-[11px] text-[var(--nt-muted)] font-medium">已消耗存储</div>
-              <div className="text-base font-bold text-[var(--nt-ink)] mt-0.5">{formatBytes(usedBytes)}</div>
-            </div>
-            <div className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-lg">
-              <div className="text-[11px] text-[var(--nt-muted)] font-medium">累计附件总数</div>
-              <div className="text-base font-bold text-[var(--nt-ink)] mt-0.5">{stats?.totalFiles ?? attachments.length} 个</div>
-            </div>
-            <div className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-lg">
-              <div className="text-[11px] text-[var(--nt-muted)] font-medium">剩余可用容量</div>
-              <div className="text-base font-bold text-[var(--nt-ink)] mt-0.5">
-                {formatBytes(Math.max(0, quotaBytes - usedBytes))}
-              </div>
-            </div>
-          </div>
-        </div>
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted">
+            <span>{stats.totalFiles ?? attachments.length} 个文件</span>
+            <span>剩余 {formatBytes(Math.max(0, quotaBytes - usedBytes))}</span>
+          </p>
+        </section>
       )}
 
       {/* Attachments Section */}
@@ -537,10 +517,10 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
         {loading && attachments.length === 0 ? (
           <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl py-12 px-6 text-center text-xs text-[var(--nt-subtle)]">
             <RefreshCw size={20} className="animate-spin mx-auto mb-2.5 text-[var(--nt-accent)]" />
-            <p>正在扫描空间附件资产...</p>
+            <p>正在加载文件…</p>
           </div>
         ) : attachments.length === 0 ? (
-          <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl py-12 px-6 text-center text-xs text-[var(--nt-muted)]">
+          <div className="border-y border-line py-9 px-4 text-center text-[13px] text-ink-muted">
             {!isOnline ? (
               <>
                 <HardDrive size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-[var(--nt-subtle)]" />
@@ -561,107 +541,45 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
             )}
           </div>
         ) : (
-          <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-xs">
-                <thead className="bg-[var(--nt-surface)] border-b border-[var(--nt-line)] text-[var(--nt-muted)] font-medium select-none">
-                  <tr className="whitespace-nowrap">
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">文件名</th>
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">挂载页面</th>
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">文件大小</th>
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">上传者</th>
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">上传时间</th>
-                    <th className="py-2.5 px-3.5 text-right whitespace-nowrap">操作</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--nt-line)] text-[var(--nt-ink)]">
-                  {attachments.map((att) => (
-                    <tr key={att.id} className="hover:bg-[var(--nt-hover)] transition-colors">
-                      {/* Filename & Icon */}
-                      <td className="py-2 px-3.5 font-medium text-[var(--nt-ink)] max-w-[220px]">
-                        <div className="flex items-center gap-2 truncate">
-                          <span className="flex-shrink-0">{getFileIcon(att.mimeType)}</span>
-                          <span className="truncate" title={att.filename}>
-                            {att.filename}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Associated Document */}
-                      <td className="py-2 px-3.5 max-w-[180px] truncate text-[var(--nt-muted)]">
-                        {att.docId ? (
-                          onSelectDoc ? (
-                            <button
-                              type="button"
-                              onClick={() => onSelectDoc(att.docId!)}
-                              className="inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-left text-[var(--nt-accent)] transition-colors hover:bg-[var(--nt-surface)] hover:underline"
-                              title={`打开所属文档：${att.docTitle || att.docId}`}
-                            >
-                              <FileText size={12} className="flex-shrink-0" />
-                              <span className="truncate">{att.docTitle || att.docId.slice(0, 8) + '...'}</span>
-                              <ExternalLink size={11} className="flex-shrink-0 opacity-70" />
-                            </button>
-                          ) : (
-                            <div className="flex items-center gap-1.5 truncate" title={`Doc: ${att.docTitle || att.docId}`}>
-                              <FileText size={12} className="text-[var(--nt-subtle)] flex-shrink-0" />
-                              <span className="truncate">{att.docTitle || att.docId.slice(0, 8) + '...'}</span>
-                            </div>
-                          )
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--nt-accent)]/30 bg-[var(--nt-accent)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--nt-accent)]">
-                            <FolderOpen size={11} className="flex-shrink-0" aria-hidden="true" />
-                            <span>空间共享资料</span>
-                          </span>
-                        )}
-                      </td>
-
-                      {/* File Size */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-muted)] whitespace-nowrap">
-                        {formatBytes(att.fileSize)}
-                      </td>
-
-                      {/* Uploader */}
-                      <td className="py-2 px-3.5 text-[var(--nt-muted)] whitespace-nowrap">
-                        {att.uploaderName || '团队成员'}
-                      </td>
-
-                      {/* Upload Time */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-subtle)] whitespace-nowrap">
-                        {formatDate(att.createdAt)}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-2 px-3.5 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleDownload(att)}
-                            className="nt-icon-btn p-1"
-                            aria-label={`下载 ${att.filename}`}
-                            title="下载附件"
-                          >
-                            <Download size={13} />
-                          </button>
-                          {effectiveCanEditFiles && (
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(att)}
-                              disabled={deletingId === att.id}
-                              className="p-1 text-[var(--nt-subtle)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/15 rounded transition-colors disabled:opacity-40"
-                              aria-label={`删除 ${att.filename}`}
-                              title="彻底删除以释放空间"
-                            >
-                              <Trash2 size={13} className={deletingId === att.id ? 'animate-spin' : ''} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <ul aria-label="文件列表" className="divide-y divide-line border-y border-line">
+            {attachments.map((att) => (
+              <li key={att.id} className="flex min-w-0 items-start gap-2 py-2.5 sm:gap-3">
+                <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-subtle">
+                  {getFileIcon(att.mimeType)}
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="truncate text-[13px] font-medium text-ink" title={att.filename}>{att.filename}</p>
+                  {att.docId ? (
+                    onSelectDoc ? (
+                      <button type="button" onClick={() => onSelectDoc(att.docId!)}
+                        className="nt-focus flex max-w-full items-center gap-1 rounded-sm text-left text-xs text-accent hover:underline">
+                        <ExternalLink size={12} className="shrink-0" aria-hidden="true" />
+                        <span className="truncate" title={att.docTitle || undefined}>{att.docTitle || '所在文档'}</span>
+                      </button>
+                    ) : <p className="truncate text-xs text-ink-muted">{att.docTitle || '文档附件'}</p>
+                  ) : <p className="text-xs text-ink-muted">空间共享资料</p>}
+                  <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-ink-muted">
+                    <span>{formatBytes(att.fileSize)}</span>
+                    <span className="min-w-0 break-all">{att.uploaderName || '团队成员'}</span>
+                    <time dateTime={att.createdAt}>{formatDate(att.createdAt)}</time>
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button variant="ghost" size="icon" onClick={() => void handleDownload(att)}
+                    aria-label={'下载 ' + att.filename} title="下载附件">
+                    <Download size={15} aria-hidden="true" />
+                  </Button>
+                  {effectiveCanEditFiles && (
+                    <Button variant="ghost" size="icon" onClick={() => handleDelete(att)}
+                      disabled={deletingId === att.id} className="text-rose-700 dark:text-rose-300"
+                      aria-label={'删除 ' + att.filename} title="删除附件">
+                      <Trash2 size={15} aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
 
         {hasMore && (

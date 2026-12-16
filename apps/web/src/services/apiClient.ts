@@ -1,4 +1,9 @@
 import { ApiRequestError, parseRetryAfterHeader, readApiResponse } from './httpTransport';
+import type {
+  KnowledgeReviewQueryResponse,
+  KnowledgeReviewResponse,
+  RecordKnowledgeReviewInput,
+} from './knowledgeReview';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { formatApiErrorMessage } from '../lib/errorMessage';
@@ -508,8 +513,8 @@ export class ApiClient {
     });
   }
 
-    async getComments(docId: string): Promise<CommentDto[]> {
-    return this.request<CommentDto[]>(`/documents/${docId}/comments`);
+  async getComments(docId: string, signal?: AbortSignal): Promise<CommentDto[]> {
+    return this.request<CommentDto[]>(`/documents/${docId}/comments`, signal ? { signal } : undefined);
   }
 
   async createComment(
@@ -586,6 +591,35 @@ export class ApiClient {
   async searchAllWorkspaces(query: SearchQueryDto): Promise<SearchResultItem[]> {
     const qs = this.buildSearchParams(query);
     return this.request<SearchResultItem[]>(`/search${qs ? `?${qs}` : ''}`);
+  }
+
+  async queryKnowledgeReviews(docIds: string[], signal?: AbortSignal): Promise<KnowledgeReviewQueryResponse> {
+    return this.request<KnowledgeReviewQueryResponse>('/knowledge-reviews/query', {
+      method: 'POST',
+      body: JSON.stringify({ docIds }),
+      signal,
+    });
+  }
+
+  async getKnowledgeReview(docId: string, signal?: AbortSignal): Promise<KnowledgeReviewResponse> {
+    return this.request<KnowledgeReviewResponse>(
+      `/documents/${encodeURIComponent(docId)}/knowledge-review`,
+      { signal },
+    );
+  }
+
+  async assignKnowledgeMaintainer(docId: string, maintainerId: string | null): Promise<KnowledgeReviewResponse> {
+    return this.request<KnowledgeReviewResponse>(`/documents/${encodeURIComponent(docId)}/knowledge-review/maintainer`, {
+      method: 'PUT',
+      body: JSON.stringify({ maintainerId }),
+    });
+  }
+
+  async recordKnowledgeReview(docId: string, input: RecordKnowledgeReviewInput): Promise<KnowledgeReviewResponse> {
+    return this.request<KnowledgeReviewResponse>(`/documents/${encodeURIComponent(docId)}/knowledge-review`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
   }
 
   async exportDoc(docId: string, format: string): Promise<Blob> {

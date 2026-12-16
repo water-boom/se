@@ -24,6 +24,11 @@ describe('Wave 2B S-KB-3: Workspace Custom Templates', () => {
   const templates = new Map<string, any>();
   const auditLogs: any[] = [];
   let seq = 1;
+  const mapTemplateRelations = (template: any) => ({
+    ...template,
+    creator: users.get(template.createdBy) || null,
+    sourceDocument: documents.get(template.sourceDocumentId) || null,
+  });
 
   const mockPrisma: any = {
     workspace: {
@@ -66,10 +71,7 @@ describe('Wave 2B S-KB-3: Workspace Custom Templates', () => {
       findMany: jest.fn(async ({ where, orderBy }: any) => {
         const list = Array.from(templates.values())
           .filter((t) => t.workspaceId === where.workspaceId)
-          .map((t) => ({
-            ...t,
-            creator: users.get(t.createdBy) || null,
-          }));
+          .map(mapTemplateRelations);
         if (orderBy?.updatedAt === 'desc') {
           list.sort(
             (a, b) =>
@@ -88,10 +90,7 @@ describe('Wave 2B S-KB-3: Workspace Custom Templates', () => {
           updatedAt: now,
         };
         templates.set(created.id, created);
-        return {
-          ...created,
-          creator: users.get(created.createdBy) || null,
-        };
+        return mapTemplateRelations(created);
       }),
       update: jest.fn(async ({ where, data }: any) => {
         const existing = templates.get(where.id);
@@ -101,10 +100,7 @@ describe('Wave 2B S-KB-3: Workspace Custom Templates', () => {
           updatedAt: new Date(Date.now() + seq++ * 1000),
         };
         templates.set(where.id, updated);
-        return {
-          ...updated,
-          creator: users.get(updated.createdBy) || null,
-        };
+        return mapTemplateRelations(updated);
       }),
       delete: jest.fn(async ({ where }: any) => {
         const existing = templates.get(where.id);
@@ -269,6 +265,7 @@ describe('Wave 2B S-KB-3: Workspace Custom Templates', () => {
 
     expect(created.icon).toBe('📝');
     expect(created.contentAst).toEqual(documents.get('doc-readable').contentAst);
+    expect(created.sourceDocument).toEqual({ id: 'doc-readable', title: '周报模板源文档' });
     expect(
       auditLogs.some(
         (l) =>
@@ -293,6 +290,53 @@ describe('Wave 2B S-KB-3: Workspace Custom Templates', () => {
         sourceDocId: 'doc-other-ws',
       }),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('omits restricted and deleted source metadata and reevaluates permission on every list', async () => {
+    const owner = { id: 'user-owner' };
+    const viewer = { id: 'user-viewer' };
+    const source = documents.get('doc-restricted');
+    const template = await controller.createTemplate(owner, 'ws-1', {
+      title: '可复用演练模板',
+      sourceDocId: source.id,
+    });
+
+    expect(template.sourceDocument).toEqual({ id: source.id, title: source.title });
+    const [hidden] = await controller.listTemplates(viewer, 'ws-1');
+    expect(hidden.id).toBe(template.id);
+    expect(hidden).not.toHaveProperty('sourceDocument');
+    expect(hidden).not.toHaveProperty('sourceDocumentId');
+    expect(JSON.stringify(hidden)).not.toContain(source.title);
+
+    acls.set('viewer-source', { docId: source.id, userId: viewer.id, permission: 'READ' });
+    source.title = '现行演练规范';
+    const [visible] = await controller.listTemplates(viewer, 'ws-1');
+    expect(visible.sourceDocument).toEqual({ id: source.id, title: source.title });
+
+    acls.delete('viewer-source');
+    expect((await controller.listTemplates(viewer, 'ws-1'))[0]).not.toHaveProperty('sourceDocument');
+
+    source.isDeleted = true;
+    const [afterTrash] = await controller.listTemplates(owner, 'ws-1');
+    expect(afterTrash).not.toHaveProperty('sourceDocument');
+    expect((await controller.updateTemplate(owner, 'ws-1', template.id, {
+      title: '已定制的演练模板',
+    }))).not.toHaveProperty('sourceDocument');
+  });
+
+  it('keeps origin as a document reference rather than claiming a live or unchanged copy', async () => {
+    const owner = { id: 'user-owner' };
+    const template = await controller.createTemplate(owner, 'ws-1', {
+      title: '初版模板',
+      sourceDocId: 'doc-readable',
+    });
+    const customAst = { type: 'doc', content: [] };
+    const updated = await controller.updateTemplate(owner, 'ws-1', template.id, {
+      contentAst: customAst,
+    });
+    expect(updated.contentAst).toEqual(customAst);
+    expect(updated.sourceDocument).toEqual(template.sourceDocument);
+    expect(updated.sourceDocument).not.toHaveProperty('versionId');
   });
 
   it('enforces EDITOR own-only vs ADMIN/OWNER any-template permissions on update and delete with audit logs', async () => {

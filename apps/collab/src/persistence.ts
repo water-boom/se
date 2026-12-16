@@ -1,4 +1,5 @@
 import { Redis } from 'ioredis';
+import type { Prisma } from '@prisma/client';
 import { Connection } from '@hocuspocus/server';
 import { resolveRedisConnectionUrl } from '@syncnote/shared';
 import * as Y from 'yjs';
@@ -6,6 +7,36 @@ import { prisma } from './auth.js';
 import { proseMirrorAstToYDoc, yDocToProseMirrorAstAndMd } from './serializer.js';
 
 const LEGACY_YJS_STATE_KEY = '_syncnoteYjsState';
+const loadFields = {
+  contentAst: true,
+  contentMd: true,
+  isDeleted: true,
+  isLocked: true,
+  collabState: { select: { yjsState: true, collabRevision: true } },
+} as const;
+type LoadedDocument = Prisma.DocumentGetPayload<{ select: typeof loadFields }>;
+
+/** Match the revision advertised by the REST document and checked at WS authentication. */
+function sourceOf(record: LoadedDocument) {
+  const ast = record.contentAst as Record<string, unknown> | null;
+  const resetId = ast?._syncnoteResetId;
+  const revision = record.collabState?.collabRevision ||
+    (typeof resetId === 'string' && resetId) || 'initial';
+  let bytes = record.collabState?.yjsState;
+  const legacy = ast?.[LEGACY_YJS_STATE_KEY];
+  if (!bytes && legacy !== undefined) {
+    if (typeof legacy !== 'string' || !legacy ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(legacy)) {
+      throw new Error('Invalid stored Yjs state');
+    }
+    bytes = Buffer.from(legacy, 'base64');
+  }
+  if (bytes && !bytes.length) throw new Error('Invalid stored Yjs state');
+  if (!bytes && (!Array.isArray(ast?.content) || !ast.content.length) && record.contentMd) {
+    throw new Error('Document has Markdown content but no recoverable AST');
+  }
+  return { ast, revision, bytes };
+}
 
 export class PersistenceManager {
   private timers: Map<string, NodeJS.Timeout> = new Map();
@@ -14,9 +45,13 @@ export class PersistenceManager {
   private saves = new Map<string, Promise<void | false>>();
   private revisions = new WeakMap<Y.Doc, string | null>();
   private acceptedUpdates = new WeakMap<Y.Doc, Uint8Array>();
+  // A frozen AST-only room cannot publish a seed until an edit after unlocking.
+  private frozenSeeds = new WeakMap<Y.Doc, Buffer>();
 
   public bindDocument(target: Y.Doc, loaded: Y.Doc): void {
     this.revisions.set(target, this.revisions.get(loaded) ?? null);
+    const frozen = this.frozenSeeds.get(loaded);
+    if (frozen) this.frozenSeeds.set(target, frozen);
     target.on('update', (_update, origin) => {
       if (origin instanceof Connection && !origin.readOnly) {
         this.recordAcceptedState(target);
@@ -73,61 +108,51 @@ export class PersistenceManager {
   }
 
   public async loadDocument(docId: string): Promise<Y.Doc> {
-    const record = await prisma.document.findUnique({
-      where: { id: docId },
-      select: {
-        contentAst: true,
-        contentMd: true,
-        isDeleted: true,
-        collabState: {
-          select: {
-            yjsState: true,
-            collabRevision: true,
-          },
-        },
-      },
-    });
+    const query = { where: { id: docId }, select: loadFields };
+    const record = await prisma.document.findUnique(query);
     if (!record || record.isDeleted) throw new Error('Document not found or deleted');
-
-    const ast = record.contentAst as any;
-    const collabState = (record as any).collabState;
-
-    if (collabState?.yjsState) {
-      const stateBytes = Buffer.from(collabState.yjsState);
-      if (stateBytes.length === 0) throw new Error('Invalid stored Yjs state');
+    const source = sourceOf(record);
+    const decode = (bytes: Uint8Array) => {
       const ydoc = new Y.Doc();
-      Y.applyUpdate(ydoc, stateBytes);
-      this.revisions.set(ydoc, collabState.collabRevision ?? null);
+      Y.applyUpdate(ydoc, bytes);
+      this.revisions.set(ydoc, source.revision);
       return ydoc;
-    }
+    };
+    if (source.bytes) return decode(source.bytes);
 
-    // Legacy fallback if older rows still contain inline base64 Yjs payload
-    const legacyState = ast?.[LEGACY_YJS_STATE_KEY];
-    if (legacyState !== undefined) {
-      if (
-        typeof legacyState !== 'string' ||
-        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(legacyState) ||
-        !legacyState
-      ) {
-        throw new Error('Invalid stored Yjs state');
+    // AST conversion assigns fresh Yjs item IDs. Without a durable identity,
+    // reopening a room and merging a browser's cache duplicates the entire body.
+    // Lock in the same order as saving/restoring, then reread in a *new* statement
+    // so a concurrent opener's committed seed wins even after a lock wait.
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM document WHERE id = ${docId} AND NOT is_deleted FOR UPDATE
+      `;
+      const current = rows.length ? await tx.document.findUnique(query) : null;
+      if (!current || current.isDeleted) throw new Error('Document not found or deleted');
+      const fresh = sourceOf(current);
+      if (fresh.revision !== source.revision) throw new Error('Document revision changed during load');
+      if (fresh.bytes) return decode(fresh.bytes);
+
+      const doc = proseMirrorAstToYDoc(fresh.ast ?? { type: 'doc', content: [] });
+      const bytes = Buffer.from(Y.encodeStateAsUpdate(doc));
+      if (current.isLocked) {
+        this.frozenSeeds.set(doc, bytes);
+      } else {
+        // Only the server-derived baseline, never a client edit. No document,
+        // timestamp, review, version, revision or search-index mutation.
+        const initialized = await tx.$executeRaw`
+          INSERT INTO document_collab_state (doc_id, yjs_state, collab_revision, updated_at)
+          VALUES (${docId}, ${bytes}, ${fresh.revision}, CURRENT_TIMESTAMP)
+          ON CONFLICT (doc_id) DO UPDATE SET yjs_state = EXCLUDED.yjs_state
+          WHERE document_collab_state.yjs_state IS NULL
+            AND document_collab_state.collab_revision = EXCLUDED.collab_revision
+        `;
+        if (initialized !== 1) throw new Error('Document identity changed during initialization');
       }
-      const ydoc = new Y.Doc();
-      Y.applyUpdate(ydoc, Buffer.from(legacyState, 'base64'));
-      this.revisions.set(ydoc, collabState?.collabRevision ?? ast?._syncnoteResetId ?? null);
-      return ydoc;
-    }
-
-    if ((!ast?.content || ast.content.length === 0) && record.contentMd) {
-      throw new Error('Document has Markdown content but no recoverable AST');
-    }
-
-    const cleanAst = { ...(ast || { type: 'doc', content: [] }) };
-    delete cleanAst._syncnoteYjsState;
-    delete cleanAst._syncnoteResetId;
-
-    const ydoc = proseMirrorAstToYDoc(cleanAst);
-    this.revisions.set(ydoc, collabState?.collabRevision ?? ast?._syncnoteResetId ?? null);
-    return ydoc;
+      this.revisions.set(doc, fresh.revision);
+      return doc;
+    });
   }
 
   public async saveDocument(docId: string, ydoc: Y.Doc): Promise<void | false> {
@@ -139,9 +164,21 @@ export class PersistenceManager {
       .catch(() => {})
       .then(async () => {
         let skipped = false;
+        let unchanged = false;
         await (prisma as any).$transaction(async (tx: any) => {
+          const frozen = this.frozenSeeds.get(ydoc);
+          if (frozen) {
+            if (!accepted && frozen.equals(yjsStateBytes)) {
+              skipped = true;
+              return;
+            }
+            // A seed transaction updates only the joined row. Take the parent
+            // lock first so the join below cannot read a pre-wait snapshot.
+            await tx.$queryRaw`SELECT id FROM document WHERE id = ${docId} FOR UPDATE`;
+          }
           const rows = await tx.$queryRaw`
-            SELECT d.is_deleted, d.is_locked, cs.collab_revision, cs.yjs_state
+            SELECT d.is_deleted, d.is_locked, cs.yjs_state,
+                   COALESCE(cs.collab_revision, NULLIF(d.content_ast ->> '_syncnoteResetId', ''), 'initial') AS collab_revision
             FROM document d
             LEFT JOIN document_collab_state cs ON cs.doc_id = d.id
             WHERE d.id = ${docId}
@@ -155,6 +192,15 @@ export class PersistenceManager {
           if (revision !== (this.revisions.get(ydoc) ?? null)) {
             skipped = true;
             return;
+          }
+
+          if (frozen && current.yjs_state) {
+            // A different replica may have initialized the page after unlock.
+            // Never replace its history or combine two independent AST seeds.
+            const vector = Y.encodeStateVectorFromUpdate(current.yjs_state);
+            if (Y.decodeUpdate(Y.diffUpdate(frozen, vector)).structs.length) {
+              throw new Error('Document was initialized in another room after unlock; reload required');
+            }
           }
 
           let savedAst = ast;
@@ -177,6 +223,12 @@ export class PersistenceManager {
             }
           }
 
+          // An idle room can be flushed during shutdown. Do not make a read
+          // look like a new edit, or reserialize review evidence unnecessarily.
+          if (current.yjs_state && savedBytes.equals(current.yjs_state)) {
+            unchanged = true;
+            return;
+          }
           await tx.document.update({
             where: { id: docId },
             data: {
@@ -202,9 +254,11 @@ export class PersistenceManager {
         });
 
         if (skipped) return false as const;
+        this.frozenSeeds.delete(ydoc);
         if (accepted && this.acceptedUpdates.get(ydoc) === accepted) {
           this.acceptedUpdates.delete(ydoc);
         }
+        if (unchanged) return;
 
         try {
           if (this.redisClient?.status === 'wait') await this.redisClient.connect();

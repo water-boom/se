@@ -28,6 +28,7 @@ model User {
   attachments  Attachment[]
   auditLogs    AuditLog[]
   createdTemplates WorkspaceTemplate[] @relation("TemplateCreator")
+  knowledgeGovernanceAssignments DocumentKnowledgeGovernance[]
 
   @@map("user")
 }
@@ -98,6 +99,7 @@ model Document {
   creator        User                 @relation("DocCreator", fields: [createdBy], references: [id])
   locker         User?                @relation("DocLocker", fields: [lockedBy], references: [id])
   collabState    DocumentCollabState?
+  knowledgeGovernance DocumentKnowledgeGovernance?
 
   versions       DocumentVersion[]
   acls           DocumentAcl[]
@@ -107,6 +109,7 @@ model Document {
   favorites      UserFavorite[]
   tags           RelDocumentTag[]
   auditLogs      AuditLog[]
+  workspaceTemplates WorkspaceTemplate[] @relation("WorkspaceTemplateSource")
 
   @@index([workspaceId, parentId, isDeleted, rank], map: "idx_doc_ws_parent_rank")
   @@index([workspaceId, reviewAt], map: "idx_doc_ws_review_at")
@@ -140,8 +143,51 @@ model DocumentVersion {
   document    Document @relation(fields: [docId], references: [id], onDelete: Cascade)
   author      User     @relation(fields: [authorId], references: [id])
 
+  knowledgeReviews DocumentKnowledgeReview[]
+
   @@unique([docId, versionNum], map: "uk_doc_version")
+  @@unique([docId, id], map: "uk_doc_version_doc_id")
   @@map("document_version")
+}
+
+enum KnowledgeReviewDecision {
+  STILL_VALID
+  NEEDS_REVIEW
+
+  @@map("knowledge_review_decision")
+}
+
+model DocumentKnowledgeGovernance {
+  docId              String @id @map("doc_id") @db.VarChar(36)
+  maintainerId       String? @map("maintainer_id") @db.VarChar(36)
+  assignmentRevision Int @default(1) @map("assignment_revision")
+
+  document   Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+  maintainer User? @relation(fields: [maintainerId], references: [id], onDelete: SetNull)
+
+  @@index([maintainerId], map: "idx_knowledge_governance_maintainer")
+  @@map("document_knowledge_governance")
+}
+
+model DocumentKnowledgeReview {
+  id                 String @id @default(uuid()) @db.VarChar(36)
+  sequence           BigInt @default(autoincrement())
+  docId              String @map("doc_id") @db.VarChar(36)
+  snapshotId         String @map("snapshot_id") @db.VarChar(36)
+  reviewerId         String @map("reviewer_id") @db.VarChar(36)
+  reviewerMembershipId String @map("reviewer_membership_id") @db.VarChar(36)
+  assignmentRevision Int @map("assignment_revision")
+  contentDigest      String @map("content_digest") @db.VarChar(64)
+  decision           KnowledgeReviewDecision
+  note               String? @db.VarChar(500)
+  reviewedAt         DateTime @default(now()) @map("reviewed_at")
+  expiresAt          DateTime? @map("expires_at")
+
+  snapshot DocumentVersion @relation(fields: [docId, snapshotId], references: [docId, id], onDelete: Cascade)
+
+  @@index([docId, sequence(sort: Desc)], map: "idx_knowledge_review_doc_sequence")
+  @@index([docId, snapshotId], map: "idx_knowledge_review_snapshot")
+  @@map("document_knowledge_review")
 }
 
 model DocumentAcl {
@@ -300,10 +346,13 @@ model WorkspaceTemplate {
   createdBy   String    @map("created_by") @db.VarChar(36)
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
+  sourceDocumentId String? @map("source_document_id") @db.VarChar(36)
 
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   creator     User      @relation("TemplateCreator", fields: [createdBy], references: [id])
+  sourceDocument Document? @relation("WorkspaceTemplateSource", fields: [sourceDocumentId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, updatedAt], map: "idx_ws_template_ws_updated")
+  @@index([sourceDocumentId], map: "idx_ws_template_source_doc")
   @@map("workspace_template")
 }

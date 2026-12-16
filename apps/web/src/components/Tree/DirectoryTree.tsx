@@ -1,7 +1,11 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useId, useRef, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronRight,
   ChevronDown,
+  CornerDownRight,
+  LayoutTemplate,
   FileText,
   Folder,
   FolderOpen,
@@ -16,19 +20,34 @@ import {
   Unlock,
   Shield,
   Share2,
-} from 'lucide-react';
-import { ExtendedDocNode, TagItem } from '../../services/knowledgeBaseStore';
-import { DocEmblemIcon } from '../Editor/emblems';
-import { toast } from 'sonner';
-import { copyTextToClipboard } from '../../lib/clipboard';
+} from "lucide-react";
 import {
+  canManageDocumentAcls,
+  DocPermission,
+  isAtLeastEdit,
+  UserRole,
+} from "@syncnote/shared";
+import { apiClient } from "../../services/apiClient";
+import {
+  ExtendedDocNode,
+  kbStore,
+  TagItem,
+} from "../../services/knowledgeBaseStore";
+import { formatApiErrorMessage } from "../../lib/errorMessage";
+import { cn } from "../../lib/utils";
+import { DocEmblemIcon } from "../Editor/emblems";
+import { toast } from "sonner";
+import { copyTextToClipboard } from "../../lib/clipboard";
+import { buildWorkspacePath } from "../../services/workspaceNavigation";
+import {
+  Button,
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-} from '../ui';
+} from "../ui";
 
 export interface DirectoryTreeProps {
   nodes: ExtendedDocNode[];
@@ -36,8 +55,16 @@ export interface DirectoryTreeProps {
   currentUserId?: string;
   tags?: TagItem[];
   canEditWorkspace?: boolean;
+  currentUserRole?: UserRole;
+  isFiltered?: boolean;
   onSelectDoc: (docId: string) => void;
-  onAddDoc?: (parentId: string | null, isRestricted?: boolean) => void;
+  onAddDoc?: (
+    parentId: string | null,
+    isRestricted?: boolean,
+  ) => void | Promise<void>;
+  onOpenTemplates?: () => void;
+  creationUnavailable?: boolean;
+  creationHint?: React.ReactNode;
   onDuplicateDoc?: (docId: string) => void;
   isCreatingDoc?: boolean;
   onMoveDoc?: (
@@ -46,7 +73,10 @@ export interface DirectoryTreeProps {
     prevDocId?: string | null,
     nextDocId?: string | null,
   ) => void;
-  onRenameDoc?: (docId: string, newTitle: string) => void;
+  onRenameDoc?: (
+    docId: string,
+    newTitle: string,
+  ) => void | boolean | Promise<void | boolean>;
   onDeleteDoc?: (docId: string) => void;
   onToggleFavorite?: (docId: string) => void;
   onToggleLock?: (docId: string) => void;
@@ -54,7 +84,22 @@ export interface DirectoryTreeProps {
   onOpenShare?: (docId: string) => void;
 }
 
-export function findNodeInTree(list: ExtendedDocNode[], id: string): ExtendedDocNode | null {
+/** A tag view is a flat list of matches, not the original tree.
+ * Keep canonical parent/path metadata without rendering unmatched descendants.
+ */
+export function projectDirectoryTagMatches(
+  documents: readonly ExtendedDocNode[],
+  tagId: string,
+): ExtendedDocNode[] {
+  return documents
+    .filter((doc) => doc.tags?.includes(tagId))
+    .map((doc) => ({ ...doc, children: [] }));
+}
+
+export function findNodeInTree(
+  list: ExtendedDocNode[],
+  id: string,
+): ExtendedDocNode | null {
   for (const item of list) {
     if (item.id === id) return item;
     if (item.children) {
@@ -65,16 +110,23 @@ export function findNodeInTree(list: ExtendedDocNode[], id: string): ExtendedDoc
   return null;
 }
 
-export function isDescendantNode(node: ExtendedDocNode, targetId: string): boolean {
+export function isDescendantNode(
+  node: ExtendedDocNode,
+  targetId: string,
+): boolean {
   if (node.id === targetId) return true;
-  return (node.children as ExtendedDocNode[])?.some((child) => isDescendantNode(child, targetId)) ?? false;
+  return (
+    (node.children as ExtendedDocNode[])?.some((child) =>
+      isDescendantNode(child, targetId),
+    ) ?? false
+  );
 }
 
 export function calculateDropDestination(
   nodes: ExtendedDocNode[],
   draggedId: string,
   targetId: string,
-  dropPosition: 'inside' | 'top' | 'bottom',
+  dropPosition: "inside" | "top" | "bottom",
 ): {
   targetParentId: string | null;
   prevDocId: string | null;
@@ -86,10 +138,13 @@ export function calculateDropDestination(
   if (!draggedNode || !targetNode) return null;
   if (isDescendantNode(draggedNode, targetId)) return null;
 
-  if (dropPosition === 'inside') {
+  if (dropPosition === "inside") {
     const targetParentId = targetId;
-    const children = ((targetNode.children as ExtendedDocNode[]) || []).filter((n) => n.id !== draggedId);
-    const prevDocId = children.length > 0 ? children[children.length - 1].id : null;
+    const children = ((targetNode.children as ExtendedDocNode[]) || []).filter(
+      (n) => n.id !== draggedId,
+    );
+    const prevDocId =
+      children.length > 0 ? children[children.length - 1].id : null;
     const nextDocId = null;
     return { targetParentId, prevDocId, nextDocId };
   }
@@ -99,11 +154,17 @@ export function calculateDropDestination(
   let siblings: ExtendedDocNode[];
   if (targetParentId) {
     const parentNode = findNodeInTree(nodes, targetParentId);
-    siblings = ((parentNode?.children as ExtendedDocNode[]) || []).filter((n) => n.id !== draggedId);
+    siblings = ((parentNode?.children as ExtendedDocNode[]) || []).filter(
+      (n) => n.id !== draggedId,
+    );
   } else {
     const isTargetRestricted = Boolean(targetNode.isRestricted);
-    const partition = nodes.filter((n) => Boolean(n.isRestricted) === isTargetRestricted);
-    const rootSiblings = partition.some((n) => n.id === targetId) ? partition : nodes;
+    const partition = nodes.filter(
+      (n) => Boolean(n.isRestricted) === isTargetRestricted,
+    );
+    const rootSiblings = partition.some((n) => n.id === targetId)
+      ? partition
+      : nodes;
     siblings = rootSiblings.filter((n) => n.id !== draggedId);
   }
 
@@ -115,26 +176,69 @@ export function calculateDropDestination(
   let prevDocId: string | null = null;
   let nextDocId: string | null = null;
 
-  if (dropPosition === 'top') {
+  if (dropPosition === "top") {
     prevDocId = targetIdx > 0 ? siblings[targetIdx - 1].id : null;
     nextDocId = siblings[targetIdx].id;
   } else {
     // 'bottom'
     prevDocId = siblings[targetIdx].id;
-    nextDocId = targetIdx < siblings.length - 1 ? siblings[targetIdx + 1].id : null;
+    nextDocId =
+      targetIdx < siblings.length - 1 ? siblings[targetIdx + 1].id : null;
   }
 
   return { targetParentId, prevDocId, nextDocId };
 }
 
+type DropPosition = "inside" | "top" | "bottom";
+
+export function visibleTreeNodes(
+  nodes: readonly ExtendedDocNode[],
+  isExpanded: (id: string) => boolean,
+) {
+  const visible: ExtendedDocNode[] = [];
+  function visit(list: readonly ExtendedDocNode[]) {
+    for (const node of list) {
+      visible.push(node);
+      if (node.children && isExpanded(node.id)) visit(node.children);
+    }
+  }
+  visit(nodes);
+  return visible;
+}
+
+export function directoryTabStop(
+  visible: readonly ExtendedDocNode[],
+  focusedId: string | null,
+  selectedId: string | null,
+): string | null {
+  for (const id of [focusedId, selectedId]) {
+    if (id && visible.some((node) => node.id === id)) return id;
+  }
+  return visible[0]?.id ?? null;
+}
+
+export function canCreateChildFromDocument(record: {
+  effectivePermission: DocPermission;
+  isLocked: boolean;
+}): boolean {
+  return !record.isLocked && isAtLeastEdit(record.effectivePermission);
+}
+
+const actionButton =
+  "inline-flex min-h-8 min-w-8 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:opacity-50 md:min-h-6 md:min-w-6";
+
 export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   nodes,
   selectedDocId,
   currentUserId,
-  tags: _tags = [],
   canEditWorkspace = true,
+  currentUserRole,
+  isFiltered = false,
   onSelectDoc,
   onAddDoc,
+  onOpenTemplates,
+  creationUnavailable = false,
+  creationHint,
   onDuplicateDoc,
   isCreatingDoc = false,
   onMoveDoc,
@@ -146,535 +250,995 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   onOpenShare,
 }) => {
   const [isTeamSectionOpen, setIsTeamSectionOpen] = useState(true);
-  const [isPrivateSectionOpen, setIsPrivateSectionOpen] = useState(true);
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
-    // Default expand root nodes
-    return new Set(nodes.map((n) => n.id));
-  });
+  const [isRestrictedSectionOpen, setIsRestrictedSectionOpen] = useState(true);
+  const [expandedOverrides, setExpandedOverrides] = useState<
+    Record<string, boolean>
+  >({});
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [menuNodeId, setMenuNodeId] = useState<string | null>(null);
+  const [parentCheck, setParentCheck] = useState<{
+    key: string;
+    allowed: boolean;
+  } | null>(null);
+  const [pendingChildParent, setPendingChildParent] = useState<string | null>(
+    null,
+  );
+  const childCreating = useRef(false);
+  const currentSelection = useRef(selectedDocId);
+  currentSelection.current = selectedDocId;
+  const [renaming, setRenaming] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const renamingRef = useRef<HTMLInputElement>(null);
+  const renameSaving = useRef(false);
+  const renamingCancelled = useRef(false);
+  const lastSelectedDoc = useRef(selectedDocId);
   const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
-  const [dropPosition, setDropPosition] = useState<'inside' | 'top' | 'bottom' | null>(null);
-
-  // Rename state
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renamingTitle, setRenamingTitle] = useState<string>('');
-  const renameInputRef = useRef<HTMLInputElement>(null);
+  const [drop, setDrop] = useState<{
+    id: string;
+    position: DropPosition;
+  } | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  const mounted = useRef(false);
+  const sectionId = useId();
+  const teamNodes = nodes.filter((node) => !node.isRestricted);
+  const restrictedNodes = nodes.filter((node) => node.isRestricted);
+  const rootIds = new Set(nodes.map(({ id }) => id));
+  const activeAncestors = new Set(
+    (selectedDocId ? findNodeInTree(nodes, selectedDocId)?.treePath : "")
+      ?.split("/")
+      .filter(Boolean)
+      .filter((id) => id !== selectedDocId),
+  );
+  const isExpanded = (id: string) =>
+    expandedOverrides[id] ?? (activeAncestors.has(id) || rootIds.has(id));
+  const setExpanded = (id: string, expand: boolean) => {
+    setExpandedOverrides((prev) => ({ ...prev, [id]: expand }));
+  };
 
   useEffect(() => {
-    if (renamingId && renameInputRef.current) {
-      renameInputRef.current.focus();
-      renameInputRef.current.select();
-    }
-  }, [renamingId]);
-
-  const toggleExpand = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const handleStartRename = (node: ExtendedDocNode, e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    setRenamingId(node.id);
-    setRenamingTitle(node.title || '');
-  };
-
-  const handleFinishRename = (docId: string) => {
-    if (renamingTitle.trim()) {
-      onRenameDoc?.(docId, renamingTitle.trim());
-    }
-    setRenamingId(null);
-  };
-
-  const isDescendant = (node: ExtendedDocNode, targetId: string): boolean => {
-    return isDescendantNode(node, targetId);
-  };
-
-  const findNodeInList = (list: ExtendedDocNode[], id: string): ExtendedDocNode | null => {
-    return findNodeInTree(list, id);
-  };
-
-  const teamNodes = nodes.filter((n) => !n.isRestricted);
-  const privateNodes = nodes.filter((n) => n.isRestricted);
-
-  const getVisibleNodes = (): ExtendedDocNode[] => {
-    const list: ExtendedDocNode[] = [];
-    const walk = (nodesToWalk: ExtendedDocNode[]) => {
-      for (const n of nodesToWalk) {
-        list.push(n);
-        if (expandedIds.has(n.id) && n.children && (n.children as ExtendedDocNode[]).length > 0) {
-          walk(n.children as ExtendedDocNode[]);
-        }
-      }
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
     };
-    if (isTeamSectionOpen) walk(teamNodes);
-    if (isPrivateSectionOpen) walk(privateNodes);
-    return list;
-  };
+  }, []);
 
-  const handleNodeKeyDown = (node: ExtendedDocNode, e: React.KeyboardEvent) => {
-    if (renamingId) return;
-    const hasChildren = Boolean(node.children && (node.children as ExtendedDocNode[]).length > 0);
-    const isExpanded = expandedIds.has(node.id);
+  useEffect(() => {
+    if (!renaming) return;
+    renamingRef.current?.focus({ preventScroll: true });
+    renamingRef.current?.select();
+  }, [renaming?.id]);
 
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      if (hasChildren && !isExpanded) {
-        setExpandedIds((prev) => new Set(prev).add(node.id));
-      } else if (hasChildren && isExpanded) {
-        const firstChild = (node.children as ExtendedDocNode[])[0];
-        if (firstChild) {
-          const el = document.querySelector<HTMLElement>(`[data-doc-id="${firstChild.id}"]`);
-          el?.focus();
-        }
-      }
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      if (hasChildren && isExpanded) {
-        setExpandedIds((prev) => {
-          const next = new Set(prev);
-          next.delete(node.id);
-          return next;
-        });
-      } else if (node.parentId) {
-        const parentEl = document.querySelector<HTMLElement>(`[data-doc-id="${node.parentId}"]`);
-        parentEl?.focus();
-      }
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const visible = getVisibleNodes();
-      const idx = visible.findIndex((n) => n.id === node.id);
-      if (idx !== -1) {
-        const targetIdx = e.key === 'ArrowDown' ? Math.min(visible.length - 1, idx + 1) : Math.max(0, idx - 1);
-        const targetNode = visible[targetIdx];
-        if (targetNode) {
-          const el = document.querySelector<HTMLElement>(`[data-doc-id="${targetNode.id}"]`);
-          el?.focus();
-        }
-      }
-    } else if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onSelectDoc(node.id);
-    } else if (e.key === 'F2') {
-      e.preventDefault();
-      handleStartRename(node);
+  useEffect(() => {
+    if (selectedDocId === lastSelectedDoc.current || !selectedDocId) return;
+    lastSelectedDoc.current = selectedDocId;
+    const doc = findNodeInTree(nodes, selectedDocId);
+    if (!doc) return;
+    const ancestors = doc.treePath
+      .split("/")
+      .filter((id) => id && id !== selectedDocId);
+    if (ancestors.length) {
+      setExpandedOverrides((prev) => ({
+        ...prev,
+        ...Object.fromEntries(ancestors.map((id) => [id, true])),
+      }));
     }
-  };
-
-  const handleDragStart = (id: string, e: React.DragEvent) => {
-    e.stopPropagation();
-    setDraggedId(id);
-    e.dataTransfer.setData('text/plain', id);
-  };
-
-  const handleDragOver = (id: string, e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (draggedId === id) return;
-
-    if (draggedId) {
-      const draggedNode = findNodeInList(nodes, draggedId);
-      if (draggedNode && isDescendant(draggedNode, id)) {
-        return; // Prevent dragging into own subtree
-      }
-    }
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    const offsetY = e.clientY - rect.top;
-    const height = rect.height;
-
-    let position: 'inside' | 'top' | 'bottom' = 'inside';
-    if (offsetY < height * 0.25) {
-      position = 'top';
-    } else if (offsetY > height * 0.75) {
-      position = 'bottom';
+    if (
+      ancestors.length
+        ? restrictedNodes.some(({ id }) => id === ancestors[0])
+        : doc.isRestricted
+    ) {
+      setIsRestrictedSectionOpen(true);
     } else {
-      position = 'inside';
+      setIsTeamSectionOpen(true);
     }
+    setFocusedId(null);
+  }, [selectedDocId, nodes]);
 
-    setDragOverId(id);
-    setDropPosition(position);
-  };
+  const canWrite = canEditWorkspace && currentUserRole !== UserRole.VIEWER;
+  const isAdmin =
+    currentUserRole === UserRole.OWNER || currentUserRole === UserRole.ADMIN;
+  const ownLock = (lockedBy: string | null) =>
+    Boolean(
+      lockedBy &&
+      (lockedBy === currentUserId ||
+        (lockedBy === "user-current" && kbStore.getIsDemoMode())),
+    );
+  const permissionFor = (node: ExtendedDocNode) =>
+    kbStore.getDocEffectivePermission(node.id);
+  const mayEdit = (node: ExtendedDocNode) =>
+    canWrite && isAtLeastEdit(permissionFor(node));
+  const canModify = (node: ExtendedDocNode) => mayEdit(node) && !node.isLocked;
+  const isCreationPending = isCreatingDoc || Boolean(pendingChildParent);
+  const implicitParentAuthorization =
+    currentUserRole === UserRole.OWNER || kbStore.getIsDemoMode();
+  const canCheckParent =
+    canWrite &&
+    Boolean(onAddDoc && apiClient.getToken()) &&
+    !creationUnavailable &&
+    !implicitParentAuthorization;
+  const parentProbeId = menuNodeId || selectedDocId;
+  const probedParent = parentProbeId
+    ? findNodeInTree(nodes, parentProbeId)
+    : null;
+  const parentKey = (node: ExtendedDocNode) =>
+    JSON.stringify([
+      currentUserId,
+      currentUserRole,
+      node.workspaceId,
+      node.id,
+      node.updatedAt,
+    ]);
+  const probeKey =
+    probedParent && !probedParent.isLocked ? parentKey(probedParent) : null;
 
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.stopPropagation();
-    setDragOverId(null);
-    setDropPosition(null);
-  };
+  // The tree endpoint exposes visibility, not the exact editing ACL. Only request
+  // detail for an active page or an open row menu, never for the entire directory.
+  useEffect(() => {
+    if (!canCheckParent || !parentProbeId || !probeKey) return;
+    let active = true;
+    void apiClient
+      .getDocument(parentProbeId)
+      .then((record) => {
+        if (active && apiClient.getCurrentUser()?.id === currentUserId) {
+          setParentCheck({
+            key: probeKey,
+            allowed: canCreateChildFromDocument(record),
+          });
+        }
+      })
+      .catch(() => {
+        if (active) setParentCheck({ key: probeKey, allowed: false });
+      });
+    return () => {
+      active = false;
+    };
+  }, [canCheckParent, parentProbeId, probeKey, currentUserId]);
 
-  const handleDrop = (targetId: string, e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (draggedId && dropPosition) {
-      const dest = calculateDropDestination(nodes, draggedId, targetId, dropPosition);
-      if (dest) {
-        onMoveDoc?.(draggedId, dest.targetParentId, dest.prevDocId, dest.nextDocId);
+  const canOfferChild = (node: ExtendedDocNode) =>
+    Boolean(
+      onAddDoc &&
+      canModify(node) &&
+      (implicitParentAuthorization ||
+        (canCheckParent &&
+          parentCheck?.key === parentKey(node) &&
+          parentCheck.allowed)),
+    );
+  const canManageAcls = (node: ExtendedDocNode) =>
+    canModify(node) &&
+    canManageDocumentAcls(
+      permissionFor(node),
+      node.createdBy,
+      currentUserId,
+      false,
+    );
+  const canToggleLock = (node: ExtendedDocNode) =>
+    canWrite &&
+    (node.isLocked ? isAdmin || ownLock(node.lockedBy) : mayEdit(node));
+
+  // Tree rows do not include ACL levels. Check the existing detail route for a non-owner
+  // before mutating, without prefetching every document. Server authorization remains decisive.
+  const verifyWrite = async (
+    node: ExtendedDocNode,
+    operation: "edit" | "share" | "acl" | "unlock" = "edit",
+  ) => {
+    if (!canWrite) return false;
+    if (
+      apiClient.getToken() &&
+      currentUserRole &&
+      currentUserRole !== UserRole.OWNER &&
+      !kbStore.getIsDemoMode()
+    ) {
+      try {
+        const record = await apiClient.getDocument(node.id);
+        if (
+          !mounted.current ||
+          kbStore.getActiveWorkspace()?.id !== node.workspaceId ||
+          apiClient.getCurrentUser()?.id !== currentUserId
+        )
+          return false;
+        kbStore.setDocEffectivePermission(node.id, record.effectivePermission);
+        const permitted =
+          operation === "unlock"
+            ? record.isLocked && (isAdmin || ownLock(record.lockedBy))
+            : isAtLeastEdit(record.effectivePermission) &&
+              (operation === "share" || !record.isLocked) &&
+              (operation !== "acl" ||
+                canManageDocumentAcls(
+                  record.effectivePermission,
+                  record.createdBy,
+                  currentUserId,
+                  false,
+                ));
+        if (!permitted)
+          toast.error(
+            record.isLocked
+              ? "该页面已定稿，只能阅读"
+              : "当前账号只有页面阅读权限",
+          );
+        return permitted;
+      } catch (error) {
+        toast.error(formatApiErrorMessage(error, "无法确认页面权限，请重试"));
+        return false;
       }
     }
-    setDraggedId(null);
-    setDragOverId(null);
-    setDropPosition(null);
+    return operation === "unlock"
+      ? canToggleLock(node)
+      : operation === "share"
+        ? mayEdit(node)
+        : operation === "acl"
+          ? canManageAcls(node)
+          : canModify(node);
   };
 
-  const renderNode = (node: ExtendedDocNode, level = 0) => {
-    const isExpanded = expandedIds.has(node.id);
-    const isSelected = selectedDocId === node.id;
-    const hasChildren = Boolean(node.children && node.children.length > 0);
-    const isOver = dragOverId === node.id;
-    const isRenaming = renamingId === node.id;
+  const createChild = async (node: ExtendedDocNode) => {
+    if (
+      childCreating.current ||
+      isCreatingDoc ||
+      creationUnavailable ||
+      !onAddDoc ||
+      !canOfferChild(node)
+    )
+      return;
+    childCreating.current = true;
+    setPendingChildParent(node.id);
+    const previousSelection = currentSelection.current;
+    try {
+      if (
+        !(await verifyWrite(node)) ||
+        !mounted.current ||
+        previousSelection !== currentSelection.current
+      )
+        return;
+      setExpanded(node.id, true);
+      await onAddDoc(node.id);
+    } finally {
+      childCreating.current = false;
+      if (mounted.current) setPendingChildParent(null);
+    }
+  };
 
-    const isNodeLockedByMe = Boolean(
-      node.isLocked &&
-        (node.lockedBy === currentUserId ||
-          node.lockedBy === 'user-current' ||
-          (currentUserId && node.lockedBy === currentUserId))
+  const focusNode = (id: string) => {
+    setFocusedId(id);
+    rowRefs.current.get(id)?.focus();
+  };
+
+  const startRename = async (node: ExtendedDocNode) => {
+    if (!onRenameDoc || !canModify(node) || !(await verifyWrite(node))) return;
+    renamingCancelled.current = false;
+    setRenaming({ id: node.id, title: node.title || "" });
+  };
+
+  const finishRename = async (node: ExtendedDocNode, returnFocus: boolean) => {
+    if (
+      renamingCancelled.current ||
+      renameSaving.current ||
+      !renaming ||
+      renaming.id !== node.id
+    )
+      return;
+    const title = renaming.title.trim();
+    if (!title || title === node.title) {
+      setRenaming(null);
+    } else if (canModify(node)) {
+      renameSaving.current = true;
+      try {
+        const allowed = await verifyWrite(node);
+        if (!allowed) {
+          setRenaming(null);
+        } else {
+          const saved = await onRenameDoc?.(node.id, title);
+          if (saved === false) return;
+          setRenaming(null);
+        }
+      } catch (error) {
+        toast.error(formatApiErrorMessage(error, "保存名称失败，请重试"));
+        return;
+      } finally {
+        renameSaving.current = false;
+      }
+    } else {
+      setRenaming(null);
+    }
+    if (returnFocus) focusNode(node.id);
+  };
+
+  const moveTo = async (
+    source: ExtendedDocNode,
+    target: ExtendedDocNode,
+    position: DropPosition,
+  ) => {
+    if (isFiltered || !onMoveDoc || !canModify(source)) return;
+    const dest = calculateDropDestination(
+      nodes,
+      source.id,
+      target.id,
+      position,
     );
-    const isNodeLockedByOther = Boolean(node.isLocked && !isNodeLockedByMe);
+    if (!dest) return;
+    const parent = dest.targetParentId
+      ? findNodeInTree(nodes, dest.targetParentId)
+      : null;
+    if (
+      (dest.targetParentId && (!parent || !canModify(parent))) ||
+      !(await verifyWrite(source))
+    )
+      return;
+    if (parent && !(await verifyWrite(parent))) return;
+    onMoveDoc(source.id, dest.targetParentId, dest.prevDocId, dest.nextDocId);
+    if (position === "inside") setExpanded(target.id, true);
+  };
+
+  const siblingsOf = (node: ExtendedDocNode) => {
+    const attachedParent = node.parentId
+      ? findNodeInTree(nodes, node.parentId)
+      : null;
+    return (
+      attachedParent?.children ??
+      (node.isRestricted ? restrictedNodes : teamNodes)
+    );
+  };
+
+  const handleNodeKeyDown = (
+    node: ExtendedDocNode,
+    visible: readonly ExtendedDocNode[],
+    event: React.KeyboardEvent<HTMLDivElement>,
+  ) => {
+    if (
+      event.target !== event.currentTarget ||
+      event.nativeEvent.isComposing ||
+      event.defaultPrevented
+    )
+      return;
+    const hasChildren = Boolean(node.children?.length);
+    const expanded = isExpanded(node.id);
+    let target: string | undefined;
+    switch (event.key) {
+      case "ArrowRight":
+        if (hasChildren && !expanded) setExpanded(node.id, true);
+        else target = node.children?.[0]?.id;
+        break;
+      case "ArrowLeft":
+        if (hasChildren && expanded) setExpanded(node.id, false);
+        else if (
+          node.parentId &&
+          visible.some(({ id }) => id === node.parentId)
+        )
+          target = node.parentId;
+        break;
+      case "ArrowDown":
+      case "ArrowUp": {
+        const after = event.key === "ArrowDown";
+        if (event.altKey) {
+          if (!canModify(node) || !onMoveDoc || isFiltered) return;
+          const siblings = siblingsOf(node);
+          const sibling =
+            siblings[
+              siblings.findIndex(({ id }) => id === node.id) + (after ? 1 : -1)
+            ];
+          if (sibling) void moveTo(node, sibling, after ? "bottom" : "top");
+        } else {
+          const index = visible.findIndex(({ id }) => id === node.id);
+          target = visible[index + (after ? 1 : -1)]?.id;
+        }
+        break;
+      }
+      case "Home":
+        target = visible[0]?.id;
+        break;
+      case "End":
+        target = visible.at(-1)?.id;
+        break;
+      case "Enter":
+      case " ":
+        onSelectDoc(node.id);
+        break;
+      case "ContextMenu":
+        setMenuNodeId(node.id);
+        break;
+      case "F10":
+        if (!event.shiftKey) return;
+        setMenuNodeId(node.id);
+        break;
+      case "F2":
+        if (onRenameDoc && canModify(node)) void startRename(node);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (target) focusNode(target);
+  };
+
+  const clearDrag = () => {
+    setDraggedId(null);
+    setDrop(null);
+  };
+
+  const dropPositionAt = (
+    event: React.DragEvent<HTMLDivElement>,
+  ): DropPosition => {
+    const { top, height } = event.currentTarget.getBoundingClientRect();
+    const position = (event.clientY - top) / height;
+    return position < 0.25 ? "top" : position > 0.75 ? "bottom" : "inside";
+  };
+
+  const renderNode = (
+    node: ExtendedDocNode,
+    visible: readonly ExtendedDocNode[],
+    tabStop: string | null,
+    level = 0,
+  ) => {
+    const expanded = isExpanded(node.id);
+    const selected = selectedDocId === node.id;
+    const hasChildren = Boolean(node.children?.length);
+    const isRenaming = renaming?.id === node.id;
+    const editable = canModify(node);
+    const showChildAction = selected && !isRenaming && canOfferChild(node);
+    const title = node.title || "无标题文稿";
+    const dropHere = drop?.id === node.id ? drop.position : null;
+    const siblings = siblingsOf(node);
+    const index = siblings.findIndex(({ id }) => id === node.id);
+    const previous = index > 0 ? siblings[index - 1] : undefined;
+    const next = index >= 0 ? siblings[index + 1] : undefined;
+    const actionsTabIndex = tabStop === node.id ? 0 : -1;
+
+    const confirmMove = (event: React.DragEvent<HTMLDivElement>) => {
+      if (!draggedId || !onMoveDoc || isFiltered) return null;
+      const position = dropPositionAt(event);
+      const source = findNodeInTree(nodes, draggedId);
+      const dest = calculateDropDestination(
+        nodes,
+        draggedId,
+        node.id,
+        position,
+      );
+      if (!source || !dest || !canModify(source)) return null;
+      const parent = dest.targetParentId
+        ? findNodeInTree(nodes, dest.targetParentId)
+        : null;
+      if (dest.targetParentId && (!parent || !canModify(parent))) return null;
+      return { source, position };
+    };
 
     return (
-      <div key={node.id} className="relative select-none text-sm font-normal">
-        {/* Drop indicator top */}
-        {isOver && dropPosition === 'top' && (
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-[var(--nt-accent)] shadow-[0_0_8px_var(--nt-accent-border)] rounded-full z-10 flex items-center justify-between pointer-events-none">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--nt-accent)] -ml-0.5" />
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--nt-accent)] -mr-0.5" />
-          </div>
-        )}
-
+      <div
+        key={node.id}
+        role="treeitem"
+        aria-label={[
+          title,
+          node.isRestricted && "受限页面",
+          node.isLocked && "定稿只读",
+        ]
+          .filter(Boolean)
+          .join("，")}
+        aria-level={level + 1}
+        aria-expanded={hasChildren ? expanded : undefined}
+        aria-selected={selected}
+        tabIndex={tabStop === node.id ? 0 : -1}
+        data-doc-id={node.id}
+        ref={(element) => {
+          if (element) rowRefs.current.set(node.id, element);
+          else rowRefs.current.delete(node.id);
+        }}
+        onFocus={(event) => {
+          if (event.target === event.currentTarget) setFocusedId(node.id);
+        }}
+        onKeyDown={(event) => handleNodeKeyDown(node, visible, event)}
+        className="min-w-0 outline-none [&:focus-visible>div:first-child]:ring-2 [&:focus-visible>div:first-child]:ring-inset [&:focus-visible>div:first-child]:ring-accent/50"
+      >
         <div
-          role="treeitem"
-          aria-level={level + 1}
-          aria-expanded={hasChildren ? isExpanded : undefined}
-          aria-selected={isSelected}
-          tabIndex={isSelected ? 0 : -1}
-          data-doc-id={node.id}
-          onKeyDown={(e) => handleNodeKeyDown(node, e)}
-          draggable={!isRenaming && !isNodeLockedByOther}
-          onDragStart={(e) => handleDragStart(node.id, e)}
-          onDragOver={(e) => handleDragOver(node.id, e)}
-          onDragLeave={handleDragLeave}
-          onDrop={(e) => handleDrop(node.id, e)}
-          onClick={() => {
-            if (!isRenaming) onSelectDoc(node.id);
+          draggable={Boolean(
+            onMoveDoc && !isFiltered && !isRenaming && editable,
+          )}
+          onDragStart={(event) => {
+            if (!editable || isFiltered || isRenaming || !onMoveDoc) {
+              event.preventDefault();
+              return;
+            }
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", node.id);
+            setDraggedId(node.id);
           }}
-          onDoubleClick={(e) => handleStartRename(node, e)}
-          style={{ paddingLeft: `${level * 12 + 6}px` }}
-          className={`nt-tree-row group relative flex w-full min-w-0 items-center pr-2 py-1.5 my-0.5 cursor-pointer rounded-[6px] text-[12.5px] transition-colors duration-150 outline-none ${
-            isSelected
-              ? 'is-selected'
-              : 'text-[var(--nt-muted)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-ink)]'
-          } ${isOver && dropPosition === 'inside' ? 'outline outline-2 outline-[var(--nt-accent)] bg-[var(--nt-accent-soft)]' : ''}`}
+          onDragEnd={clearDrag}
+          onDragLeave={(event) => {
+            if (
+              !(event.relatedTarget instanceof Node) ||
+              !event.currentTarget.contains(event.relatedTarget)
+            )
+              setDrop(null);
+          }}
+          onDragOver={(event) => {
+            const move = confirmMove(event);
+            if (!move) {
+              setDrop(null);
+              return;
+            }
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            setDrop({ id: node.id, position: move.position });
+          }}
+          onDrop={(event) => {
+            const move = confirmMove(event);
+            if (move) {
+              event.preventDefault();
+              void moveTo(move.source, node, move.position);
+            }
+            clearDrag();
+          }}
+          onClick={(event) => {
+            if (!isRenaming && !event.defaultPrevented) {
+              setFocusedId(node.id);
+              onSelectDoc(node.id);
+            }
+          }}
+          onDoubleClick={(event) => {
+            if (
+              !editable ||
+              isRenaming ||
+              (event.target as HTMLElement).closest("button,input")
+            )
+              return;
+            void startRename(node);
+          }}
+          style={{ paddingInlineStart: `${Math.min(level, 6) * 11 + 5}px` }}
+          className={cn(
+            "nt-tree-row group relative flex min-h-10 min-w-0 cursor-pointer items-center gap-1 rounded-md pr-1 text-[13px] text-ink-muted transition-colors hover:bg-hover hover:text-ink md:min-h-8",
+            selected && "is-selected font-medium text-ink",
+            dropHere === "inside" &&
+              "ring-1 ring-inset ring-accent bg-accent-soft",
+          )}
         >
-          {/* Collapse/Expand Toggle */}
-          <button
-            type="button"
-            aria-label={isExpanded ? '收起子页面' : '展开子页面'}
-            onClick={(e) => toggleExpand(node.id, e)}
-            className={`w-4 h-4 mr-0.5 flex shrink-0 items-center justify-center text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] rounded ${
-              hasChildren ? 'visible' : 'invisible'
-            }`}
-          >
-            {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          </button>
-
-          {/* Monochrome Node Icon / Geometric Emblem */}
-          <span className="mr-1.5 flex items-center justify-center flex-shrink-0 w-4 h-4 text-[var(--nt-subtle)] group-hover:text-[var(--nt-ink)]">
-            {node.icon && node.icon !== '📄' ? (
-              <DocEmblemIcon
-                icon={node.icon}
-                size={13.5}
-                className={isSelected ? 'text-[var(--nt-accent)]' : 'text-[var(--nt-muted)]'}
-              />
-            ) : hasChildren ? (
-              isExpanded ? (
-                <FolderOpen size={13.5} strokeWidth={1.5} className="text-[var(--nt-muted)]" />
+          {(dropHere === "top" || dropHere === "bottom") && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-accent",
+                dropHere === "top" ? "top-0" : "bottom-0",
+              )}
+            />
+          )}
+          {hasChildren ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={expanded ? "收起子页面" : "展开子页面"}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                event.stopPropagation();
+                focusNode(node.id);
+                setExpanded(node.id, !expanded);
+              }}
+              className={cn(actionButton, "min-w-6 md:min-w-5")}
+            >
+              {expanded ? (
+                <ChevronDown size={13} aria-hidden="true" />
               ) : (
-                <Folder size={13.5} strokeWidth={1.5} className="text-[var(--nt-subtle)]" />
+                <ChevronRight size={13} aria-hidden="true" />
+              )}
+            </button>
+          ) : (
+            <span aria-hidden="true" className="w-6 shrink-0 md:w-5" />
+          )}
+          <span
+            aria-hidden="true"
+            className={cn(
+              "grid h-4 w-4 shrink-0 place-items-center",
+              selected ? "text-accent" : "text-ink-muted",
+            )}
+          >
+            {node.icon && node.icon !== "📄" ? (
+              <DocEmblemIcon icon={node.icon} size={14} />
+            ) : hasChildren ? (
+              expanded ? (
+                <FolderOpen size={14} />
+              ) : (
+                <Folder size={14} />
               )
             ) : (
-              <FileText size={13.5} strokeWidth={1.5} className={isSelected ? 'text-[var(--nt-accent)]' : 'text-[var(--nt-subtle)]'} />
+              <FileText size={14} />
             )}
           </span>
 
-          {/* Title or Inline Rename Input */}
           {isRenaming ? (
             <input
-              ref={renameInputRef}
-              type="text"
-              value={renamingTitle}
-              onChange={(e) => setRenamingTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                if (e.key === 'Enter') handleFinishRename(node.id);
-                if (e.key === 'Escape') setRenamingId(null);
+              ref={renamingRef}
+              aria-label="页面名称"
+              value={renaming.title}
+              onChange={(event) =>
+                setRenaming({ id: node.id, title: event.target.value })
+              }
+              onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229)
+                  return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void finishRename(node, true);
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  renamingCancelled.current = true;
+                  setRenaming(null);
+                  focusNode(node.id);
+                }
               }}
-              onBlur={() => handleFinishRename(node.id)}
-              className="nt-input flex-1 px-1.5 py-0.5 text-xs min-w-0"
+              onBlur={() => void finishRename(node, false)}
+              className="nt-input h-7 min-w-0 flex-1 px-1.5 text-xs"
             />
           ) : (
-            <span
-              className="truncate flex-1 text-[12.5px] min-w-0"
-              title={node.title || '无标题文稿'}
-            >
-              {node.title || '无标题文稿'}
+            <span title={title} className="min-w-0 flex-1 truncate">
+              {title}
             </span>
           )}
 
-          {/* Subtle Monochrome Indicators: Restricted, Favorite & Lock */}
-          <div className="flex items-center gap-1 ml-1 flex-shrink-0">
-            {node.isRestricted && (
-              <span title="私人草稿（仅自己可见）" className="flex items-center">
-                <Shield size={10.5} className="text-[var(--nt-subtle)]" />
-              </span>
-            )}
-            {node.isFavorite && (
-              <Star size={10.5} className="text-[var(--nt-accent)] fill-[var(--nt-accent)] opacity-80" />
-            )}
-            {node.isLocked && (
-              <span
-                title={
-                  isNodeLockedByMe
-                    ? '已定稿锁定（我）'
-                    : '已定稿锁定'
-                }
-                className="flex items-center"
-              >
-                <Lock size={10.5} className="text-[var(--nt-accent)]" />
-              </span>
-            )}
-          </div>
-
-          {/* Hover Quick Actions */}
-          <div
-            className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 ml-1 flex-shrink-0"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              aria-label="新建子页面"
-              title="新建子页面"
-              disabled={isCreatingDoc}
-              onClick={(e) => {
-                e.stopPropagation();
-                onAddDoc?.(node.id);
-                setExpandedIds((prev) => new Set(prev).add(node.id));
-              }}
-              className="p-0.5 hover:bg-hover rounded text-ink-subtle hover:text-ink"
+          {node.isLocked && (
+            <span
+              title="定稿只读（与核验状态独立）"
+              className="shrink-0 text-ink-muted"
             >
-              <Plus size={13} />
-            </button>
+              <Lock size={12} aria-hidden="true" />
+            </span>
+          )}
+          {node.isRestricted && (
+            <span
+              title="受限页面，仅授权成员可访问"
+              className="shrink-0 text-ink-muted"
+            >
+              <Shield size={12} aria-hidden="true" />
+            </span>
+          )}
 
-            <DropdownMenu>
+          <div
+            className="hidden group-hover:flex group-focus-within:flex shrink-0 max-md:flex"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <DropdownMenu
+              open={menuNodeId === node.id}
+              onOpenChange={(open) => setMenuNodeId(open ? node.id : null)}
+            >
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
+                  tabIndex={actionsTabIndex}
                   aria-label="页面操作菜单"
-                  title="操作菜单"
-                  onClick={(e) => e.stopPropagation()}
-                  className="p-0.5 hover:bg-hover rounded text-ink-subtle hover:text-ink"
+                  title="页面操作菜单"
+                  className={actionButton}
                 >
-                  <MoreHorizontal size={13} />
+                  <MoreHorizontal size={15} aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="right" className="w-52">
-                <DropdownMenuLabel className="truncate font-medium normal-case tracking-normal text-ink-muted">
-                  {node.title || '无标题文稿'}
+              <DropdownMenuContent
+                align="start"
+                className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-56 max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto"
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  if (
+                    !document.querySelector(
+                      '[role="dialog"][data-state="open"]',
+                    ) &&
+                    rowRefs.current.get(node.id)?.isConnected
+                  ) {
+                    focusNode(node.id);
+                  }
+                }}
+              >
+                <DropdownMenuLabel className="whitespace-normal break-words text-xs font-medium normal-case tracking-normal">
+                  {title}
                 </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => onToggleFavorite?.(node.id)}>
-                  <Star
-                    size={13}
-                    className={node.isFavorite ? 'text-accent fill-accent' : 'text-ink-subtle'}
-                  />
-                  <span>{node.isFavorite ? '取消星标收藏' : '加入星标收藏'}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleStartRename(node)}>
-                  <Edit2 size={13} className="text-ink-subtle" />
-                  <span>重命名 (F2)</span>
-                </DropdownMenuItem>
+                {onToggleFavorite && (
+                  <DropdownMenuItem onSelect={() => onToggleFavorite(node.id)}>
+                    <Star
+                      size={13}
+                      className={
+                        node.isFavorite
+                          ? "fill-accent text-accent"
+                          : "text-ink-muted"
+                      }
+                      aria-hidden="true"
+                    />
+                    {node.isFavorite ? "取消星标收藏" : "加入星标收藏"}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onSelect={async () => {
-                    const url = `${window.location.origin}/?docId=${encodeURIComponent(node.id)}`;
-                    const copied = await copyTextToClipboard(url);
-                    if (copied) {
-                      toast.success('已复制页面链接');
-                    } else {
-                      toast.error('复制失败：请检查浏览器剪贴板权限或复制地址栏链接');
-                    }
+                    const url = `${window.location.origin}${buildWorkspacePath(node.workspaceId, node.id)}`;
+                    if (await copyTextToClipboard(url))
+                      toast.success("已复制页面链接");
+                    else
+                      toast.error(
+                        "复制失败：请检查浏览器剪贴板权限或复制地址栏链接",
+                      );
                   }}
                 >
-                  <Copy size={13} className="text-ink-subtle" />
-                  <span>复制页面链接</span>
+                  <Copy size={13} aria-hidden="true" />
+                  复制页面链接
                 </DropdownMenuItem>
-                {canEditWorkspace && onDuplicateDoc && (
-                  <DropdownMenuItem onSelect={() => onDuplicateDoc(node.id)}>
-                    <CopyPlus size={13} className="text-ink-subtle" />
-                    <span>复制为新页面</span>
+                {(editable ||
+                  (mayEdit(node) && onOpenShare) ||
+                  (canToggleLock(node) && onToggleLock)) && (
+                  <DropdownMenuSeparator />
+                )}
+                {editable && onRenameDoc && (
+                  <DropdownMenuItem onSelect={() => void startRename(node)}>
+                    <Edit2 size={13} aria-hidden="true" />
+                    重命名
+                    <kbd className="ml-auto font-mono text-xs text-ink-muted">
+                      F2
+                    </kbd>
                   </DropdownMenuItem>
                 )}
-                <DropdownMenuItem onSelect={() => onOpenShare?.(node.id)}>
-                  <Share2 size={13} className="text-ink-subtle" />
-                  <span>外链分享与权限</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onToggleRestricted?.(node.id)}>
-                  <Shield
-                    size={13}
-                    className={node.isRestricted ? 'text-accent' : 'text-ink-subtle'}
-                  />
-                  <span>
-                    {node.isRestricted ? '取消受限页面（按空间成员）' : '设为受限页面（仅白名单）'}
-                  </span>
-                </DropdownMenuItem>
-                {node.isLocked ? (
-                  isNodeLockedByMe ? (
+                {!showChildAction && canOfferChild(node) && (
+                  <DropdownMenuItem
+                    disabled={isCreationPending || creationUnavailable}
+                    onSelect={() => void createChild(node)}
+                  >
+                    <CornerDownRight size={13} aria-hidden="true" />
+                    新建子文档
+                  </DropdownMenuItem>
+                )}
+                {mayEdit(node) && onDuplicateDoc && (
+                  <DropdownMenuItem
+                    disabled={isCreatingDoc}
+                    onSelect={async () => {
+                      const parent = node.parentId
+                        ? findNodeInTree(nodes, node.parentId)
+                        : null;
+                      if (parent && !(await verifyWrite(parent))) return;
+                      onDuplicateDoc(node.id);
+                    }}
+                  >
+                    <CopyPlus size={13} aria-hidden="true" />
+                    复制为新页面
+                  </DropdownMenuItem>
+                )}
+                {mayEdit(node) && onOpenShare && (
+                  <DropdownMenuItem
+                    onSelect={async () => {
+                      if (await verifyWrite(node, "share"))
+                        onOpenShare(node.id);
+                    }}
+                  >
+                    <Share2 size={13} aria-hidden="true" />
+                    分享与页面权限
+                  </DropdownMenuItem>
+                )}
+                {canManageAcls(node) && onToggleRestricted && (
+                  <DropdownMenuItem
+                    onSelect={async () => {
+                      if (await verifyWrite(node, "acl"))
+                        onToggleRestricted(node.id);
+                    }}
+                  >
+                    <Shield size={13} aria-hidden="true" />
+                    {node.isRestricted ? "按空间角色开放" : "设为受限页面"}
+                  </DropdownMenuItem>
+                )}
+                {canToggleLock(node) && onToggleLock && (
+                  <DropdownMenuItem
+                    onSelect={async () => {
+                      if (
+                        await verifyWrite(
+                          node,
+                          node.isLocked ? "unlock" : "edit",
+                        )
+                      )
+                        onToggleLock(node.id);
+                    }}
+                  >
+                    {node.isLocked ? (
+                      <Unlock size={13} aria-hidden="true" />
+                    ) : (
+                      <Lock size={13} aria-hidden="true" />
+                    )}
+                    {node.isLocked ? "解除定稿锁定" : "设为定稿只读"}
+                  </DropdownMenuItem>
+                )}
+                {!isFiltered && editable && onMoveDoc && (previous || next) && (
+                  <>
                     <DropdownMenuItem
-                      onSelect={() => onToggleLock?.(node.id)}
-                      className="text-accent"
+                      disabled={!previous}
+                      onSelect={() =>
+                        previous && void moveTo(node, previous, "top")
+                      }
                     >
-                      <Unlock size={13} className="text-accent" />
-                      <span>解除定稿锁定</span>
+                      <ArrowUp size={13} aria-hidden="true" />
+                      向上移动
                     </DropdownMenuItem>
-                  ) : (
-                    <DropdownMenuItem disabled>
-                      <Lock size={13} className="text-rose-500" />
-                      <span>已定稿锁定（只读保护中）</span>
+                    <DropdownMenuItem
+                      disabled={!next}
+                      onSelect={() => next && void moveTo(node, next, "bottom")}
+                    >
+                      <ArrowDown size={13} aria-hidden="true" />
+                      向下移动
                     </DropdownMenuItem>
-                  )
-                ) : (
-                  <DropdownMenuItem onSelect={() => onToggleLock?.(node.id)}>
-                    <Lock size={13} className="text-ink-subtle" />
-                    <span>定稿治理锁定</span>
-                  </DropdownMenuItem>
+                  </>
                 )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={isNodeLockedByOther}
-                  onSelect={() => {
-                    if (isNodeLockedByOther) {
-                      toast.error('该文档已定稿锁定，暂不可移入回收站');
-                      return;
-                    }
-                    onDeleteDoc?.(node.id);
-                  }}
-                  className="text-rose-600 dark:text-rose-400"
-                >
-                  <Trash2 size={13} />
-                  <span>移入回收站</span>
-                </DropdownMenuItem>
+                {editable && onDeleteDoc && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={async () => {
+                        if (await verifyWrite(node)) onDeleteDoc(node.id);
+                      }}
+                      className="text-rose-700 dark:text-rose-300"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                      移入回收站
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </div>
-
-        {/* Drop indicator bottom */}
-        {isOver && dropPosition === 'bottom' && (
-          <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--nt-accent)] shadow-[0_0_8px_var(--nt-accent-border)] rounded-full z-10 flex items-center justify-between pointer-events-none">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--nt-accent)] -ml-0.5" />
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--nt-accent)] -mr-0.5" />
+        {showChildAction && (
+          <div
+            className="min-w-0"
+            style={{ paddingInlineStart: `${Math.min(level, 5) * 11 + 28}px` }}
+          >
+            <button
+              type="button"
+              disabled={isCreationPending || creationUnavailable}
+              aria-label="新建子文档"
+              title={`在《${title}》下新建子文档`}
+              aria-busy={pendingChildParent === node.id}
+              onClick={() => void createChild(node)}
+              className="nt-focus inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-accent hover:bg-accent-soft disabled:opacity-50"
+            >
+              <CornerDownRight size={13} aria-hidden="true" />
+              <span>
+                {pendingChildParent === node.id ? "新建中…" : "新建子文档"}
+              </span>
+            </button>
           </div>
         )}
-
-        {/* Children Render with Smooth CSS Grid Transition and Vertical Connector Guide Lines */}
-        {hasChildren && (
-          <div
-            role="group"
-            className={`grid transition-all duration-200 ease-in-out ${
-              isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-            }`}
-          >
-            <div className="overflow-hidden min-w-0 w-full flex flex-col relative">
-              {/* Vertical connector guide line for nested children */}
-              <div
-                className="absolute top-0 bottom-1 border-l border-[var(--nt-line)] pointer-events-none"
-                style={{ left: `${level * 12 + 13}px` }}
-              />
-              {(node.children as ExtendedDocNode[]).map((child) => renderNode(child, level + 1))}
-            </div>
+        {expanded && hasChildren && (
+          <div role="group" className="relative min-w-0 py-0.5">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 border-l border-line"
+              style={{ insetInlineStart: `${Math.min(level, 5) * 11 + 16}px` }}
+            />
+            {node.children!.map((child) =>
+              renderNode(child, visible, tabStop, level + 1),
+            )}
           </div>
         )}
       </div>
     );
   };
 
+  const renderSection = (
+    items: ExtendedDocNode[],
+    expanded: boolean,
+    setOpen: (open: boolean) => void,
+    restricted: boolean,
+  ) => {
+    const id = `${sectionId}-${restricted ? "restricted" : "team"}`;
+    const label = restricted ? "受限页面" : "知识库目录";
+    const visible = visibleTreeNodes(items, isExpanded);
+    const tabStop = directoryTabStop(visible, focusedId, selectedDocId);
+    return (
+      <section aria-label={label} className="min-w-0">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-0.5 px-1">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={id}
+            onClick={() => setOpen(!expanded)}
+            className="nt-focus flex min-h-9 shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink hover:bg-hover"
+          >
+            {expanded ? (
+              <ChevronDown size={12} aria-hidden="true" />
+            ) : (
+              <ChevronRight size={12} aria-hidden="true" />
+            )}
+            {label}
+          </button>
+          {!restricted && canWrite && onAddDoc && (
+            <div className="ml-auto inline-flex shrink-0 items-stretch rounded-md border border-accent-border bg-accent-soft text-accent">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setOpen(true);
+                  void onAddDoc(null);
+                }}
+                aria-label="新建文档"
+                aria-busy={isCreatingDoc && !pendingChildParent}
+                disabled={isCreationPending || creationUnavailable}
+                className="h-8 gap-1 rounded-l-md rounded-r-none px-1.5 text-xs font-medium text-accent hover:bg-active"
+              >
+                <Plus size={13} aria-hidden="true" />
+                {isCreatingDoc && !pendingChildParent ? "新建中…" : "新建文档"}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="更多新建选项"
+                    disabled={isCreationPending || creationUnavailable}
+                    className="h-8 w-7 rounded-l-none rounded-r-md border-l border-accent-border text-accent hover:bg-active"
+                  >
+                    <ChevronDown size={12} aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-56 max-w-[calc(100vw-16px)]"
+                >
+                  {onOpenTemplates && (
+                    <DropdownMenuItem
+                      aria-label="从模板新建"
+                      onSelect={onOpenTemplates}
+                    >
+                      <LayoutTemplate size={14} aria-hidden="true" />
+                      <span className="flex flex-col">
+                        <span>从模板新建</span>
+                        <span className="text-xs text-ink-muted">
+                          含 Markdown 导入
+                        </span>
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setIsRestrictedSectionOpen(true);
+                      void onAddDoc(null, true);
+                    }}
+                  >
+                    <Shield size={14} aria-hidden="true" />
+                    新建受限页面
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+        </div>
+        {!restricted && creationHint && (
+          <div className="px-2 pb-1 text-xs leading-relaxed text-ink-muted">
+            {creationHint}
+          </div>
+        )}
+        <div id={id} hidden={!expanded} className="mt-0.5">
+          {expanded &&
+            (items.length > 0 ? (
+              <div
+                role="tree"
+                aria-label={`${label}树`}
+                className="space-y-0.5"
+              >
+                {items.map((node) => renderNode(node, visible, tabStop))}
+              </div>
+            ) : (
+              <p className="pl-6 pt-1.5 text-xs text-ink-muted">
+                {isFiltered
+                  ? "此分组未匹配所选标签"
+                  : restricted
+                    ? "暂无可见的受限页面"
+                    : "暂无团队文档"}
+              </p>
+            ))}
+        </div>
+      </section>
+    );
+  };
+
   return (
-    <div role="tree" aria-label="知识库目录树" className="flex w-full min-w-0 flex-col space-y-3 py-1">
-      {/* 1. Team Knowledge Bases Section */}
-      <div role="group" aria-label="团队文档" className="flex flex-col">
-        <div className="flex items-center justify-between px-1.5 py-1 text-[10.5px] font-medium text-[var(--nt-subtle)] uppercase tracking-widest group">
-          <button
-            type="button"
-            onClick={() => setIsTeamSectionOpen((prev) => !prev)}
-            className="flex items-center gap-1 hover:text-[var(--nt-ink)] transition-colors"
-          >
-            {isTeamSectionOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-            <span>知识库目录</span>
-            <span className="font-mono-tabular text-[10px] opacity-80">({teamNodes.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onAddDoc?.(null, false)}
-            className="hover:text-[var(--nt-ink)] text-[var(--nt-subtle)] p-0.5 rounded hover:bg-[var(--nt-hover)] opacity-70 group-hover:opacity-100 transition-opacity"
-            title="新建团队文档"
-          >
-            <Plus size={13} />
-          </button>
-        </div>
-
-        {isTeamSectionOpen && (
-          <div className="flex flex-col space-y-0.5 mt-0.5">
-            {teamNodes.length === 0 ? (
-              <div className="text-[11px] text-[var(--nt-subtle)] px-3 py-2 text-center bg-[var(--nt-surface)] rounded-md border border-dashed border-[var(--nt-line)] mx-1">
-                暂无团队文档
-              </div>
-            ) : (
-              teamNodes.map((node) => renderNode(node, 0))
-            )}
-          </div>
+    <div className="flex min-w-0 flex-col gap-3 pb-1">
+      {renderSection(teamNodes, isTeamSectionOpen, setIsTeamSectionOpen, false)}
+      {(restrictedNodes.length > 0 || canWrite) &&
+        renderSection(
+          restrictedNodes,
+          isRestrictedSectionOpen,
+          setIsRestrictedSectionOpen,
+          true,
         )}
-      </div>
-
-      {/* 2. Private & Drafts Section */}
-      <div role="group" aria-label="我的私人草稿" className="flex flex-col">
-        <div className="flex items-center justify-between px-1.5 py-1 text-[10.5px] font-medium text-[var(--nt-subtle)] uppercase tracking-widest group">
-          <button
-            type="button"
-            onClick={() => setIsPrivateSectionOpen((prev) => !prev)}
-            className="flex items-center gap-1 hover:text-[var(--nt-ink)] transition-colors"
-          >
-            {isPrivateSectionOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-            <span>私人草稿</span>
-            <span className="font-mono-tabular text-[10px] opacity-80">({privateNodes.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onAddDoc?.(null, true)}
-            className="hover:text-[var(--nt-ink)] text-[var(--nt-subtle)] p-0.5 rounded hover:bg-[var(--nt-hover)] opacity-70 group-hover:opacity-100 transition-opacity"
-            title="新建私人草稿 (仅自己可见)"
-          >
-            <Plus size={13} />
-          </button>
-        </div>
-
-        {isPrivateSectionOpen && (
-          <div className="flex flex-col space-y-0.5 mt-0.5">
-            {privateNodes.length === 0 ? (
-              <div className="text-[11px] text-[var(--nt-subtle)] px-3 py-1.5 text-center">
-                暂无私人草稿
-              </div>
-            ) : (
-              privateNodes.map((node) => renderNode(node, 0))
-            )}
-          </div>
-        )}
-      </div>
-
     </div>
   );
 };

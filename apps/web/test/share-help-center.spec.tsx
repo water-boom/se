@@ -233,7 +233,7 @@ describe('KB Help-Center Reader & Governance Increments', () => {
     ];
 
     const summary = computeKnowledgeHealth(docs, 30, now);
-    expect(summary.authorityRatio).toBe(50);
+    expect(summary.lockRatio).toBe(50);
     expect(summary.staleDocs.map((d) => d.id)).toEqual(['d-stale']);
     expect(summary.untaggedDocs.map((d) => d.id)).toEqual(['d-stale']);
 
@@ -310,7 +310,7 @@ describe('KB Help-Center Reader & Governance Increments', () => {
       </TooltipProvider>,
     );
     expect(html).toContain('知识库健康度');
-    expect(html).toContain('待复核 &gt;30天');
+    expect(html).toContain('超 30 天未更新');
     expect(html).toContain('未归类标签');
     expect(html).toContain('浏览资料');
   });

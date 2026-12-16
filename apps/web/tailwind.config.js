@@ -14,6 +14,8 @@ export default {
           muted: 'rgb(var(--nt-muted-rgb) / <alpha-value>)',
           subtle: 'rgb(var(--nt-subtle-rgb) / <alpha-value>)',
         },
+        control: 'var(--nt-control)',
+        focus: 'var(--nt-focus)',
         line: {
           DEFAULT: 'var(--nt-line)',
           strong: 'var(--nt-line-strong)',
@@ -29,23 +31,13 @@ export default {
         status: {
           ready: 'rgb(var(--nt-status-ready-rgb) / <alpha-value>)',
           wip: 'rgb(var(--nt-status-wip-rgb) / <alpha-value>)',
+          danger: 'rgb(var(--nt-status-danger-rgb) / <alpha-value>)',
         },
         hover: 'var(--nt-hover)',
         active: 'var(--nt-active)',
       },
       fontFamily: {
-        sans: [
-          'ui-sans-serif',
-          'system-ui',
-          '-apple-system',
-          'BlinkMacSystemFont',
-          '"Segoe UI"',
-          'Roboto',
-          '"PingFang SC"',
-          '"Hiragino Sans GB"',
-          '"Microsoft YaHei"',
-          'sans-serif',
-        ],
+        sans: ['var(--nt-font-ui)'],
         serif: [
           '"Newsreader"',
           '"Noto Serif SC"',
@@ -55,14 +47,7 @@ export default {
           '"Noto Serif CJK SC"',
           'serif',
         ],
-        mono: [
-          '"JetBrains Mono"',
-          'ui-monospace',
-          'SFMono-Regular',
-          'Menlo',
-          'Consolas',
-          'monospace',
-        ],
+        mono: ['var(--nt-font-mono)'],
       },
       boxShadow: {
         ambient: 'var(--nt-shadow-ambient)',

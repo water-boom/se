@@ -19,6 +19,7 @@ import {
 } from '@syncnote/shared';
 import { apiClient, ApiRequestError } from './apiClient';
 import { isDemoEnabled } from '../config/demo';
+import { isUnavailableRouteError, type WorkspaceLoadResult } from './workspaceNavigation';
 import { clearAttachmentUrlCache } from './attachmentUrlCache';
 import { createDemoTree, createDemoWorkspace, DEFAULT_DEMO_TAGS } from './demoSeed';
 import {
@@ -492,6 +493,10 @@ export class KnowledgeBaseStore {
   private lastError: string | null = null;
   private sessionGeneration = 0;
   private initPromise: Promise<void> | null = null;
+  private workspaceListLoaded = false;
+  private workspaceSelectionGeneration = 0;
+  private loadedWorkspaceId: string | null = null;
+  private workspaceLoad: { id: string; promise: Promise<WorkspaceLoadResult> } | null = null;
   private titleUpdates = new Map<string, Promise<void>>();
   private documentSaveBarriers = new Map<string, () => Promise<void>>();
   private tree: ExtendedDocNode[] = [];
@@ -515,6 +520,9 @@ export class KnowledgeBaseStore {
     this.documentSaveBarriers.clear();
     clearAttachmentUrlCache();
     this.initPromise = null;
+    this.workspaceListLoaded = false;
+    this.loadedWorkspaceId = null;
+    this.workspaceLoad = null;
     this.storageUserId = userId;
     this.isDemoMode = isDemoEnabled && userId === 'user-demo';
     this.lastError = null;
@@ -544,6 +552,9 @@ export class KnowledgeBaseStore {
     this.isDemoMode = false;
     this.lastError = null;
     this.initPromise = null;
+    this.workspaceListLoaded = false;
+    this.loadedWorkspaceId = null;
+    this.workspaceLoad = null;
     this.effectivePermissions = {};
   }
 
@@ -649,18 +660,20 @@ export class KnowledgeBaseStore {
     return this.isDemoMode ? '' : apiClient.getToken();
   }
 
-  public init(): Promise<void> {
+  public init({ loadActiveWorkspace = true } = {}): Promise<void> {
     if (this.initPromise) return this.initPromise;
     const generation = this.sessionGeneration;
-    const task = this.initialize(generation);
+    const task = this.initialize(generation, loadActiveWorkspace);
     this.initPromise = task;
     void task.finally(() => { if (this.initPromise === task) this.initPromise = null; });
     return task;
   }
 
-  private async initialize(generation: number): Promise<void> {
+  private async initialize(generation: number, loadActiveWorkspace: boolean): Promise<void> {
     if (this.isDemoMode) {
       this.seedDemoWorkspaceIfEmpty();
+      this.workspaceListLoaded = true;
+      this.loadedWorkspaceId = this.activeWorkspaceId;
       this.notify();
       return;
     }
@@ -671,7 +684,8 @@ export class KnowledgeBaseStore {
 
       let wsList = await apiClient.listWorkspaces();
       if (generation !== this.sessionGeneration) return;
-      if (!wsList || wsList.length === 0) {
+      if (!Array.isArray(wsList)) throw new Error('无法读取工作空间列表');
+      if (wsList.length === 0) {
         const defaultWs = await apiClient.createWorkspace(
           'Noter 研发工坊',
           `noter-studio-${Date.now().toString(36)}`,
@@ -680,18 +694,22 @@ export class KnowledgeBaseStore {
         wsList = [defaultWs];
       }
       this.workspaces = wsList;
+      this.workspaceListLoaded = true;
       this.lastError = null;
 
-      if (!this.activeWorkspaceId || !wsList.find((w) => w.id === this.activeWorkspaceId)) {
-        this.activeWorkspaceId = wsList[0].id;
+      if (!wsList.some((w) => w.id === this.activeWorkspaceId)) {
+        this.resetWorkspaceSelection(wsList[0].id);
       }
 
-      await this.refreshWorkspaceData(this.activeWorkspaceId);
+      if (loadActiveWorkspace) await this.setActiveWorkspace(this.activeWorkspaceId);
       if (generation !== this.sessionGeneration) return;
       this.notify();
     } catch (err) {
+      if (generation !== this.sessionGeneration) return;
       if (isDemoEnabled && this.storageUserId === null && isOfflineOrUnavailableError(err)) {
         this.seedDemoWorkspaceIfEmpty();
+        this.workspaceListLoaded = true;
+        this.loadedWorkspaceId = this.activeWorkspaceId;
         this.notify();
         return;
       }
@@ -800,23 +818,29 @@ export class KnowledgeBaseStore {
     }
   }
 
-  public async refreshWorkspaceData(wsId: string): Promise<void> {
-    if (this.isDemoMode) return;
+  public async refreshWorkspaceData(wsId: string, seedIfEmpty = true): Promise<WorkspaceLoadResult> {
+    if (this.isDemoMode) return 'ready';
     const generation = this.sessionGeneration;
+    const selection = this.workspaceSelectionGeneration;
     const isCurrent = () =>
-      generation === this.sessionGeneration && this.activeWorkspaceId === wsId;
+      generation === this.sessionGeneration &&
+      selection === this.workspaceSelectionGeneration &&
+      this.activeWorkspaceId === wsId;
+    if (!isCurrent()) return 'superseded';
     try {
       let rawTree = await apiClient.getTree(wsId);
-      if (!isCurrent()) return;
-      if (!rawTree || rawTree.length === 0) {
+      if (!isCurrent()) return 'superseded';
+      if (Array.isArray(rawTree) && rawTree.length === 0 && seedIfEmpty &&
+          this.getActiveWorkspace()?.role !== UserRole.VIEWER) {
         await apiClient.createDocument({
           workspaceId: wsId,
           title: '快速上手与操作指南',
         });
-        if (!isCurrent()) return;
+        if (!isCurrent()) return 'superseded';
         rawTree = await apiClient.getTree(wsId);
-        if (!isCurrent()) return;
+        if (!isCurrent()) return 'superseded';
       }
+      if (!Array.isArray(rawTree)) throw new Error('无法读取知识目录');
       this.tree = mapRawDocNodes(rawTree as any[]);
       const initLocks = (nodes: ExtendedDocNode[]) => {
         for (const n of nodes) {
@@ -850,7 +874,7 @@ export class KnowledgeBaseStore {
         apiClient.getTrashList(wsId),
         apiClient.listMembers(wsId),
       ]);
-      if (!isCurrent()) return;
+      if (!isCurrent()) return 'superseded';
 
       if (favRes.status === 'fulfilled') {
         const favMap = new Set(favRes.value.map((f) => f.docId));
@@ -884,11 +908,15 @@ export class KnowledgeBaseStore {
         this.members[wsId] = memberRes.value;
       }
 
+      this.loadedWorkspaceId = wsId;
       this.lastError = null;
       this.notify();
+      return 'ready';
     } catch (err) {
+      if (!isCurrent()) return 'superseded';
       this.lastError = err instanceof Error ? err.message : '加载工作区目录失败';
       this.notify();
+      return isUnavailableRouteError(err) ? 'unavailable' : 'retryable';
     }
   }
 
@@ -896,20 +924,53 @@ export class KnowledgeBaseStore {
     return this.workspaces;
   }
 
+  public hasLoadedWorkspaceList(): boolean {
+    return this.workspaceListLoaded;
+  }
+
+  public hasLoadedActiveWorkspaceTree(): boolean {
+    return this.workspaceListLoaded && (
+      this.isDemoMode || (this.loadedWorkspaceId !== null && this.loadedWorkspaceId === this.activeWorkspaceId)
+    );
+  }
+
   public getActiveWorkspace(): WorkspaceSummary | null {
     return this.workspaces.find((w) => w.id === this.activeWorkspaceId) || this.workspaces[0] || null;
   }
 
-  public async setActiveWorkspace(id: string): Promise<void> {
+  private resetWorkspaceSelection(id: string): void {
+    this.workspaceSelectionGeneration += 1;
     this.activeWorkspaceId = id;
+    this.loadedWorkspaceId = null;
+    this.workspaceLoad = null;
     this.tree = [];
     this.favorites = [];
     this.favoriteItems.clear();
     this.trash = [];
+    this.tags = [];
     this.effectivePermissions = {};
+  }
+
+  public async setActiveWorkspace(
+    id: string,
+    { seedIfEmpty = true, forceReload = false } = {},
+  ): Promise<WorkspaceLoadResult> {
+    if (!this.workspaces.some((workspace) => workspace.id === id)) return 'unavailable';
+
+    if (this.activeWorkspaceId === id) {
+      if (this.workspaceLoad?.id === id) return this.workspaceLoad.promise;
+      if (this.isDemoMode || (!forceReload && this.loadedWorkspaceId === id)) return 'ready';
+    }
+
+    this.resetWorkspaceSelection(id);
     this.notify();
-    await this.refreshWorkspaceData(id);
-    this.notify();
+    const promise = this.refreshWorkspaceData(id, seedIfEmpty);
+    this.workspaceLoad = { id, promise };
+    try {
+      return await promise;
+    } finally {
+      if (this.workspaceLoad?.promise === promise) this.workspaceLoad = null;
+    }
   }
 
   public async createWorkspace(name: string, slug: string): Promise<WorkspaceSummary> {
@@ -989,9 +1050,7 @@ export class KnowledgeBaseStore {
       const fallback = await this.createWorkspace('默认团队空间', `default-${Date.now().toString(36)}`);
       this.activeWorkspaceId = fallback.id;
     } else if (this.activeWorkspaceId === wsId) {
-      const next = this.workspaces[0];
-      this.activeWorkspaceId = next.id;
-      await this.refreshWorkspaceData(next.id);
+      await this.setActiveWorkspace(this.workspaces[0].id);
     }
     this.notify();
     return true;
@@ -1993,7 +2052,7 @@ export class KnowledgeBaseStore {
     return this.comments[docId] || [];
   }
 
-  public async loadComments(docId: string): Promise<CommentDto[]> {
+  public async loadComments(docId: string, options?: { reportFailures?: boolean }): Promise<CommentDto[]> {
     const generation = this.sessionGeneration;
     const previous = this.comments[docId];
     try {
@@ -2006,6 +2065,7 @@ export class KnowledgeBaseStore {
       return list;
     } catch (err) {
       if (!this.canUseOfflineFallback(err)) {
+        if (options?.reportFailures) throw err;
         this.lastError = err instanceof Error ? err.message : '加载评论失败';
       }
       return this.comments[docId] || [];

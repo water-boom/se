@@ -71,7 +71,7 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
     >
       <div
         role="toolbar"
-        aria-label="划词快速格式工具栏"
+        aria-label="选中文字操作"
         onMouseDown={(e) => e.preventDefault()}
         className="flex items-center gap-0.5"
       >
@@ -191,7 +191,7 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
         <button
           type="button"
           onClick={onStartInlineComment}
-          className="syncnote-comment-btn inline-flex h-7 items-center gap-1.5 rounded-md bg-accent-soft px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent hover:text-white"
+          className="syncnote-comment-btn inline-flex h-7 items-center gap-1.5 rounded-md bg-accent-soft px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent-btn hover:text-white"
           title="引用选区并添加批注"
         >
           <MessageSquare size={12.5} />

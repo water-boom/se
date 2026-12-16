@@ -5,7 +5,6 @@ import {
   ListTree,
   Search,
   X,
-  PanelRight,
   ChevronDown,
   ChevronRight,
   BookOpen,
@@ -15,6 +14,8 @@ import {
   RotateCcw,
   Trash2,
   Download,
+  Eye,
+  Lock,
   Shield,
   Send,
   GitCommitHorizontal,
@@ -22,7 +23,6 @@ import {
   Plus,
   FolderTree,
   ArrowUpLeft,
-  Clock,
   ExternalLink,
 } from 'lucide-react';
 import {
@@ -51,6 +51,10 @@ import {
   TooltipTrigger,
   TooltipContent,
   ConfirmDialog,
+  Dialog,
+  SheetContent,
+  DialogTitle,
+  DialogDescription,
 } from '../ui';
 import { cn, formatAvatarInitials } from '../../lib/utils';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
@@ -108,6 +112,21 @@ export function filterOutlineHeadings(headings: OutlineHeading[], query: string)
   return headings.filter((h) => h.text.toLowerCase().includes(trimmed));
 }
 
+function getOutlineHierarchy(headings: OutlineHeading[]) {
+  const parentByChildId = new Map<string, string>();
+  const collapsibleH2Ids = new Set<string>();
+  let currentH2: string | undefined;
+  for (const heading of headings) {
+    if (heading.level === 1) currentH2 = undefined;
+    if (heading.level === 2) currentH2 = heading.id;
+    if (heading.level === 3 && currentH2) {
+      parentByChildId.set(heading.id, currentH2);
+      collapsibleH2Ids.add(currentH2);
+    }
+  }
+  return { parentByChildId, collapsibleH2Ids };
+}
+
 /**
  * Compute reading progress percentage (0 - 100).
  */
@@ -129,6 +148,8 @@ export interface DocumentOutlineProps {
   docTitle?: string;
   isLocked?: boolean;
   canEdit?: boolean;
+  canCreateSnapshot?: boolean;
+  canCreateSubpages?: boolean;
   canComment?: boolean;
   effectivePermission?: DocPermission;
   currentUserId?: string;
@@ -141,7 +162,7 @@ export interface DocumentOutlineProps {
   pendingQuote?: string;
   onClearPendingQuote?: () => void;
   onCreateCommentWithMark?: (content: string) => Promise<void>;
-  onCreateSubpage?: () => void;
+  onCreateSubpage?: () => void | Promise<void>;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
   onOpenVersionSheet?: (versionId?: string | null, showDiff?: boolean) => void;
@@ -187,8 +208,11 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   editor,
   isOpen,
   docId = '',
+  docTitle,
   isLocked = false,
   canEdit = true,
+  canCreateSnapshot = canEdit && !isLocked,
+  canCreateSubpages = canEdit && !isLocked,
   canComment,
   effectivePermission,
   currentUserId,
@@ -236,9 +260,9 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const [inspectorWidth, setInspectorWidth] = useState(() => {
     try {
       const stored = Number(localStorage.getItem(INSPECTOR_WIDTH_KEY));
-      return stored > 0 ? clampInspectorWidth(stored) : 288;
+      return stored > 0 ? clampInspectorWidth(stored) : 316;
     } catch {
-      return 288;
+      return 316;
     }
   });
   const resizeStart = useRef<{ x: number; width: number } | null>(null);
@@ -261,12 +285,57 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const commentInputId = useId();
+  const [commentSync, setCommentSync] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [commentFetchAttempt, retryCommentFetch] = useState(0);
+  const [contextOverlay, setContextOverlay] = useState(false);
+  const contextRef = useRef<HTMLElement>(null);
+  const preferredReturnFocus = useRef<{ element: HTMLElement; reveal: () => void } | null>(null);
+  const dialogOpenedFrom = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const canvas = scrollContainerRef?.current?.parentElement;
+    if (!canvas || typeof ResizeObserver === 'undefined') return;
+    const syncWidth = () => setContextOverlay(canvas.clientWidth < 952);
+    syncWidth();
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [editor, scrollContainerRef]);
+
+  const restoreContextFocus = () => {
+    const destination = preferredReturnFocus.current;
+    preferredReturnFocus.current = null;
+    if (destination?.element.isConnected) {
+      destination.element.tabIndex = -1;
+      destination.element.focus({ preventScroll: true });
+      destination.reveal();
+      return;
+    }
+    // Let subsequent modal navigation own focus rather than moving behind its overlay.
+    if (document.activeElement?.closest('[role="dialog"]')) return;
+    const fallback = activeTab === 'comments'
+      ? 'button[aria-label="本页讨论"]'
+      : 'button[aria-label="上下文检查器"], button[aria-label="更多文稿操作"]';
+    const previous = dialogOpenedFrom.current;
+    const origin = previous?.isConnected && previous !== document.body && previous.getClientRects().length ? previous : null;
+    const trigger = Array.from(document.querySelectorAll<HTMLElement>(fallback))
+      .find((element) => element.getClientRects().length > 0);
+    (origin || trigger)?.focus({ preventScroll: true });
+  };
+
   const replyInputId = useId();
 
   const effectivePerm =
     effectivePermission ??
     (canEdit ? DocPermission.EDIT : canComment ? DocPermission.READ : DocPermission.NONE);
   const allowComment = canComment ?? canEdit;
+  const allowSnapshot = canCreateSnapshot && canViewHistory && !isLocked;
+  const canEditWithPermission = isAtLeastEdit(effectivePerm);
+  const allowSubpageCreate = Boolean(docId && canCreateSubpages && canEditWithPermission && canEdit && !isLocked);
+  const documentAccess = isLocked ? '已定稿锁定' : !canEditWithPermission
+    ? '只读访问' : canEdit ? '协同编辑' : '阅读模式';
+  const AccessIcon = isLocked ? Lock : canEditWithPermission && canEdit ? Shield : Eye;
+  const pageTitle = docTitle?.trim() || '未命名文档';
 
   const [versions, setVersions] = useState<DocumentVersionDetail[]>(() =>
     docId ? kbStore.getVersions(docId) : [],
@@ -277,9 +346,6 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const [confirmRestoreVer, setConfirmRestoreVer] = useState<DocumentVersionDetail | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
 
-  const [docNode, setDocNode] = useState<ExtendedDocNode | null>(() =>
-    docId ? kbStore.findDoc(docId) : null,
-  );
   const [parentDoc, setParentDoc] = useState<ExtendedDocNode | null>(() =>
     docId ? kbStore.getParentDoc(docId) : null,
   );
@@ -293,7 +359,6 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     if (!docId) {
       setComments([]);
       setVersions([]);
-      setDocNode(null);
       setParentDoc(null);
       setSubpages([]);
       setAuditLogs([]);
@@ -303,13 +368,11 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       setComments([...kbStore.getComments(docId)]);
       setVersions([...kbStore.getVersions(docId)]);
       const cur = kbStore.findDoc(docId);
-      setDocNode(cur);
       setParentDoc(kbStore.getParentDoc(docId));
       setSubpages(cur?.children ? [...cur.children] : []);
     };
     sync();
     if (apiClient.getToken()) {
-      void kbStore.loadComments(docId).catch(() => {});
       if (canViewHistory) {
         void kbStore.loadVersions(docId).catch(() => {});
         void apiClient
@@ -325,12 +388,18 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     if (!docId || !isOpen || !apiClient.getToken() || !['comments', 'history'].includes(activeTab)) return;
     let busy = false;
     let disposed = false;
-    const refresh = async () => {
-      if (busy || disposed || document.visibilityState === 'hidden' || !navigator.onLine) return;
+    const refresh = async (foreground = false) => {
+      if (busy || disposed || document.visibilityState === 'hidden') return;
+      if (!navigator.onLine) {
+        if (activeTab === 'comments') setCommentSync('error');
+        return;
+      }
       busy = true;
       try {
         if (activeTab === 'comments') {
-          await kbStore.loadComments(docId);
+          if (foreground) setCommentSync('loading');
+          await kbStore.loadComments(docId, { reportFailures: true });
+          if (!disposed) setCommentSync('idle');
         } else if (canViewHistory) {
           const [, logs] = await Promise.all([
             kbStore.loadVersions(docId),
@@ -339,20 +408,25 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
           if (!disposed) setAuditLogs(logs.slice(0, 12));
         }
       } catch {
-        // Keep the last loaded panel and try again on the next refresh.
+        if (!disposed && activeTab === 'comments') setCommentSync('error');
       } finally {
         busy = false;
       }
     };
-    void refresh();
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('focus', refresh);
+    const refreshIfVisible = () => { void refresh(); };
+    void refresh(true);
+    const poll = activeTab === 'comments' ? window.setInterval(refreshIfVisible, 12_000) : undefined;
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    window.addEventListener('focus', refreshIfVisible);
+    window.addEventListener('online', refreshIfVisible);
     return () => {
       disposed = true;
-      document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('focus', refresh);
+      if (poll !== undefined) window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+      window.removeEventListener('focus', refreshIfVisible);
+      window.removeEventListener('online', refreshIfVisible);
     };
-  }, [docId, isOpen, activeTab, canViewHistory]);
+  }, [docId, isOpen, activeTab, canViewHistory, commentFetchAttempt]);
 
   // 1. Scan headings on editor mount and updates
   useEffect(() => {
@@ -447,24 +521,37 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     };
   }, [editor, headings, getScrollContainer]);
 
-  const handleHeadingClick = useCallback((heading: OutlineHeading) => {
+  const handleHeadingClick = (heading: OutlineHeading, fromInspector = false) => {
     const container = getScrollContainer();
     const element = editor?.view.nodeDOM(heading.pos);
     if (!container || !(element instanceof HTMLElement)) return;
-    const desiredTop = container.scrollTop + element.getBoundingClientRect().top -
-      container.getBoundingClientRect().top - HEADING_SCROLL_OFFSET;
-    const top = Math.max(0, Math.min(desiredTop, container.scrollHeight - container.clientHeight));
-    activeJump.current = {
-      id: heading.id,
-      top,
-      arrived: Math.abs(top - container.scrollTop) <= SCROLL_EPSILON,
+    const reveal = () => {
+      const desiredTop = container.scrollTop + element.getBoundingClientRect().top -
+        container.getBoundingClientRect().top - HEADING_SCROLL_OFFSET;
+      const top = Math.max(0, Math.min(desiredTop, container.scrollHeight - container.clientHeight));
+      activeJump.current = {
+        id: heading.id,
+        top,
+        arrived: Math.abs(top - container.scrollTop) <= SCROLL_EPSILON,
+      };
+      setActiveHeadingId(heading.id);
+      container.scrollTo({
+        top,
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
     };
-    setActiveHeadingId(heading.id);
-    container.scrollTo({
-      top,
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-    });
-  }, [editor, getScrollContainer]);
+    if (fromInspector && contextOverlay && onClose) {
+      // Focus and scroll only after the modal releases its focus and scroll locks.
+      preferredReturnFocus.current = { element, reveal };
+      onClose();
+    } else {
+      reveal();
+    }
+  };
+
+  const { parentByChildId, collapsibleH2Ids } = useMemo(() => getOutlineHierarchy(headings), [headings]);
+  const hasCollapsedSections = Array.from(collapsibleH2Ids).some((id) => collapsedH2Ids.has(id));
+  const searchingOutline = Boolean(searchQuery.trim());
 
   const toggleH2Collapse = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -477,11 +564,8 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   }, []);
 
   const toggleAllH2 = useCallback(() => {
-    setCollapsedH2Ids((prev) => {
-      if (prev.size > 0) return new Set();
-      return new Set(headings.filter((h) => h.level === 2).map((h) => h.id));
-    });
-  }, [headings]);
+    setCollapsedH2Ids(hasCollapsedSections ? new Set() : new Set(collapsibleH2Ids));
+  }, [collapsibleH2Ids, hasCollapsedSections]);
 
   const filteredHeadings = useMemo(
     () => filterOutlineHeadings(headings, searchQuery),
@@ -492,19 +576,19 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const estimatedReadTime = Math.max(1, Math.ceil(charCount / 350));
 
   const openCommentsCount = useMemo(
-    () => comments.filter((c) => !c.isResolved).length,
+    () => comments.filter((c) => !c.parentId && !c.isResolved).length,
     [comments],
   );
   const visibleComments = useMemo(
     () =>
-      comments.filter((c) => (commentFilter === 'open' ? !c.isResolved : Boolean(c.isResolved))),
+      comments.filter((c) => !c.parentId && (commentFilter === 'open' ? !c.isResolved : Boolean(c.isResolved))),
     [comments, commentFilter],
   );
 
   const handleSubmitComment = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const content = commentDraft.trim();
-    if (!content || !docId || commentBusy || !canComment) return;
+    if (!content || !docId || commentBusy || !allowComment) return;
     setCommentBusy(true);
     try {
       if (pendingQuote && onCreateCommentWithMark && canEdit) {
@@ -527,7 +611,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const handleAddReply = async (e: React.FormEvent, parentId: string) => {
     e.preventDefault();
     const content = replyDraft.trim();
-    if (!content || !docId || commentBusy) return;
+    if (!content || !docId || commentBusy || !allowComment) return;
     setCommentBusy(true);
     try {
       await kbStore.addReply(docId, parentId, content);
@@ -570,7 +654,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
 
   const handleCreateSnapshot = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!docId || !snapshotNote.trim() || historyBusy) return;
+    if (!docId || !allowSnapshot || !snapshotNote.trim() || historyBusy) return;
     setHistoryBusy(true);
     try {
       await kbStore.createVersion(docId, snapshotNote.trim());
@@ -605,10 +689,13 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   };
 
   const handleCreateSubpage = async () => {
-    if (!docId || !canEdit || creatingSubpage) return;
-    if (onCreateSubpage) { onCreateSubpage(); return; }
+    if (!allowSubpageCreate || creatingSubpage) return;
     setCreatingSubpage(true);
     try {
+      if (onCreateSubpage) {
+        await onCreateSubpage();
+        return;
+      }
       const created = await kbStore.createDoc(docId, '新建子文稿');
       if (created?.id) {
         onSelectDoc?.(created.id);
@@ -620,9 +707,27 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     }
   };
 
+  const jumpToDiscussionMark = (anchorId: string) => {
+    if (!editor || editor.isDestroyed) return;
+    const mark = Array.from(editor.view.dom.querySelectorAll<HTMLElement>('mark[data-comment-id]'))
+      .find((element) => element.getAttribute('data-comment-id') === anchorId);
+    if (!mark) {
+      toast.info('此处引用在当前正文中已不存在。讨论记录仍保留。');
+      return;
+    }
+    mark.tabIndex = -1;
+    if (contextOverlay && onClose) {
+      preferredReturnFocus.current = { element: mark, reveal: () => mark.scrollIntoView({ block: 'center' }) };
+      onClose();
+      return;
+    }
+    mark.focus({ preventScroll: true });
+    mark.scrollIntoView({ block: 'center' });
+  };
+
   const progress = readingProgress !== null && (
     <div
-      className={cn('sn-reading-progress', isOpen && 'sn-reading-progress-with-inspector')}
+      className={cn('sn-reading-progress', isOpen && !contextOverlay && 'sn-reading-progress-with-inspector')}
       style={{ '--sn-inspector-width': `${inspectorWidth}px` } as React.CSSProperties}
       role="progressbar"
       aria-label="阅读进度"
@@ -712,19 +817,23 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     );
   }
 
-  return (
-    <>
-      {progress}
+  const panel = (
       <aside
-        role="navigation"
-        aria-label="文档大纲导航"
-        className={cn(
-          'sn-document-outline z-20 flex h-full shrink-0 flex-col border-l border-line bg-sidebar select-none',
-          className,
-        )}
+        id="noter-doc-context"
+        ref={contextRef}
+        role={activeTab === 'outline' ? 'navigation' : 'complementary'}
+        aria-label={activeTab === 'outline' ? '文档大纲导航' : activeTab === 'comments' ? '本页讨论' : '文档上下文'}
+        className={cn('sn-document-outline noter-doc-context z-20 flex h-full shrink-0 flex-col border-l border-line', className)}
         style={{ '--sn-inspector-width': `${inspectorWidth}px` } as React.CSSProperties}
+        onKeyDown={(event) => {
+          if (contextOverlay || event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose?.();
+          requestAnimationFrame(restoreContextFocus);
+        }}
       >
-      <div
+      {!contextOverlay && <div
         className="sn-inspector-resize"
         role="separator"
         aria-label="调整检查器宽度"
@@ -758,7 +867,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
           event.preventDefault();
           resizeInspector(inspectorWidth + (event.key === 'ArrowLeft' ? 16 : -16), true);
         }}
-      />
+      />}
       <Tabs
         value={activeTab}
         onValueChange={(v) => setTab(v as InspectorTab)}
@@ -766,20 +875,31 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       >
         {/* Inspector Header + Segmented Tabs */}
         <div className="shrink-0 space-y-2.5 border-b border-line p-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium uppercase tracking-widest text-ink-subtle">
-              页面检查器
-            </span>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-ink">
+                {activeTab === 'comments' ? '本页讨论' : '文档上下文'}
+              </h2>
+              {activeTab === 'comments' && (
+                <p className="mt-1 line-clamp-2 break-words text-xs text-ink-muted" title={pageTitle}>
+                  {pageTitle}
+                </p>
+              )}
+            </div>
             {onClose && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    onClick={onClose}
+                    className="noter-doc-context-close"
+                    onClick={() => {
+                      onClose();
+                      if (!contextOverlay) requestAnimationFrame(restoreContextFocus);
+                    }}
                     aria-label="收起上下文检查器"
                   >
-                    <PanelRight size={13} strokeWidth={1.5} />
+                    <X size={16} aria-hidden="true" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>收起右侧检查器</TooltipContent>
@@ -790,7 +910,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
           <TabsList className={cn('grid w-full', canViewHistory ? 'grid-cols-4' : 'grid-cols-3')}>
             <TabsTrigger value="outline">大纲</TabsTrigger>
             <TabsTrigger value="comments">
-              批注
+              讨论
               {openCommentsCount > 0 && (
                 <span className="font-mono-tabular text-[10px] text-accent">
                   ({openCommentsCount})
@@ -835,14 +955,14 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                 </button>
               )}
             </div>
-            {headings.some((h) => h.level === 2) && (
+            {!searchingOutline && collapsibleH2Ids.size > 0 && (
               <Button
                 variant="outline"
                 size="icon"
                 onClick={toggleAllH2}
                 className="h-7 w-7 shrink-0"
-                title={collapsedH2Ids.size > 0 ? '展开全部子章节' : '折叠全部子章节'}
-                aria-label={collapsedH2Ids.size > 0 ? '展开全部子章节' : '折叠全部子章节'}
+                title={hasCollapsedSections ? '展开全部子章节' : '折叠全部子章节'}
+                aria-label={hasCollapsedSections ? '展开全部子章节' : '折叠全部子章节'}
               >
                 <ChevronsUpDown size={12.5} />
               </Button>
@@ -866,22 +986,12 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
               ) : (
                 <div className="relative space-y-0.5 pl-2.5">
                   <div className="pointer-events-none absolute bottom-1.5 left-1 top-1.5 w-px bg-line" />
-                  {filteredHeadings.map((heading, idx) => {
+                  {filteredHeadings.map((heading) => {
                     const isActive = activeHeadingId === heading.id;
-                    const isH2 = heading.level === 2;
-                    const isCollapsed = isH2 && collapsedH2Ids.has(heading.id);
-
-                    if (!searchQuery && heading.level === 3) {
-                      let precedingH2Id: string | null = null;
-                      for (let i = idx - 1; i >= 0; i--) {
-                        if (filteredHeadings[i].level === 2) {
-                          precedingH2Id = filteredHeadings[i].id;
-                          break;
-                        }
-                        if (filteredHeadings[i].level === 1) break;
-                      }
-                      if (precedingH2Id && collapsedH2Ids.has(precedingH2Id)) return null;
-                    }
+                    const canCollapse = !searchingOutline && collapsibleH2Ids.has(heading.id);
+                    const isCollapsed = canCollapse && collapsedH2Ids.has(heading.id);
+                    const parentH2 = parentByChildId.get(heading.id);
+                    if (!searchingOutline && parentH2 && collapsedH2Ids.has(parentH2)) return null;
 
                     const levelIndentClass =
                       heading.level === 1 ? 'pl-2' : heading.level === 2 ? 'pl-3.5' : 'pl-6';
@@ -903,8 +1013,8 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                         <button
                           type="button"
                           aria-current={isActive ? 'location' : undefined}
-                          onClick={() => handleHeadingClick(heading)}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                          onClick={() => handleHeadingClick(heading, true)}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 [@media(pointer:coarse)]:min-h-11"
                         >
                           <span
                             className={cn(
@@ -922,13 +1032,14 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                             {heading.text}
                           </span>
                         </button>
-                        {isH2 && (
+                        {canCollapse && (
                           <button
                             type="button"
                             onClick={(e) => toggleH2Collapse(heading.id, e)}
-                            className="shrink-0 rounded p-0.5 text-ink-subtle hover:text-ink"
+                            className="flex shrink-0 items-center justify-center rounded p-0.5 text-ink-subtle hover:text-ink [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                             title={isCollapsed ? '展开子章节' : '折叠子章节'}
                             aria-label={`${isCollapsed ? '展开' : '折叠'} ${heading.text}`}
+                            aria-expanded={!isCollapsed}
                           >
                             {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                           </button>
@@ -942,67 +1053,38 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
           </ScrollArea>
         </TabsContent>
 
-        {/* TAB 2: MARGIN COMMENTS & CHRONOLOGICAL TIMESTAMPS */}
         <TabsContent value="comments" className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center justify-between border-b border-line px-3.5 py-2">
-            <div className="inline-flex rounded-md border border-line bg-subtle p-0.5">
-              <button
-                type="button"
-                onClick={() => setCommentFilter('open')}
-                className={cn(
-                  'rounded-[4px] px-2.5 py-1 text-[11px] font-medium transition-colors',
-                  commentFilter === 'open'
-                    ? 'bg-surface text-ink shadow-ambient'
-                    : 'text-ink-muted hover:text-ink',
-                )}
-              >
-                待处理
-              </button>
-              <button
-                type="button"
-                onClick={() => setCommentFilter('resolved')}
-                className={cn(
-                  'rounded-[4px] px-2.5 py-1 text-[11px] font-medium transition-colors',
-                  commentFilter === 'resolved'
-                    ? 'bg-surface text-ink shadow-ambient'
-                    : 'text-ink-muted hover:text-ink',
-                )}
-              >
-                已解决
-              </button>
+          <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2">
+            <div role="group" aria-label="讨论状态" className="inline-flex gap-1">
+              <Button type="button" variant={commentFilter === 'open' ? 'subtle' : 'ghost'} size="sm"
+                aria-pressed={commentFilter === 'open'} className="noter-comment-action"
+                onClick={() => setCommentFilter('open')}>待处理</Button>
+              <Button type="button" variant={commentFilter === 'resolved' ? 'subtle' : 'ghost'} size="sm"
+                aria-pressed={commentFilter === 'resolved'} className="noter-comment-action"
+                onClick={() => setCommentFilter('resolved')}>已解决</Button>
             </div>
-            {canViewHistory && canEdit && !isLocked ? (
-              <button
-                type="button"
-                onClick={() => { setCreatingSnapshot(true); setTab('history'); }}
-                className="rounded px-1.5 py-1 text-[11px] text-ink-muted hover:bg-hover hover:text-ink"
-              >保存评审快照</button>
-            ) : (
-              <span className="font-mono-tabular text-[11px] text-ink-subtle">{visibleComments.length} 条</span>
-            )}
+            {commentSync === 'idle' && <span className="text-xs text-ink-muted">{visibleComments.length} 条</span>}
           </div>
-
-          {docNode && (
-            <div className="flex items-center justify-between border-b border-line bg-subtle/40 px-3.5 py-1.5 text-[10.5px] text-ink-subtle">
-              <span className="inline-flex items-center gap-1">
-                <Clock size={10.5} />
-                <span>更新于 {formatDateTime(docNode.updatedAt)}</span>
-              </span>
-              <span className="font-mono-tabular">创建 {formatDateTime(docNode.createdAt)}</span>
+          {commentSync === 'error' && (
+            <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2 text-xs text-ink-muted">
+              <p role="status">{comments.length ? '暂未刷新，已显示此前加载的讨论。' : '暂时无法读取讨论。'}</p>
+              <Button type="button" variant="ghost" size="sm" onClick={() => retryCommentFetch((attempt) => attempt + 1)}>重试</Button>
             </div>
           )}
 
-          <ScrollArea className="flex-1 min-h-0">
-            <div className="space-y-2.5 p-3">
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="px-3.5">
               {visibleComments.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-line px-3 py-10 text-center">
-                  <MessageSquare size={18} className="mx-auto mb-2 text-ink-subtle" />
-                  <p className="text-xs font-medium text-ink-muted">
-                    {commentFilter === 'open' ? '暂无待处理批注' : '暂无已归档批注'}
-                  </p>
-                  <p className="mt-1 text-[11px] text-ink-subtle">
-                    划选正文并点击「批注」可边读边评
-                  </p>
+                <div className="px-3 py-8 text-center text-sm text-ink-muted">
+                  {commentSync === 'loading' ? <p role="status">正在读取本页讨论…</p> : commentSync === 'idle' && (
+                    <>
+                      <MessageSquare size={18} className="mx-auto mb-2" aria-hidden="true" />
+                      <p className="font-medium text-ink">{commentFilter === 'open' ? '暂无待处理讨论' : '暂无已解决讨论'}</p>
+                      {allowComment && commentFilter === 'open' && (
+                        <p className="mt-1 text-xs">可在下方提问{canEdit ? '，或在正文划选文字后批注。' : '或记录读后建议。'}</p>
+                      )}
+                    </>
+                  )}
                 </div>
               ) : (
                 visibleComments.map((c) => {
@@ -1011,10 +1093,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   const allowDelete = isAtLeastEdit(effectivePerm) || isAuthor;
 
                   return (
-                    <div
-                      key={c.id}
-                      className="rounded-lg border border-line bg-surface p-3 shadow-ambient select-text"
-                    >
+                    <article key={c.id} className="noter-doc-discussion-thread">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
                           <span className="font-mono-tabular inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden whitespace-nowrap rounded-full border border-line bg-subtle text-[10.5px] font-semibold leading-none text-ink">
@@ -1029,14 +1108,23 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                         </span>
                       </div>
 
-                      <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-ink-muted">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
+                        <span>{c.isResolved ? '已解决' : c.replies?.length ? `已回复 · ${c.replies.length} 条` : '待回复'}</span>
+                        {c.anchorMarkId && (
+                          <button type="button" className="rounded px-0.5 text-accent-deep hover:underline"
+                            onClick={() => jumpToDiscussionMark(c.anchorMarkId!)}>
+                            定位原文
+                          </button>
+                        )}
+                      </div>
+                      <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink">
                         {c.content}
                       </p>
 
                       {c.replies && c.replies.length > 0 && (
                         <div className="mt-2.5 space-y-2 border-l-2 border-line pl-2.5">
                           {c.replies.map((reply) => (
-                            <div key={reply.id} className="rounded bg-canvas/70 px-2 py-1.5 text-[11px]">
+                            <div key={reply.id} className="rounded-md bg-subtle px-2.5 py-2 text-xs">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="font-medium text-ink truncate">
                                   {reply.authorName || reply.guestName || '协作者'}
@@ -1064,7 +1152,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                                 setReplyingToId((prev) => (prev === c.id ? null : c.id));
                                 setReplyDraft('');
                               }}
-                              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+                              className="noter-comment-action inline-flex min-h-7 items-center gap-1 rounded px-2 text-xs font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink"
                             >
                               <MessageSquare size={11} />
                               <span>{replyingToId === c.id ? '收起' : '回复'}</span>
@@ -1075,7 +1163,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                               type="button"
                               disabled={commentBusy}
                               onClick={() => void handleToggleResolve(c.id)}
-                              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-accent transition-colors hover:bg-hover"
+                              className="noter-comment-action inline-flex min-h-7 items-center gap-1 rounded px-2 text-xs font-medium text-accent-deep transition-colors hover:bg-hover"
                             >
                               {c.isResolved ? <RotateCcw size={11} /> : <Check size={11} />}
                               <span>{c.isResolved ? '重新打开' : '标记解决'}</span>
@@ -1110,7 +1198,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                             value={replyDraft}
                             onChange={(e) => setReplyDraft(e.target.value)}
                             onKeyDown={(e) => {
-                              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                              if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
                             }}
                             placeholder="回复批注..."
                             className="nt-input flex-1 px-2 py-1 text-xs"
@@ -1126,7 +1214,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                           </Button>
                         </form>
                       )}
-                    </div>
+                    </article>
                   );
                 })
               )}
@@ -1135,7 +1223,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
 
           {/* Bottom Side-by-side Comment Composer */}
           {allowComment && (
-            <form onSubmit={handleSubmitComment} className="shrink-0 border-t border-line p-3 space-y-2">
+            <form onSubmit={handleSubmitComment} className="noter-comment-compose shrink-0 space-y-2 border-t border-line px-3.5 py-3">
               {pendingQuote && (
                 <div className="flex items-start justify-between gap-2 border-l-2 border-accent pl-2.5 text-[11.5px] italic text-ink-muted font-serif-editorial">
                   <span className="line-clamp-2">“{pendingQuote}”</span>
@@ -1152,18 +1240,16 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   )}
                 </div>
               )}
-              <label htmlFor={commentInputId} className="sr-only">
-                撰写边注或审阅意见
-              </label>
+              <label htmlFor={commentInputId} className="block text-xs font-semibold text-ink">提问或补充</label>
               <textarea
                 id={commentInputId}
-                rows={3}
+                rows={2}
                 value={commentDraft}
                 onChange={(e) => setCommentDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (
                     e.key === 'Enter' &&
-                    !e.shiftKey &&
+                    (e.metaKey || e.ctrlKey) &&
                     !e.nativeEvent.isComposing &&
                     e.keyCode !== 229
                   ) {
@@ -1171,19 +1257,20 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                     void handleSubmitComment();
                   }
                 }}
-                placeholder="撰写边注或审阅意见（Enter 发送）…"
+                placeholder="向同事提问，或补充相关信息…"
                 className="w-full resize-none rounded-md border border-line bg-surface p-2.5 text-xs leading-relaxed text-ink placeholder:text-ink-subtle focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent-soft"
               />
               <div className="flex items-center justify-between">
-                <span className="text-[10.5px] text-ink-subtle">打开批注时自动更新</span>
+                <span className="text-xs text-ink-muted">仅发布到本页</span>
                 <Button
                   type="submit"
                   variant="accent"
                   size="sm"
+                  className="noter-comment-action"
                   disabled={!commentDraft.trim() || commentBusy}
                 >
                   <Send size={11} />
-                  <span>发布批注</span>
+                  <span>{pendingQuote ? '发布批注' : '发布讨论'}</span>
                 </Button>
               </div>
             </form>
@@ -1199,7 +1286,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   variant="outline"
                   size="sm"
                   onClick={() => setCreatingSnapshot((prev) => !prev)}
-                  disabled={!canEdit || isLocked}
+                  disabled={!allowSnapshot}
                   className="flex-1 justify-center"
                 >
                   <Plus size={12} />
@@ -1255,7 +1342,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                       type="submit"
                       variant="accent"
                       size="sm"
-                      disabled={!snapshotNote.trim() || historyBusy}
+                      disabled={!allowSnapshot || !snapshotNote.trim() || historyBusy}
                     >
                       {historyBusy ? '正在保存…' : '保存节点'}
                     </Button>
@@ -1287,7 +1374,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                         </span>
                       </div>
                       <p className="mt-1 text-[11px] text-ink-muted">
-                        {isLocked ? '文稿已定稿冻结，只读归档中' : '实时编辑与协同写入中'}
+                        {documentAccess}
                       </p>
                     </div>
                   </div>
@@ -1297,7 +1384,9 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                     <div className="relative pb-3">
                       <span className="absolute -left-[20px] top-1.5 h-2.5 w-2.5 rounded-full border border-line-strong bg-surface" />
                       <div className="rounded-lg border border-dashed border-line bg-surface/60 px-3 py-4 text-center text-[11px] text-ink-subtle">
-                        暂无历史快照节点，点击上方「打点里程碑」创建首个版本节点
+                        {allowSnapshot
+                          ? '暂无历史快照节点，可通过「打点里程碑」保存当前版本。'
+                          : '此文档暂无历史快照。'}
                       </div>
                     </div>
                   ) : (
@@ -1393,7 +1482,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                     <FolderTree size={11} />
                     <span>文稿从属索引</span>
                   </span>
-                  {canEdit && !isLocked && (
+                  {allowSubpageCreate && (
                     <button
                       type="button"
                       disabled={creatingSubpage}
@@ -1490,11 +1579,11 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                     <dd className="font-mono-tabular text-ink">{estimatedReadTime} min</dd>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <dt className="text-ink-subtle">治理状态</dt>
+                    <dt className="text-ink-subtle">正文状态</dt>
                     <dd>
-                      <Badge variant={isLocked ? 'accent' : 'ready'}>
-                        <Shield size={10} />
-                        {isLocked ? '已定稿锁定' : '协同可编辑'}
+                      <Badge variant={canEdit && canEditWithPermission && !isLocked ? 'accent' : 'neutral'}>
+                        <AccessIcon size={10} aria-hidden="true" />
+                        {documentAccess}
                       </Badge>
                     </dd>
                   </div>
@@ -1532,14 +1621,43 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
         </TabsContent>
       </Tabs>
       </aside>
+  );
 
+  return (
+    <>
+      {progress}
+      {contextOverlay ? (
+        <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose?.(); }}>
+          <SheetContent
+            className="noter-doc-context-sheet"
+            widthClass="max-w-[min(100vw,410px)]"
+            onOpenAutoFocus={(event) => {
+              const origin = document.activeElement;
+              dialogOpenedFrom.current = origin instanceof HTMLElement ? origin : null;
+              event.preventDefault();
+              const target = pendingQuote
+                ? document.getElementById(commentInputId)
+                : contextRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+              target?.focus();
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              restoreContextFocus();
+            }}
+          >
+            <DialogTitle className="sr-only">{activeTab === 'comments' ? '本页讨论' : '文档上下文'}</DialogTitle>
+            <DialogDescription className="sr-only">{pageTitle}的辅助面板</DialogDescription>
+            {panel}
+          </SheetContent>
+        </Dialog>
+      ) : panel}
       <ConfirmDialog
         open={Boolean(confirmRestoreVer)}
         onOpenChange={(open) => { if (!open) setConfirmRestoreVer(null); }}
         title={confirmRestoreVer ? `恢复至 V${confirmRestoreVer.versionNum}？` : '确认恢复版本'}
         description={
           confirmRestoreVer
-            ? `恢复至 V${confirmRestoreVer.versionNum} 将前向生成新版本并自动备份当前工作内容，历史快照不会被覆盖或删除。`
+            ? `恢复 V${confirmRestoreVer.versionNum} 会生成新版本，保留原有历史。若当前已保存内容与最新快照不同，将为它创建备份。未保存的编辑不在备份中，请先确认协作者都已保存。`
             : ''
         }
         confirmText="前向恢复"

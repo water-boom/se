@@ -365,7 +365,15 @@ describe('Task-15: 2s Debounced Persistence & ProseMirror AST/Markdown Serializa
           { type: 'text', text: '加粗', marks: [{ type: 'bold' }] },
         ] },
       ] };
-      setPrismaClient({ document: { findUnique: async () => ({ contentAst: ast, contentMd: '旧内容', isDeleted: false }) } });
+      const document = { findUnique: async () => ({ contentAst: ast, contentMd: '旧内容', isDeleted: false }) };
+      setPrismaClient({
+        document,
+        $transaction: (work: any) => work({
+          document,
+          $queryRaw: async () => [{ id: 'legacy-doc' }],
+          $executeRaw: async () => 1,
+        }),
+      });
       const manager = new PersistenceManager();
       const restored = await manager.loadDocument('legacy-doc');
       expect(yDocToProseMirrorAstAndMd(restored).ast).toEqual(ast);

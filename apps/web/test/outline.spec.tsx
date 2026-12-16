@@ -217,6 +217,36 @@ describe('DocumentOutline System Unit Tests', () => {
       expect(html).toContain('H1');
       expect(html).toContain('H2');
       expect(html).not.toContain('aria-label="本页目录"');
+      expect(html).not.toContain('折叠全部子章节');
+      expect(html).not.toContain('aria-label="折叠 技术路线选型"');
+    });
+
+    it('renders fold controls only for H2s that actually contain H3s in that section', () => {
+      const editor = {
+        state: {
+          doc: {
+            textContent: '章节与子章节的测试正文',
+            descendants: (callback: (node: unknown, pos: number) => void) => {
+              const headings: [number, string][] = [
+                [2, '有子章节'],
+                [3, '实际子章节'],
+                [2, '没有子章节'],
+                [1, '下一部分'],
+                [3, '孤立三级标题'],
+              ];
+              headings.forEach(([level, textContent], i) =>
+                callback({ type: { name: 'heading' }, attrs: { level }, textContent }, i * 12),
+              );
+            },
+          },
+        },
+      } as unknown as NonNullable<React.ComponentProps<typeof DocumentOutline>['editor']>;
+
+      const html = renderToStaticMarkup(<DocumentOutline editor={editor} isOpen={true} />);
+      expect(html).toContain('aria-label="折叠全部子章节"');
+      expect(html).toContain('aria-label="折叠 有子章节" aria-expanded="true"');
+      expect(html).not.toContain('aria-label="折叠 没有子章节"');
+      expect(html).toContain('孤立三级标题');
     });
 
     it('renders unified inspector tabs and isolates history tab when canViewHistory is false', () => {
@@ -236,6 +266,44 @@ describe('DocumentOutline System Unit Tests', () => {
       );
       expect(infoHtml).toContain('文稿从属索引');
       expect(infoHtml).toContain('下级子文稿');
+    });
+
+    it('allows creating a snapshot from reading mode only when capability remains available', () => {
+      const history = {
+        editor: null,
+        isOpen: true,
+        docId: 'doc',
+        effectivePermission: DocPermission.EDIT,
+        activeTab: 'history',
+        canEdit: false,
+        canViewHistory: true,
+      } as const;
+      const snapshotButton = (html: string) =>
+        html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g)?.find((button) => button.includes('<span>打点里程碑</span>'));
+      const reading = renderToStaticMarkup(<DocumentOutline {...history} canCreateSnapshot />);
+      expect(snapshotButton(reading)).toBeDefined();
+      expect(snapshotButton(reading)).not.toMatch(/\sdisabled=""/);
+      for (const extra of [{ canCreateSnapshot: false }, { canCreateSnapshot: true, isLocked: true }]) {
+        const unavailable = renderToStaticMarkup(<DocumentOutline {...history} {...extra} />);
+        expect(snapshotButton(unavailable)).toMatch(/\sdisabled=""/);
+      }
+      const reader = renderToStaticMarkup(
+        <DocumentOutline {...history} canViewHistory={false} canCreateSnapshot effectivePermission={DocPermission.READ} />,
+      );
+      expect(snapshotButton(reader)).toBeUndefined();
+    });
+
+    it.each([
+      [DocPermission.EDIT, true, false, '协同编辑'],
+      [DocPermission.EDIT, false, false, '阅读模式'],
+      [DocPermission.READ, false, false, '只读访问'],
+      [DocPermission.EDIT, false, true, '已定稿锁定'],
+    ] as const)('reflects the actual document mode in info: %s/%s/%s', (permission, editing, locked, label) => {
+      const html = renderToStaticMarkup(
+        <DocumentOutline editor={null} isOpen isLocked={locked} canEdit={editing} effectivePermission={permission} activeTab="info" />,
+      );
+      expect(html).toContain(label);
+      expect(html).not.toContain('协同可编辑');
     });
 
     it('allows commenting and renders thread replies on read-only or locked docs when canComment is true', () => {
@@ -291,6 +359,7 @@ describe('DocumentOutline System Unit Tests', () => {
             editor={null}
             isOpen={true}
             docId={docId}
+            docTitle="新生报到演练回归卡"
             isLocked={true}
             canEdit={false}
             canComment={true}
@@ -300,7 +369,9 @@ describe('DocumentOutline System Unit Tests', () => {
             activeTab="comments"
           />,
         );
-        expect(viewerHtml).toContain('发布批注');
+        expect(viewerHtml).toContain('发布讨论');
+        expect(viewerHtml).toContain('>本页讨论</h2>');
+        expect(viewerHtml).toContain('title="新生报到演练回归卡">新生报到演练回归卡');
         expect(viewerHtml).toContain('已确认，等待定稿解锁');
         expect(viewerHtml).toContain('回复');
         // Viewer can resolve/delete their own comment, while other authors' resolve/delete are omitted
@@ -317,7 +388,7 @@ describe('DocumentOutline System Unit Tests', () => {
             activeTab="comments"
           />,
         );
-        expect(noCommentHtml).not.toContain('发布批注');
+        expect(noCommentHtml).not.toContain('发布讨论');
       } finally {
         delete (kbStore as any).comments[docId];
       }
