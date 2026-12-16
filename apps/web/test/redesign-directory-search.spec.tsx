@@ -2,10 +2,12 @@ import { LeftSidebar } from "../src/components/Sidebar/LeftSidebar";
 import { TooltipProvider } from "../src/components/ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { UserRole } from "@syncnote/shared";
+import { DocPermission, UserRole } from "@syncnote/shared";
 import {
+  canCreateChildFromDocument,
   DirectoryTree,
   directoryTabStop,
+  projectDirectoryTagMatches,
   visibleTreeNodes,
 } from "../src/components/Tree/DirectoryTree";
 import {
@@ -113,7 +115,9 @@ describe("front-end redesign: keyboard directory and write affordances", () => {
       /role="treeitem"[^>]+tabindex="0"[^>]+data-doc-id="手册"/,
     );
     expect(html).toContain("页面操作菜单");
-    expect(html).not.toMatch(/draggable="true"|新建团队文档|新建受限页面/);
+    expect(html).not.toMatch(
+      /draggable="true"|aria-label="新建文档"|新建受限页面|新建子文档/,
+    );
   });
 
   it("does not drag locked pages, even for an owner who can unlock them", () => {
@@ -130,15 +134,112 @@ describe("front-end redesign: keyboard directory and write affordances", () => {
       />,
     );
     expect(html).toContain("定稿只读");
-    expect(html).toContain("新建团队文档");
+    expect(html).toContain('aria-label="新建文档"');
+    expect(html).not.toContain('aria-label="新建子文档"');
     expect(html).not.toContain('draggable="true"');
+  });
+
+  it("has one explicitly named root action beside the count-free directory, even under a tag filter", () => {
+    const html = renderToStaticMarkup(
+      <DirectoryTree
+        nodes={nodes}
+        selectedDocId="手册"
+        currentUserRole={UserRole.OWNER}
+        currentUserId="owner"
+        isFiltered
+        onSelectDoc={() => {}}
+        onAddDoc={() => {}}
+        onOpenTemplates={() => {}}
+      />,
+    );
+    const header = html.match(
+      /<button[^>]+aria-controls="[^"]+-team"[^>]*>(.*?)<\/button>/,
+    )?.[1];
+    expect(header?.replace(/<[^>]*>/g, "").trim()).toBe("知识库目录");
+    expect(html.match(/aria-label="新建文档"/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="更多新建选项"');
+    expect(html).toContain('aria-label="新建子文档"');
+    expect(html).not.toContain("新建团队文档");
+  });
+
+  it("filters to each matching document once without including unrelated descendants", () => {
+    const taggedChild = { ...child, tags: ["topic"] };
+    const otherChild = page("不匹配章节", {
+      parentId: "手册",
+      treePath: "/手册/不匹配章节/",
+    });
+    const taggedParent = page("手册", {
+      tags: ["topic"],
+      children: [taggedChild, otherChild],
+    });
+    const projected = projectDirectoryTagMatches(
+      [taggedParent, taggedChild, otherChild],
+      "topic",
+    );
+    expect(
+      visibleTreeNodes(projected, () => true).map((doc) => doc.id),
+    ).toEqual(["手册", "回归卡"]);
+    expect(projected[1]).toMatchObject({
+      parentId: "手册",
+      treePath: "/手册/回归卡/",
+      children: [],
+    });
+    expect(taggedParent.children).toHaveLength(2);
+  });
+
+  it("requires a server-confirmed edit ACL and an unlocked parent for child creation", () => {
+    expect(
+      canCreateChildFromDocument({
+        effectivePermission: DocPermission.READ,
+        isLocked: false,
+      }),
+    ).toBe(false);
+    expect(
+      canCreateChildFromDocument({
+        effectivePermission: DocPermission.EDIT,
+        isLocked: true,
+      }),
+    ).toBe(false);
+    expect(
+      canCreateChildFromDocument({
+        effectivePermission: DocPermission.EDIT,
+        isLocked: false,
+      }),
+    ).toBe(true);
+    const uncertain = renderToStaticMarkup(
+      <DirectoryTree
+        nodes={nodes}
+        selectedDocId="手册"
+        currentUserRole={UserRole.EDITOR}
+        isCreatingDoc={false}
+        onSelectDoc={() => {}}
+        onAddDoc={() => {}}
+      />,
+    );
+    expect(uncertain).toContain('aria-label="新建文档"');
+    expect(uncertain).not.toContain('aria-label="新建子文档"');
   });
 });
 
 describe("front-end redesign: compact mobile navigation", () => {
   it("keeps named rail actions without creating Escape-consuming tooltip triggers", () => {
     const noop = () => undefined;
-    const renderSidebar = (narrow: boolean) => {
+    const renderSidebar = (
+      narrow: boolean,
+      role?: UserRole,
+      hasWritableWorkspace = false,
+    ) => {
+      const active = role
+        ? {
+            id: "ws-product",
+            name: "只读演示",
+            slug: "demo",
+            icon: null,
+            ownerId: "owner",
+            role,
+            createdAt: date,
+          }
+        : null;
       vi.stubGlobal("window", { matchMedia: () => ({ matches: narrow }) });
       try {
         return renderToStaticMarkup(
@@ -147,8 +248,22 @@ describe("front-end redesign: compact mobile navigation", () => {
               isOpen
               sidebarWidth={260}
               isResizing={false}
-              activeWorkspace={null}
-              allWorkspaces={[]}
+              activeWorkspace={active}
+              allWorkspaces={
+                active
+                  ? hasWritableWorkspace
+                    ? [
+                        active,
+                        {
+                          ...active,
+                          id: "ws-write",
+                          name: "另一个可写空间",
+                          role: UserRole.EDITOR,
+                        },
+                      ]
+                    : [active]
+                  : []
+              }
               wsDropdownOpen={false}
               selectedDocId=""
               isCreatingDoc={false}
@@ -198,5 +313,13 @@ describe("front-end redesign: compact mobile navigation", () => {
     }
     expect(mobile).toContain('aria-modal="true"');
     expect(mobile).toContain('aria-haspopup="menu"');
+
+    const reader = renderSidebar(true, UserRole.VIEWER);
+    expect(reader).toContain("当前空间只读，无法新建文档。");
+    expect(reader).not.toContain("切换到可写空间");
+    expect(reader).not.toContain('aria-label="新建文档"');
+    expect(renderSidebar(true, UserRole.VIEWER, true)).toContain(
+      "切换到可写空间",
+    );
   });
 });

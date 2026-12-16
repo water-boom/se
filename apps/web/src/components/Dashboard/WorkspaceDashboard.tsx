@@ -56,6 +56,7 @@ import './portal.css';
 
 export interface WorkspaceDashboardProps {
   onCreateRootDoc?: () => void;
+  creationUnavailable?: string;
   onSelectDoc: (docId: string) => void;
   onOpenDocDiscussion?: (docId: string) => void;
   onOpenSettings?: (tab?: SettingsTab) => void;
@@ -257,6 +258,7 @@ function WorkspacePortal({
   onSelectDoc,
   onOpenDocDiscussion,
   onCreateRootDoc,
+  creationUnavailable,
   onOpenSettings,
   onOpenSearch,
   onOpenTemplates,
@@ -312,11 +314,11 @@ function WorkspacePortal({
     };
   }, [workspaceId, online, canCreate, showsTemplates]);
 
-  const visibleTemplates = online && canCreate ? templates : [];
+  const visibleTemplates = online && canCreate && !creationUnavailable ? templates : [];
   const showAside = visibleTemplates.length > 0;
 
   const create = async (template?: KbTemplate) => {
-    if (!canCreate || creating) return;
+    if (!canCreate || creating || creationUnavailable) return;
     if (template && onCreateFromTemplate) {
       onCreateFromTemplate(template);
       return;
@@ -495,7 +497,7 @@ function WorkspacePortal({
                     <Button
                       variant="accent"
                       className="nt-portal-create"
-                      disabled={creating}
+                      disabled={creating || Boolean(creationUnavailable)}
                       aria-label="新建页面"
                     >
                       <Plus size={16} aria-hidden="true" /> 新建页面{' '}
@@ -503,10 +505,10 @@ function WorkspacePortal({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-[204px]">
-                    <DropdownMenuItem onSelect={() => void create()}>
+                    <DropdownMenuItem disabled={Boolean(creationUnavailable)} onSelect={() => void create()}>
                       <FilePlus2 size={15} aria-hidden="true" /> 新建空白知识页
                     </DropdownMenuItem>
-                    <DropdownMenuItem aria-label="按模板创建页面" onSelect={onOpenTemplates}>
+                    <DropdownMenuItem disabled={Boolean(creationUnavailable)} aria-label="按模板创建页面" onSelect={onOpenTemplates}>
                       <LayoutTemplate size={15} aria-hidden="true" />
                       <span className="grid">
                         <span>按模板创建页面</span>
@@ -520,12 +522,16 @@ function WorkspacePortal({
                   variant="accent"
                   className="nt-portal-create"
                   onClick={openCreate}
-                  disabled={creating}
+                  disabled={creating || Boolean(creationUnavailable)}
                 >
                   <Plus size={16} aria-hidden="true" /> {creating ? '正在创建…' : '新建空白知识页'}
                 </Button>
               ))}
           </div>
+
+          {canCreate && creationUnavailable && (
+            <p role="status" className="mt-1 text-xs text-ink-muted">{creationUnavailable}</p>
+          )}
 
           <div
             className={showAside ? 'nt-portal-content nt-portal-content--with-aside' : 'nt-portal-content'}

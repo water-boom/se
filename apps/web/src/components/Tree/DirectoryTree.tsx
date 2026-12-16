@@ -4,6 +4,8 @@ import {
   ArrowUp,
   ChevronRight,
   ChevronDown,
+  CornerDownRight,
+  LayoutTemplate,
   FileText,
   Folder,
   FolderOpen,
@@ -21,6 +23,7 @@ import {
 } from "lucide-react";
 import {
   canManageDocumentAcls,
+  DocPermission,
   isAtLeastEdit,
   UserRole,
 } from "@syncnote/shared";
@@ -37,6 +40,7 @@ import { toast } from "sonner";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import { buildWorkspacePath } from "../../services/workspaceNavigation";
 import {
+  Button,
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -54,7 +58,13 @@ export interface DirectoryTreeProps {
   currentUserRole?: UserRole;
   isFiltered?: boolean;
   onSelectDoc: (docId: string) => void;
-  onAddDoc?: (parentId: string | null, isRestricted?: boolean) => void;
+  onAddDoc?: (
+    parentId: string | null,
+    isRestricted?: boolean,
+  ) => void | Promise<void>;
+  onOpenTemplates?: () => void;
+  creationUnavailable?: boolean;
+  creationHint?: React.ReactNode;
   onDuplicateDoc?: (docId: string) => void;
   isCreatingDoc?: boolean;
   onMoveDoc?: (
@@ -72,6 +82,18 @@ export interface DirectoryTreeProps {
   onToggleLock?: (docId: string) => void;
   onToggleRestricted?: (docId: string) => void;
   onOpenShare?: (docId: string) => void;
+}
+
+/** A tag view is a flat list of matches, not the original tree.
+ * Keep canonical parent/path metadata without rendering unmatched descendants.
+ */
+export function projectDirectoryTagMatches(
+  documents: readonly ExtendedDocNode[],
+  tagId: string,
+): ExtendedDocNode[] {
+  return documents
+    .filter((doc) => doc.tags?.includes(tagId))
+    .map((doc) => ({ ...doc, children: [] }));
 }
 
 export function findNodeInTree(
@@ -195,6 +217,13 @@ export function directoryTabStop(
   return visible[0]?.id ?? null;
 }
 
+export function canCreateChildFromDocument(record: {
+  effectivePermission: DocPermission;
+  isLocked: boolean;
+}): boolean {
+  return !record.isLocked && isAtLeastEdit(record.effectivePermission);
+}
+
 const actionButton =
   "inline-flex min-h-8 min-w-8 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:opacity-50 md:min-h-6 md:min-w-6";
 
@@ -207,6 +236,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   isFiltered = false,
   onSelectDoc,
   onAddDoc,
+  onOpenTemplates,
+  creationUnavailable = false,
+  creationHint,
   onDuplicateDoc,
   isCreatingDoc = false,
   onMoveDoc,
@@ -224,6 +256,16 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   >({});
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null);
+  const [parentCheck, setParentCheck] = useState<{
+    key: string;
+    allowed: boolean;
+  } | null>(null);
+  const [pendingChildParent, setPendingChildParent] = useState<string | null>(
+    null,
+  );
+  const childCreating = useRef(false);
+  const currentSelection = useRef(selectedDocId);
+  currentSelection.current = selectedDocId;
   const [renaming, setRenaming] = useState<{
     id: string;
     title: string;
@@ -308,6 +350,61 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   const mayEdit = (node: ExtendedDocNode) =>
     canWrite && isAtLeastEdit(permissionFor(node));
   const canModify = (node: ExtendedDocNode) => mayEdit(node) && !node.isLocked;
+  const isCreationPending = isCreatingDoc || Boolean(pendingChildParent);
+  const implicitParentAuthorization =
+    currentUserRole === UserRole.OWNER || kbStore.getIsDemoMode();
+  const canCheckParent =
+    canWrite &&
+    Boolean(onAddDoc && apiClient.getToken()) &&
+    !creationUnavailable &&
+    !implicitParentAuthorization;
+  const parentProbeId = menuNodeId || selectedDocId;
+  const probedParent = parentProbeId
+    ? findNodeInTree(nodes, parentProbeId)
+    : null;
+  const parentKey = (node: ExtendedDocNode) =>
+    JSON.stringify([
+      currentUserId,
+      currentUserRole,
+      node.workspaceId,
+      node.id,
+      node.updatedAt,
+    ]);
+  const probeKey =
+    probedParent && !probedParent.isLocked ? parentKey(probedParent) : null;
+
+  // The tree endpoint exposes visibility, not the exact editing ACL. Only request
+  // detail for an active page or an open row menu, never for the entire directory.
+  useEffect(() => {
+    if (!canCheckParent || !parentProbeId || !probeKey) return;
+    let active = true;
+    void apiClient
+      .getDocument(parentProbeId)
+      .then((record) => {
+        if (active && apiClient.getCurrentUser()?.id === currentUserId) {
+          setParentCheck({
+            key: probeKey,
+            allowed: canCreateChildFromDocument(record),
+          });
+        }
+      })
+      .catch(() => {
+        if (active) setParentCheck({ key: probeKey, allowed: false });
+      });
+    return () => {
+      active = false;
+    };
+  }, [canCheckParent, parentProbeId, probeKey, currentUserId]);
+
+  const canOfferChild = (node: ExtendedDocNode) =>
+    Boolean(
+      onAddDoc &&
+      canModify(node) &&
+      (implicitParentAuthorization ||
+        (canCheckParent &&
+          parentCheck?.key === parentKey(node) &&
+          parentCheck.allowed)),
+    );
   const canManageAcls = (node: ExtendedDocNode) =>
     canModify(node) &&
     canManageDocumentAcls(
@@ -373,6 +470,33 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
         : operation === "acl"
           ? canManageAcls(node)
           : canModify(node);
+  };
+
+  const createChild = async (node: ExtendedDocNode) => {
+    if (
+      childCreating.current ||
+      isCreatingDoc ||
+      creationUnavailable ||
+      !onAddDoc ||
+      !canOfferChild(node)
+    )
+      return;
+    childCreating.current = true;
+    setPendingChildParent(node.id);
+    const previousSelection = currentSelection.current;
+    try {
+      if (
+        !(await verifyWrite(node)) ||
+        !mounted.current ||
+        previousSelection !== currentSelection.current
+      )
+        return;
+      setExpanded(node.id, true);
+      await onAddDoc(node.id);
+    } finally {
+      childCreating.current = false;
+      if (mounted.current) setPendingChildParent(null);
+    }
   };
 
   const focusNode = (id: string) => {
@@ -552,6 +676,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
     const hasChildren = Boolean(node.children?.length);
     const isRenaming = renaming?.id === node.id;
     const editable = canModify(node);
+    const showChildAction = selected && !isRenaming && canOfferChild(node);
     const title = node.title || "无标题文稿";
     const dropHere = drop?.id === node.id ? drop.position : null;
     const siblings = siblingsOf(node);
@@ -846,17 +971,13 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                     </kbd>
                   </DropdownMenuItem>
                 )}
-                {editable && onAddDoc && (
+                {!showChildAction && canOfferChild(node) && (
                   <DropdownMenuItem
-                    disabled={isCreatingDoc}
-                    onSelect={async () => {
-                      if (!(await verifyWrite(node))) return;
-                      setExpanded(node.id, true);
-                      onAddDoc(node.id);
-                    }}
+                    disabled={isCreationPending || creationUnavailable}
+                    onSelect={() => void createChild(node)}
                   >
-                    <Plus size={13} aria-hidden="true" />
-                    新建子页面
+                    <CornerDownRight size={13} aria-hidden="true" />
+                    新建子文档
                   </DropdownMenuItem>
                 )}
                 {mayEdit(node) && onDuplicateDoc && (
@@ -954,6 +1075,27 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             </DropdownMenu>
           </div>
         </div>
+        {showChildAction && (
+          <div
+            className="min-w-0"
+            style={{ paddingInlineStart: `${Math.min(level, 5) * 11 + 28}px` }}
+          >
+            <button
+              type="button"
+              disabled={isCreationPending || creationUnavailable}
+              aria-label="新建子文档"
+              title={`在《${title}》下新建子文档`}
+              aria-busy={pendingChildParent === node.id}
+              onClick={() => void createChild(node)}
+              className="nt-focus inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-accent hover:bg-accent-soft disabled:opacity-50"
+            >
+              <CornerDownRight size={13} aria-hidden="true" />
+              <span>
+                {pendingChildParent === node.id ? "新建中…" : "新建子文档"}
+              </span>
+            </button>
+          </div>
+        )}
         {expanded && hasChildren && (
           <div role="group" className="relative min-w-0 py-0.5">
             <span
@@ -982,13 +1124,13 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
     const tabStop = directoryTabStop(visible, focusedId, selectedDocId);
     return (
       <section aria-label={label} className="min-w-0">
-        <div className="flex items-center justify-between gap-1 px-1">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-0.5 px-1">
           <button
             type="button"
             aria-expanded={expanded}
             aria-controls={id}
             onClick={() => setOpen(!expanded)}
-            className="flex min-h-8 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+            className="nt-focus flex min-h-9 shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink hover:bg-hover"
           >
             {expanded ? (
               <ChevronDown size={12} aria-hidden="true" />
@@ -996,26 +1138,73 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               <ChevronRight size={12} aria-hidden="true" />
             )}
             {label}
-            <span className="ml-0.5 tabular-nums text-ink-muted">
-              {items.length}
-            </span>
           </button>
-          {canWrite && onAddDoc && !isFiltered && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(true);
-                onAddDoc(null, restricted);
-              }}
-              title={restricted ? "新建受限页面" : "新建团队文档"}
-              aria-label={restricted ? "新建受限页面" : "新建团队文档"}
-              disabled={isCreatingDoc}
-              className={actionButton}
-            >
-              <Plus size={14} aria-hidden="true" />
-            </button>
+          {!restricted && canWrite && onAddDoc && (
+            <div className="ml-auto inline-flex shrink-0 items-stretch rounded-md border border-accent-border bg-accent-soft text-accent">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setOpen(true);
+                  void onAddDoc(null);
+                }}
+                aria-label="新建文档"
+                aria-busy={isCreatingDoc && !pendingChildParent}
+                disabled={isCreationPending || creationUnavailable}
+                className="h-8 gap-1 rounded-l-md rounded-r-none px-1.5 text-xs font-medium text-accent hover:bg-active"
+              >
+                <Plus size={13} aria-hidden="true" />
+                {isCreatingDoc && !pendingChildParent ? "新建中…" : "新建文档"}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="更多新建选项"
+                    disabled={isCreationPending || creationUnavailable}
+                    className="h-8 w-7 rounded-l-none rounded-r-md border-l border-accent-border text-accent hover:bg-active"
+                  >
+                    <ChevronDown size={12} aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-56 max-w-[calc(100vw-16px)]"
+                >
+                  {onOpenTemplates && (
+                    <DropdownMenuItem
+                      aria-label="从模板新建"
+                      onSelect={onOpenTemplates}
+                    >
+                      <LayoutTemplate size={14} aria-hidden="true" />
+                      <span className="flex flex-col">
+                        <span>从模板新建</span>
+                        <span className="text-xs text-ink-muted">
+                          含 Markdown 导入
+                        </span>
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setIsRestrictedSectionOpen(true);
+                      void onAddDoc(null, true);
+                    }}
+                  >
+                    <Shield size={14} aria-hidden="true" />
+                    新建受限页面
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           )}
         </div>
+        {!restricted && creationHint && (
+          <div className="px-2 pb-1 text-xs leading-relaxed text-ink-muted">
+            {creationHint}
+          </div>
+        )}
         <div id={id} hidden={!expanded} className="mt-0.5">
           {expanded &&
             (items.length > 0 ? (

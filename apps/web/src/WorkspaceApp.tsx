@@ -17,10 +17,12 @@ import { AppStatus } from './components/Layout/AppStatus';
 import { canRestoreFocus, useNarrowLayout } from './components/Layout/workspaceChrome';
 import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
+import { projectDirectoryTagMatches } from './components/Tree/DirectoryTree';
 import { kbStore, type ExtendedDocNode, type CreateDocOptions } from './services/knowledgeBaseStore';
 import type { KbTemplate } from './config/kbTemplates';
 import { getInspectorTab, useDrawerStore, type RightDrawerTab, type VersionDrawerFocus } from './stores/drawerStore';
 import { apiClient } from './services/apiClient';
+import { formatApiErrorMessage } from './lib/errorMessage';
 import { downloadDocument, type ExportFormat } from './services/downloadDocument';
 import {
   buildWorkspacePath,
@@ -100,6 +102,26 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const isMobileViewport = useNarrowLayout();
   const isSidebarOpen = !isFocusMode && (isMobileViewport ? mobileSidebarOpen : sidebarPinned);
 
+  const [browserOnline, setBrowserOnline] = useState(() =>
+    typeof navigator === 'undefined' || navigator.onLine !== false,
+  );
+  const canSwitchWorkspaces = browserOnline || kbStore.getIsDemoMode();
+  const creationUnavailable = !canSwitchWorkspaces
+    ? '网络已断开，恢复后可新建文档。'
+    : navigationStatus !== 'ready'
+      ? '工作空间载入后可新建文档。'
+      : undefined;
+  const canCreateDocuments = Boolean(activeWorkspace && activeWorkspace.role !== UserRole.VIEWER && !creationUnavailable);
+  useEffect(() => {
+    const syncOnline = () => setBrowserOnline(navigator.onLine !== false);
+    window.addEventListener('online', syncOnline);
+    window.addEventListener('offline', syncOnline);
+    return () => {
+      window.removeEventListener('online', syncOnline);
+      window.removeEventListener('offline', syncOnline);
+    };
+  }, []);
+
   // Never carry modal navigation from a previous viewport. Keep the desktop
   // preference separate so a trip through a narrow viewport doesn't reset it.
   useEffect(() => { setMobileSidebarOpen(false); }, [isMobileViewport]);
@@ -109,6 +131,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   }, [isMobileViewport]);
 
   const openOverlay = (next: WorkspaceOverlay) => {
+    if (next.kind === 'templates' && !canCreateDocuments) return;
     if (!overlay && document.activeElement instanceof HTMLElement) {
       overlayTrigger.current = document.activeElement;
     }
@@ -393,7 +416,12 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     titleOverride?: string,
     options?: CreateDocOptions,
   ) => {
-    if (creatingDocRef.current || activeWorkspace?.role === UserRole.VIEWER) return;
+    const workspace = kbStore.getActiveWorkspace();
+    if (creatingDocRef.current || !workspace || workspace.role === UserRole.VIEWER || navigationStatus !== 'ready') return;
+    if (!kbStore.getIsDemoMode() && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      toast.error('网络已断开，恢复后可新建文档。');
+      return;
+    }
     creatingDocRef.current = true;
     setIsCreatingDoc(true);
     const navigationBeforeCreate = workspaceNavSeqRef.current;
@@ -407,12 +435,14 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       if (kbStore.getActiveWorkspace()?.id === doc.workspaceId) {
         refreshTree();
         if (navigationBeforeCreate === workspaceNavSeqRef.current && kbStore.findDoc(doc.id)) {
+          // A new untagged page must not be hidden by the old directory filter.
+          setSelectedTagFilter('');
           navigateToWorkspace(doc.workspaceId, doc.id, true);
         }
       }
       closeOverlay('templates');
     } catch (error) {
-      toast.error(`创建页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      toast.error(`新建文档失败：${formatApiErrorMessage(error, '请稍后重试')}`);
     } finally {
       creatingDocRef.current = false;
       setIsCreatingDoc(false);
@@ -728,6 +758,8 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         wsDropdownOpen={wsDropdownOpen}
         selectedDocId={selectedDocId}
         isCreatingDoc={isCreatingDoc}
+        creationUnavailable={creationUnavailable}
+        canSwitchWorkspaces={canSwitchWorkspaces}
         isFocusMode={isFocusMode}
         favorites={favorites}
         tags={kbStore.getTags()}
@@ -735,7 +767,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         treeData={treeData}
         filteredDocs={
           selectedTagFilter && kbStore.hasLoadedActiveWorkspaceTree()
-            ? kbStore.getAllDocs().filter((d) => d.tags?.includes(selectedTagFilter))
+            ? projectDirectoryTagMatches(kbStore.getAllDocs(), selectedTagFilter)
             : treeData
         }
         trashCount={trashCount}
@@ -867,7 +899,8 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             }}
             onOpenSearch={() => openOverlay({kind: 'search'})}
             onExport={handleExport}
-            onCreateSubpage={() => handleAddDoc(selectedDocId)}
+            canCreateDocuments={canCreateDocuments}
+            onCreateSubpage={canCreateDocuments ? () => handleAddDoc(selectedDocId) : undefined}
             onDuplicateDoc={() => void handleDuplicateDoc(selectedDocId)}
             commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
             onSelectDoc={navigateToDoc}
@@ -877,6 +910,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           />
         ) : (
           <WorkspaceDashboard
+            creationUnavailable={creationUnavailable}
             onCreateRootDoc={() => handleAddDoc()}
             onSelectDoc={navigateToDoc}
             onOpenDocDiscussion={handleOpenDocDiscussion}
@@ -899,8 +933,8 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onSelectCrossWorkspaceDoc={(wsId, docId) => void handleSelectCrossWorkspaceDoc(wsId, docId)}
         onOpenSearchResult={handleOpenSearchResult}
         onNavigateHome={() => navigateToDoc('')}
-        onCreateDoc={() => void handleAddDoc(null)}
-        onOpenTemplates={() => openOverlay({kind: 'templates', parentId: null})}
+        onCreateDoc={canCreateDocuments ? () => void handleAddDoc(null) : undefined}
+        onOpenTemplates={canCreateDocuments ? () => openOverlay({kind: 'templates', parentId: null}) : undefined}
         onOpenTopology={() => openOverlay({kind: 'topology'})}
         onOpenSettings={() => openOverlay({kind: 'settings', tab:'general'})}
       />

@@ -156,7 +156,8 @@ export interface CollabEditorProps {
   inspectorDrawer?: InspectorTab | null;
   onInspectorDrawerChange?: (tab: InspectorTab | null) => void;
   onDismissRequestedInspectorTab?: () => void;
-  onCreateSubpage?: () => void;
+  canCreateDocuments?: boolean;
+  onCreateSubpage?: () => void | Promise<void>;
   onDuplicateDoc?: () => void;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
@@ -200,6 +201,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onInspectorDrawerChange,
   onDismissRequestedInspectorTab,
   onSelectDoc,
+  canCreateDocuments = true,
   onCreateSubpage,
   onDuplicateDoc,
   onNavigateHome,
@@ -508,6 +510,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     isLocked ||
     isViewOnlyMode ||
     (token ? !isSynced || !isOnline || !draftChecked : false);
+
+  // A per-document ACL can unlock editing even for a workspace viewer. It does
+  // not grant the workspace capability of creating a document underneath it.
+  const canCreateInWorkspace = canCreateDocuments && currentUserRole !== UserRole.VIEWER;
+  const canCreateSubpages = canCreateInWorkspace && !isEditorReadOnly;
 
   const isEditorReadOnlyRef = useRef(isEditorReadOnly);
   isEditorReadOnlyRef.current = isEditorReadOnly;
@@ -1912,7 +1919,7 @@ ${trimmed}`;
         onUnlock={() => void handleUnlock()}
         canSaveAsTemplate={canSaveAsTemplate}
         onOpenSaveAsTemplate={handleOpenSaveAsTemplate}
-        canDuplicate={!forceReadOnly && isAtLeastEdit(effectivePerm)}
+        canDuplicate={canCreateInWorkspace && !forceReadOnly && isAtLeastEdit(effectivePerm)}
         onDuplicateDoc={
           onDuplicateDoc
             ? () => {
@@ -2196,8 +2203,8 @@ ${trimmed}`;
             <SubpageGallery
               docId={docId}
               onSelectDoc={onSelectDoc}
-              onOpenTemplates={onOpenTemplates ? () => onOpenTemplates(docId) : undefined}
-              readOnly={isEditorReadOnly}
+              onOpenTemplates={canCreateSubpages && onOpenTemplates ? () => onOpenTemplates(docId) : undefined}
+              canCreateSubpages={canCreateSubpages}
             />
 
             <RelatedTagDocs
@@ -2262,6 +2269,7 @@ ${trimmed}`;
           docTitle={localTitle || title}
           isLocked={isLocked}
           canEdit={!isEditorReadOnly}
+          canCreateSubpages={canCreateSubpages}
           canCreateSnapshot={token ? canSwitchReadMode : !isEditorReadOnly}
           canComment={canComment}
           effectivePermission={effectivePerm}
@@ -2276,7 +2284,7 @@ ${trimmed}`;
           onClearPendingQuote={() => setSelectedCommentRange(null)}
           onCreateCommentWithMark={handleCreateInlineComment}
           onSelectDoc={onSelectDoc}
-          onCreateSubpage={onCreateSubpage}
+          onCreateSubpage={canCreateSubpages ? onCreateSubpage : undefined}
           onNavigateHome={onNavigateHome}
           onOpenVersionSheet={(verId, showDiff) => onOpenVersions?.(verId, showDiff)}
           showPageOutline={false}

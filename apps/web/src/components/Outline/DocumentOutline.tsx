@@ -149,6 +149,7 @@ export interface DocumentOutlineProps {
   isLocked?: boolean;
   canEdit?: boolean;
   canCreateSnapshot?: boolean;
+  canCreateSubpages?: boolean;
   canComment?: boolean;
   effectivePermission?: DocPermission;
   currentUserId?: string;
@@ -161,7 +162,7 @@ export interface DocumentOutlineProps {
   pendingQuote?: string;
   onClearPendingQuote?: () => void;
   onCreateCommentWithMark?: (content: string) => Promise<void>;
-  onCreateSubpage?: () => void;
+  onCreateSubpage?: () => void | Promise<void>;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
   onOpenVersionSheet?: (versionId?: string | null, showDiff?: boolean) => void;
@@ -211,6 +212,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   isLocked = false,
   canEdit = true,
   canCreateSnapshot = canEdit && !isLocked,
+  canCreateSubpages = canEdit && !isLocked,
   canComment,
   effectivePermission,
   currentUserId,
@@ -329,6 +331,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const allowComment = canComment ?? canEdit;
   const allowSnapshot = canCreateSnapshot && canViewHistory && !isLocked;
   const canEditWithPermission = isAtLeastEdit(effectivePerm);
+  const allowSubpageCreate = Boolean(docId && canCreateSubpages && canEditWithPermission && canEdit && !isLocked);
   const documentAccess = isLocked ? '已定稿锁定' : !canEditWithPermission
     ? '只读访问' : canEdit ? '协同编辑' : '阅读模式';
   const AccessIcon = isLocked ? Lock : canEditWithPermission && canEdit ? Shield : Eye;
@@ -686,10 +689,13 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   };
 
   const handleCreateSubpage = async () => {
-    if (!docId || !canEdit || creatingSubpage) return;
-    if (onCreateSubpage) { onCreateSubpage(); return; }
+    if (!allowSubpageCreate || creatingSubpage) return;
     setCreatingSubpage(true);
     try {
+      if (onCreateSubpage) {
+        await onCreateSubpage();
+        return;
+      }
       const created = await kbStore.createDoc(docId, '新建子文稿');
       if (created?.id) {
         onSelectDoc?.(created.id);
@@ -1476,7 +1482,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                     <FolderTree size={11} />
                     <span>文稿从属索引</span>
                   </span>
-                  {canEdit && !isLocked && (
+                  {allowSubpageCreate && (
                     <button
                       type="button"
                       disabled={creatingSubpage}

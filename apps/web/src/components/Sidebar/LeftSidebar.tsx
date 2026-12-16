@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { kbStore } from "../../services/knowledgeBaseStore";
 import {
-  Plus,
   Search,
   Settings,
   Trash2,
@@ -12,10 +11,8 @@ import {
   FolderPlus,
   PanelLeftClose,
   LayoutDashboard,
-  LayoutTemplate,
   Network,
   Filter,
-  Shield,
   LogOut,
   X,
 } from "lucide-react";
@@ -52,6 +49,8 @@ export interface LeftSidebarProps {
   wsDropdownOpen: boolean;
   selectedDocId: string;
   isCreatingDoc: boolean;
+  creationUnavailable?: string;
+  canSwitchWorkspaces?: boolean;
   isFocusMode: boolean;
   favorites: ExtendedDocNode[];
   tags: TagItem[];
@@ -71,7 +70,10 @@ export interface LeftSidebarProps {
   onToggleFocusMode: () => void;
   onSelectTagFilter: (tagId: string) => void;
   onSelectDoc: (docId: string) => void;
-  onAddDoc: (parentId: string | null, isRestricted?: boolean) => void;
+  onAddDoc: (
+    parentId: string | null,
+    isRestricted?: boolean,
+  ) => void | Promise<void>;
   onDuplicateDoc?: (docId: string) => void;
   onOpenTemplates?: (parentId?: string | null) => void;
   onMoveDoc: (
@@ -134,6 +136,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   allWorkspaces,
   selectedDocId,
   isCreatingDoc,
+  creationUnavailable,
+  canSwitchWorkspaces = true,
   favorites,
   tags,
   selectedTagFilter,
@@ -188,6 +192,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     mq.addEventListener("change", syncViewport);
     return () => mq.removeEventListener("change", syncViewport);
   }, []);
+
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [showWritableOnly, setShowWritableOnly] = useState(false);
 
   const isMobileDrawerOpen = isMobileViewport && isOpen;
 
@@ -336,6 +343,29 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   const canCreateDoc = Boolean(
     activeWorkspace && activeRole !== UserRole.VIEWER,
   );
+  const writableWorkspaces = allWorkspaces.filter(
+    (ws) => ws.id !== activeWorkspace?.id && ws.role !== UserRole.VIEWER,
+  );
+  const creationHint =
+    activeRole === UserRole.VIEWER ? (
+      <>
+        <p>当前空间只读，无法新建文档。</p>
+        {canSwitchWorkspaces && writableWorkspaces.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowWritableOnly(true);
+              setWorkspaceMenuOpen(true);
+            }}
+            className="nt-focus mt-0.5 min-h-7 rounded-md text-left font-medium text-accent hover:underline"
+          >
+            切换到可写空间
+          </button>
+        )}
+      </>
+    ) : canCreateDoc && creationUnavailable ? (
+      <p role="status">{creationUnavailable}</p>
+    ) : undefined;
   const shortcutText =
     typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad/i.test(navigator.platform)
@@ -406,7 +436,13 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               aria-label="工作空间导航"
               className="grid shrink-0 gap-1 px-2.5 pb-2 pt-2.5"
             >
-              <DropdownMenu>
+              <DropdownMenu
+                open={workspaceMenuOpen}
+                onOpenChange={(open) => {
+                  setWorkspaceMenuOpen(open);
+                  if (!open) setShowWritableOnly(false);
+                }}
+              >
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
@@ -440,9 +476,14 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-72 max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto"
                 >
                   <DropdownMenuLabel className="text-xs normal-case tracking-normal">
-                    切换工作空间
+                    {showWritableOnly ? "切换到可写空间" : "切换工作空间"}
                   </DropdownMenuLabel>
-                  {allWorkspaces.map((ws) => (
+                  {(showWritableOnly
+                    ? canSwitchWorkspaces
+                      ? writableWorkspaces
+                      : []
+                    : allWorkspaces
+                  ).map((ws) => (
                     <DropdownMenuItem
                       key={ws.id}
                       textValue={ws.name}
@@ -475,39 +516,43 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       </span>
                     </DropdownMenuItem>
                   ))}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onSelect={() => openFromRail(onOpenNewWorkspace)}
-                  >
-                    <FolderPlus size={14} aria-hidden="true" />
-                    新建工作空间
-                  </DropdownMenuItem>
-                  {activeWorkspace && (
+                  {!showWritableOnly && (
                     <>
+                      <DropdownMenuSeparator />
                       <DropdownMenuItem
-                        onSelect={() =>
-                          openFromRail(() => onOpenSettings("members"))
-                        }
+                        onSelect={() => openFromRail(onOpenNewWorkspace)}
                       >
-                        <Users
-                          size={14}
-                          className="text-ink-muted"
-                          aria-hidden="true"
-                        />
-                        成员与权限矩阵
+                        <FolderPlus size={14} aria-hidden="true" />
+                        新建工作空间
                       </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          openFromRail(() => onOpenSettings("general"))
-                        }
-                      >
-                        <Settings
-                          size={14}
-                          className="text-ink-muted"
-                          aria-hidden="true"
-                        />
-                        工作空间设置
-                      </DropdownMenuItem>
+                      {activeWorkspace && (
+                        <>
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              openFromRail(() => onOpenSettings("members"))
+                            }
+                          >
+                            <Users
+                              size={14}
+                              className="text-ink-muted"
+                              aria-hidden="true"
+                            />
+                            成员与权限矩阵
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              openFromRail(() => onOpenSettings("general"))
+                            }
+                          >
+                            <Settings
+                              size={14}
+                              className="text-ink-muted"
+                              aria-hidden="true"
+                            />
+                            工作空间设置
+                          </DropdownMenuItem>
+                        </>
+                      )}
                     </>
                   )}
                 </DropdownMenuContent>
@@ -558,55 +603,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   />
                   知识拓扑图谱
                 </button>
-              )}
-              {canCreateDoc && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      disabled={isCreatingDoc}
-                      aria-label="新建页面"
-                      className={cn(
-                        railLink,
-                        "justify-between disabled:opacity-50",
-                      )}
-                    >
-                      <span className="flex items-center gap-2">
-                        <Plus
-                          size={15}
-                          className="text-accent"
-                          aria-hidden="true"
-                        />
-                        新建页面
-                      </span>
-                      <ChevronDown
-                        size={13}
-                        className="shrink-0 text-ink-muted"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-52">
-                    <DropdownMenuItem onSelect={() => onAddDoc(null)}>
-                      <Plus size={14} aria-hidden="true" />
-                      新建空白知识页
-                    </DropdownMenuItem>
-                    {onOpenTemplates && (
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          openFromRail(() => onOpenTemplates(null))
-                        }
-                      >
-                        <LayoutTemplate size={14} aria-hidden="true" />
-                        从模板新建知识页面
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem onSelect={() => onAddDoc(null, true)}>
-                      <Shield size={14} aria-hidden="true" />
-                      新建受限页面
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
               )}
             </nav>
 
@@ -800,6 +796,13 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   isFiltered={Boolean(selectedTagFilter)}
                   onSelectDoc={onSelectDoc}
                   onAddDoc={onAddDoc}
+                  onOpenTemplates={
+                    onOpenTemplates
+                      ? () => openFromRail(() => onOpenTemplates(null))
+                      : undefined
+                  }
+                  creationUnavailable={Boolean(creationUnavailable)}
+                  creationHint={creationHint}
                   onDuplicateDoc={onDuplicateDoc}
                   isCreatingDoc={isCreatingDoc}
                   onMoveDoc={onMoveDoc}
