@@ -188,7 +188,7 @@ describe('Workspace Knowledge Topology & Cross-Directory Tag Relations', () => {
         />
       </TooltipProvider>,
     );
-    expect(dashHtml).toContain('知识拓扑图谱');
-    expect(dashHtml).toContain('空间知识拓扑图谱');
+    expect(dashHtml).toContain('aria-label="知识图谱"');
+    expect(dashHtml).toContain('打开当前空间的知识图谱');
   });
 });

@@ -1,15 +1,28 @@
-import React from 'react';
+import type { FC } from 'react';
 import {
-  Compass,
-  Layers,
-  Shield,
-  LayoutGrid,
-  Orbit,
   BookOpen,
-  FileText,
-  Lightbulb,
-  Rocket,
+  ClipboardList,
+  Compass,
   DraftingCompass,
+  FileText,
+  Folder,
+  Layers,
+  LayoutGrid,
+  Lightbulb,
+  Megaphone,
+  MessageSquare,
+  Monitor,
+  Orbit,
+  Palette,
+  Pin,
+  Puzzle,
+  Rocket,
+  Settings2,
+  Shield,
+  TestTube2,
+  Users,
+  Wrench,
+  type LucideIcon,
 } from 'lucide-react';
 
 export interface GeometricEmblemOption {
@@ -27,59 +40,76 @@ export const GEOMETRIC_EMBLEMS: GeometricEmblemOption[] = [
   { id: 'shield', value: 'emblem:shield', label: '治理' },
 ];
 
-const TYPOGRAPHIC_SYMBOLS = new Set(['§', '◆', '❖', '✦', '◎', '△']);
+const MARK_BY_VALUE = new Map<string, LucideIcon>([
+  ['emblem:folio', BookOpen],
+  ['emblem:compass', Compass],
+  ['emblem:layers', Layers],
+  ['emblem:matrix', LayoutGrid],
+  ['emblem:orbit', Orbit],
+  ['emblem:shield', Shield],
+  ['📄', FileText],
+  ['👋', BookOpen],
+  ['📚', BookOpen],
+  ['📖', BookOpen],
+  ['📝', BookOpen],
+  ['🎯', Compass],
+  ['🧭', Compass],
+  ['🛠', Layers],
+  ['⚡', Layers],
+  ['📦', LayoutGrid],
+  ['💻', LayoutGrid],
+  ['🌐', Orbit],
+  ['🔒', Shield],
+  ['🛡', Shield],
+  ['💡', Lightbulb],
+  ['🚀', Rocket],
+  ['📐', DraftingCompass],
+  ['🧪', TestTube2],
+  ['⚙', Settings2],
+  ['🔧', Wrench],
+  ['🎨', Palette],
+  ['🖥', Monitor],
+  ['👥', Users],
+  ['📁', Folder],
+  ['📋', ClipboardList],
+  ['📌', Pin],
+  ['🧩', Puzzle],
+  ['💬', MessageSquare],
+  ['📣', Megaphone],
+]);
 
-export const DocEmblemIcon: React.FC<{
+const segmenter =
+  typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const glyphBase = /^[\p{L}\p{N}\p{P}\p{S}]/u;
+const invisibleOrReplacement = /[\p{C}\p{Z}\uFFFD]/u;
+const emojiFormatting = /[\u200D\u{E0020}-\u{E007F}]/gu;
+const legacySingleGlyph = /^(?:[\p{L}\p{N}\p{P}\p{S}]\p{M}*|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*)*[\u{E0020}-\u{E007F}]*)$/u;
+
+function isSingleVisibleGlyph(value: string): boolean {
+  if (!glyphBase.test(value) || invisibleOrReplacement.test(value.replace(emojiFormatting, ''))) return false;
+  if (!segmenter) return legacySingleGlyph.test(value);
+  return segmenter.segment(value)[Symbol.iterator]().next().value?.segment === value;
+}
+
+export const DocEmblemIcon: FC<{
   icon?: string | null;
   size?: number;
   className?: string;
 }> = ({ icon, size = 15, className = '' }) => {
-  if (!icon || icon === '📄') {
-    return <FileText size={size} strokeWidth={1.5} className={className} />;
+  // Permit one real glyph, including combined emoji, not URLs, names or unbounded text.
+  const value = typeof icon === 'string' && icon.length <= 32 ? icon.trim() : '';
+  const Mark = MARK_BY_VALUE.get(value.replace(/[\uFE0E\uFE0F]/g, ''));
+  if (Mark) return <Mark aria-hidden="true" size={size} strokeWidth={1.5} className={className} />;
+  if (isSingleVisibleGlyph(value)) {
+    return (
+      <span
+        aria-hidden="true"
+        className={'inline-flex shrink-0 select-none items-center justify-center overflow-hidden leading-none ' + className}
+        style={{ width: size, height: size, fontSize: size }}
+      >
+        {value}
+      </span>
+    );
   }
-
-  switch (icon) {
-    case 'emblem:folio':
-    case '👋':
-    case '📚':
-    case '📖':
-    case '📝':
-      return <BookOpen size={size} strokeWidth={1.5} className={className} />;
-    case 'emblem:compass':
-    case '🎯':
-    case '🧭':
-      return <Compass size={size} strokeWidth={1.5} className={className} />;
-    case 'emblem:layers':
-    case '🛠️':
-    case '⚡':
-      return <Layers size={size} strokeWidth={1.5} className={className} />;
-    case 'emblem:matrix':
-    case '📦':
-    case '💻':
-      return <LayoutGrid size={size} strokeWidth={1.5} className={className} />;
-    case 'emblem:orbit':
-    case '🌐':
-      return <Orbit size={size} strokeWidth={1.5} className={className} />;
-    case 'emblem:shield':
-    case '🔒':
-      return <Shield size={size} strokeWidth={1.5} className={className} />;
-    case '💡':
-      return <Lightbulb size={size} strokeWidth={1.5} className={className} />;
-    case '🚀':
-      return <Rocket size={size} strokeWidth={1.5} className={className} />;
-    case '📐':
-      return <DraftingCompass size={size} strokeWidth={1.5} className={className} />;
-    default:
-      if (TYPOGRAPHIC_SYMBOLS.has(icon)) {
-        return (
-          <span
-            className={`font-serif-editorial leading-none select-none inline-flex items-center justify-center ${className}`}
-            style={{ fontSize: Math.max(12, size) }}
-          >
-            {icon}
-          </span>
-        );
-      }
-      return <FileText size={size} strokeWidth={1.5} className={className} />;
-  }
+  return <FileText aria-hidden="true" size={size} strokeWidth={1.5} className={className} />;
 };

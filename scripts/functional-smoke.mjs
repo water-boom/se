@@ -355,6 +355,58 @@ await test("版本恢复重置在线房间且不会被旧状态覆盖", async ()
   );
   fresh.provider.destroy();
 });
+await test("历史恢复保留已确认落盘的协同编辑", async () => {
+  const doc = await request("/documents", owner, "POST", {
+    workspaceId: space.id,
+    title: "初版标题",
+    initialAst: {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "初版正文" }] }],
+    },
+  }, 201);
+  const path = `/documents/${doc.id}`;
+  const versions = `${path}/versions`;
+  const [original] = await request(versions, owner);
+  const target = await request(`${versions}/${original.id}`, owner);
+  const snapshotContent = ({ title, contentAst, contentMd }) => ({
+    title, contentAst, contentMd,
+  });
+  const peer = await connect(doc.id, editor);
+  const edit = "已收到保存确认的协同修订";
+  append(peer.doc, edit);
+  const update = Y.encodeStateAsUpdate(peer.doc);
+  await until(() => peer.events.some((event) =>
+    event.type === "DOCUMENT_SAVED" &&
+    Array.isArray(event.snapshot) &&
+    Y.snapshotContainsUpdate(Y.decodeSnapshot(Uint8Array.from(event.snapshot)), update),
+  ));
+  await request(`${path}/title`, editor, "PATCH", { title: "改订标题" });
+  const committed = await request(path, owner);
+  assert.ok(committed.contentMd.includes(edit));
+
+  const restored = await request(`${versions}/${original.id}/restore`, owner, "POST", null, 201);
+  await until(() => peer.events.some((event) =>
+    event.type === "VERSION_RESTORED_RESET" && event.collabRevision === restored.collabRevision,
+  ));
+  const history = await request(versions, owner);
+  assert.deepEqual(history.map((version) => version.versionNum), [3, 2, 1]);
+  assert.equal(restored.newVersion, history[0].versionNum);
+  const current = await request(path, owner);
+  assert.equal(current.currentVersion, restored.newVersion);
+  assert.notEqual(current.collabRevision, committed.collabRevision);
+  assert.equal(current.collabRevision, restored.collabRevision);
+  assert.deepEqual(snapshotContent(current), snapshotContent(target));
+  const [newSnapshot, backup, preserved] = await Promise.all(
+    history.map((version) => request(`${versions}/${version.id}`, owner)),
+  );
+  assert.deepEqual(snapshotContent(backup), snapshotContent(committed));
+  assert.deepEqual(snapshotContent(newSnapshot), snapshotContent(target));
+  assert.deepEqual(preserved, target);
+
+  // Restoring again without new durable edits must not add a duplicate backup.
+  const restoredAgain = await request(`${versions}/${original.id}/restore`, owner, "POST", null, 201);
+  assert.equal(restoredAgain.newVersion, 4);
+});
 await test("权限隔离、目录隐藏与在线撤权", async () => {
   await request(
     `/documents/${page.id}/acls`,

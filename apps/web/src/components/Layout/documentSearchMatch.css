@@ -1,0 +1,7 @@
+::highlight(noter-document-search-match) {
+  background-color: var(--nt-mark-bg, #ffe0a0);
+  color: var(--nt-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--nt-accent);
+  text-decoration-thickness: 1.5px;
+}

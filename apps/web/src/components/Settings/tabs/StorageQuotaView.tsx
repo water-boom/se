@@ -31,7 +31,9 @@ import {
 } from '@syncnote/shared';
 import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
-import { ConfirmDialog } from '../../ui';
+import { teamRequirement, useTeamAvailability } from '../../../hooks/useTeamAvailability';
+import { formatApiErrorMessage } from '../../../lib/errorMessage';
+import { Button, ConfirmDialog, EmptyState } from '../../ui';
 
 export type { AttachmentCategory, AttachmentScope };
 
@@ -82,16 +84,16 @@ const SCOPE_FILTER_OPTIONS: Array<{ value: AttachmentScope; label: string }> = [
 
 const PAGE_SIZE = 30;
 
-function isKbStoreOnline(): boolean {
-  const storeAny = kbStore as unknown as { isOnline?: () => boolean };
-  if (typeof storeAny.isOnline === 'function') {
-    return storeAny.isOnline();
-  }
-  return Boolean(
-    apiClient.getToken() &&
-      !kbStore.getIsDemoMode() &&
-      (typeof navigator === 'undefined' || navigator.onLine !== false),
-  );
+export function workspaceFileListState(
+  loaded: boolean,
+  count: number,
+  hasMore: boolean,
+  hasFilters: boolean,
+): 'unknown' | 'files' | 'filtered-empty' | 'empty' {
+  if (!loaded) return 'unknown';
+  if (count > 0) return 'files';
+  if (hasMore) return 'unknown';
+  return hasFilters ? 'filtered-empty' : 'empty';
 }
 
 export interface StorageQuotaViewProps {
@@ -99,6 +101,9 @@ export interface StorageQuotaViewProps {
   canViewStats?: boolean;
   canEditFiles?: boolean;
   onSelectDoc?: (docId: string) => void;
+  onOpenQuotaSettings?: () => void;
+  onReturnToLogin?: () => void;
+  libraryView?: boolean;
 }
 
 export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
@@ -106,27 +111,22 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
   canViewStats = true,
   canEditFiles,
   onSelectDoc,
+  onOpenQuotaSettings,
+  onReturnToLogin,
+  libraryView = false,
 }) => {
   const activeWs = kbStore.getActiveWorkspace();
   const currentWsId = workspaceId || activeWs?.id;
-  const effectiveCanEditFiles =
-    canEditFiles ?? (activeWs?.role ? activeWs.role !== UserRole.VIEWER : true);
-  const isOnline = isKbStoreOnline();
+  const effectiveCanEditFiles = canEditFiles ?? Boolean(activeWs?.id === currentWsId && activeWs?.role && activeWs.role !== UserRole.VIEWER);
+  const availability = useTeamAvailability(currentWsId);
+  const isOnline = availability === 'ready';
+  const canConfigure = activeWs?.role === UserRole.OWNER && Boolean(onOpenQuotaSettings);
 
-  const [stats, setStats] = useState<WorkspaceStorageStatsDto | null>(() =>
-    canViewStats && !isOnline
-      ? {
-          totalBytes: 0,
-          totalFiles: 0,
-          quotaBytes: Number(
-            activeWs?.storageQuotaBytes || 1024 * 1024 * 1024,
-          ),
-          usedPercentage: 0,
-          topFiles: [],
-        }
-      : null,
-  );
+
+  const [stats, setStats] = useState<WorkspaceStorageStatsDto | null>(null);
   const [attachments, setAttachments] = useState<AttachmentDto[]>([]);
+  const [quotaError, setQuotaError] = useState('');
+  const [loadedListKey, setLoadedListKey] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -140,6 +140,17 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fetchSeqRef = useRef(0);
+  const queryKey = JSON.stringify([currentWsId, searchQuery.trim(), typeFilter, scopeFilter]);
+  const listLoaded = loadedListKey === queryKey;
+  const hasFilters = Boolean(searchQuery.trim()) || typeFilter !== 'all' || scopeFilter !== 'all';
+  const listState = workspaceFileListState(listLoaded, attachments.length, hasMore, hasFilters);
+
+  const clearFileFilters = () => {
+    setSearchQuery('');
+    setTypeFilter('all');
+    setScopeFilter('all');
+    document.getElementById('workspace-attachments-search')?.focus();
+  };
 
   const buildQuery = useCallback(
     (offset = 0): WorkspaceAttachmentQueryDto => ({
@@ -153,71 +164,52 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
   );
 
   const fetchData = useCallback(async () => {
-    if (!currentWsId) return;
     const seq = ++fetchSeqRef.current;
-    if (!isKbStoreOnline()) {
-      setStats(
-        canViewStats
-          ? {
-              totalBytes: 0,
-              totalFiles: 0,
-              quotaBytes: Number(kbStore.getActiveWorkspace()?.storageQuotaBytes || 1024 * 1024 * 1024),
-              usedPercentage: 0,
-              topFiles: [],
-            }
-          : null,
-      );
-      setAttachments([]);
-      setHasMore(false);
-      setErrorMsg(null);
+    setStats(null);
+    setQuotaError('');
+    setAttachments([]);
+    setLoadedListKey(null);
+    setHasMore(false);
+    setErrorMsg(null);
+    if (!currentWsId || !isOnline) {
       setLoading(false);
       return;
     }
     setLoading(true);
-    setErrorMsg(null);
-    const query = buildQuery(0);
-    try {
-      if (!canViewStats) {
-        const listRes = await kbStore.getWorkspaceAttachments(currentWsId, query);
-        if (seq !== fetchSeqRef.current) return;
-        setStats(null);
-        setAttachments(listRes);
-        setHasMore(listRes.length === PAGE_SIZE);
-      } else {
-        const [statsRes, listRes] = await Promise.allSettled([
-          kbStore.getStorageStats(currentWsId),
-          kbStore.getWorkspaceAttachments(currentWsId, query),
-        ]);
-        if (seq !== fetchSeqRef.current) return;
-        if (statsRes.status === 'fulfilled') {
-          setStats(statsRes.value);
-        } else {
-          setStats(null);
-        }
-        if (listRes.status === 'fulfilled') {
-          setAttachments(listRes.value);
-          setHasMore(listRes.value.length === PAGE_SIZE);
-        } else {
-          setErrorMsg('拉取空间文件清单失败，请重试');
-        }
-      }
-    } catch (err: any) {
-      if (seq !== fetchSeqRef.current) return;
-      console.error('Failed to load storage data:', err);
-      setErrorMsg('拉取存储数据失败，请重试');
-    } finally {
-      if (seq === fetchSeqRef.current) {
-        setLoading(false);
-      }
+    const [quota, files] = await Promise.allSettled([
+      canViewStats ? kbStore.getStorageStats(currentWsId) : Promise.resolve(null),
+      kbStore.getWorkspaceAttachments(currentWsId, buildQuery(0)),
+    ]);
+    if (seq !== fetchSeqRef.current) return;
+    if (quota.status === 'fulfilled' && quota.value
+      && Number.isFinite(quota.value.totalBytes) && quota.value.totalBytes >= 0
+      && Number.isFinite(quota.value.quotaBytes) && quota.value.quotaBytes > 0
+      && Number.isFinite(quota.value.totalFiles) && quota.value.totalFiles >= 0) {
+      setStats(quota.value);
+    } else if (canViewStats) {
+      setQuotaError(quota.status === 'rejected'
+        ? formatApiErrorMessage(quota.reason, '请稍后重试')
+        : '服务未返回完整的用量数据。');
     }
-  }, [currentWsId, buildQuery, canViewStats]);
+    if (files.status === 'fulfilled' && Array.isArray(files.value)) {
+      setAttachments(files.value);
+      setHasMore(files.value.length === PAGE_SIZE);
+      setLoadedListKey(queryKey);
+    } else {
+      setErrorMsg(`空间文件清单暂不可用${files.status === 'rejected'
+        ? '：' + formatApiErrorMessage(files.reason, '请稍后重试')
+        : '。'}`);
+    }
+    setLoading(false);
+  }, [currentWsId, buildQuery, canViewStats, isOnline, queryKey]);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
+    return () => { fetchSeqRef.current += 1; };
   }, [fetchData]);
 
   const handleLoadMore = async () => {
-    if (!currentWsId || loadingMore || !hasMore) return;
+    if (!currentWsId || !isOnline || loadingMore || !hasMore) return;
     const seq = fetchSeqRef.current;
     setLoadingMore(true);
     setErrorMsg(null);
@@ -247,7 +239,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
   const handleUploadSharedFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !currentWsId || !effectiveCanEditFiles) return;
+    if (!file || !currentWsId || !isOnline || !effectiveCanEditFiles) return;
     setUploading(true);
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -337,9 +329,36 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
     }
   };
 
-  const usedBytes = stats?.totalBytes || 0;
-  const quotaBytes = stats?.quotaBytes || 1024 * 1024 * 1024;
-  const usedPercentage = Math.min(100, stats?.usedPercentage || (quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0));
+  if (!isOnline) {
+    return (
+      <section role="status" className="mx-auto max-w-md py-12 text-center">
+        <HardDrive className="mx-auto mb-3 text-ink-muted" size={24} />
+        <h3 className="font-semibold text-ink">共享资料暂不可用</h3>
+        <p className="mt-2 text-sm text-ink-muted">{teamRequirement(availability, '查看共享资料和用量')}</p>
+        {onReturnToLogin && (availability === 'demo' || availability === 'signed-out') && (
+          <Button variant="outline" className="mt-3" onClick={onReturnToLogin}>返回登录</Button>
+        )}
+      </section>
+    );
+  }
+
+  const emptyLibrary = libraryView && listState === 'empty';
+  const uploadButton = effectiveCanEditFiles && (
+    <Button
+      type="button"
+      onClick={() => fileInputRef.current?.click()}
+      disabled={uploading || !currentWsId}
+      size={emptyLibrary ? 'lg' : 'md'}
+      className="[@media(pointer:coarse)]:min-h-11"
+    >
+      <Upload size={14} aria-hidden="true" />
+      <span>{uploading ? '正在上传…' : '上传空间共享资料'}</span>
+    </Button>
+  );
+
+  const usedBytes = stats?.totalBytes ?? 0;
+  const quotaBytes = stats?.quotaBytes ?? 0;
+  const usedPercentage = quotaBytes > 0 ? Math.min(100, (usedBytes / quotaBytes) * 100) : 0;
 
   // Determine progress bar color based on usage
   const getProgressColor = () => {
@@ -349,118 +368,96 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[var(--nt-line)]">
+    <div className="min-w-0 space-y-5">
+      {effectiveCanEditFiles && (
+        <input ref={fileInputRef} type="file" className="hidden" aria-label="选择空间共享资料文件"
+          onChange={handleUploadSharedFile} />
+      )}
+      {!emptyLibrary && <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-[var(--nt-ink)] flex items-center gap-2">
+          <h3 className="text-lg font-semibold tracking-tight text-ink flex items-center gap-2">
             <HardDrive size={17} className="text-[var(--nt-accent)]" />
             {canViewStats ? '存储用量与附件资产' : '团队空间文件资料库'}
           </h3>
-          <p className="text-xs text-[var(--nt-muted)] mt-1">
+          <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
             {canViewStats
-              ? '监控对象存储用量，上传空间共享资料，或按归属与类型检索、下载与管理团队附件'
-              : '集中浏览、检索与下载空间共享资料及可访问文档中的图片、PDF 与表格附件'}
+              ? '查看容量，管理空间共享资料和文档附件。'
+              : '浏览和下载空间共享资料及有权访问的文档附件。'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          {effectiveCanEditFiles && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                className="hidden"
-                aria-label="选择空间共享资料文件"
-                onChange={handleUploadSharedFile}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploading || !currentWsId}
-                className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-white bg-[var(--nt-accent)] rounded-md hover:opacity-90 transition-opacity disabled:opacity-50"
-              >
-                <Upload size={13} className={uploading ? 'animate-pulse' : ''} />
-                <span>{uploading ? '正在上传...' : '上传空间共享资料'}</span>
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={fetchData}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[var(--nt-ink)] bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-md hover:bg-[var(--nt-hover)] transition-colors"
-          >
-            <RefreshCw size={13} className={loading ? 'animate-spin text-[var(--nt-accent)]' : ''} />
-            <span>刷新数据</span>
-          </button>
+          {uploadButton}
+          <Button variant="outline" onClick={fetchData} disabled={loading}
+            className="[@media(pointer:coarse)]:min-h-11">
+            <RefreshCw size={13} aria-hidden="true" className={loading ? 'motion-safe:animate-spin text-accent' : ''} />
+            <span>{errorMsg && !listLoaded ? '重试加载文件' : '刷新'}</span>
+          </Button>
         </div>
-      </div>
+      </div>}
 
       {/* Alerts */}
       {errorMsg && (
-        <div role="alert" className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-lg text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
+        <div role="alert" className="flex items-center gap-2 rounded-md border border-status-danger/30 bg-status-danger/10 p-3 text-xs text-status-danger">
           <AlertCircle size={14} className="flex-shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {successMsg && (
-        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs text-emerald-500 flex items-center gap-2">
+        <div role="status" className="flex items-center gap-2 border-l-2 border-status-ready px-3 py-1 text-[13px] text-status-ready">
           <CheckCircle2 size={14} className="flex-shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* Quota Progress Card (Admin/Owner only) */}
-      {canViewStats && stats && (
-        <div className="p-4 bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl space-y-4">
-          <div className="flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 text-[var(--nt-ink)] font-medium">
-              <Database size={14} className="text-[var(--nt-accent)]" />
-              <span>MinIO 对象存储配额进度</span>
-            </div>
-            <div className="font-mono text-[var(--nt-muted)] text-xs">
-              <span className="font-semibold text-[var(--nt-ink)]">{formatBytes(usedBytes)}</span> / {formatBytes(quotaBytes)}
-              <span className="ml-2 font-medium text-[var(--nt-accent)]">({usedPercentage.toFixed(1)}%)</span>
-            </div>
-          </div>
-
-          {/* Progress Bar */}
-          <div className="w-full h-2 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${getProgressColor()}`}
-              style={{ width: `${usedBytes > 0 ? Math.max(usedPercentage, 1) : 0}%` }}
-            />
-          </div>
-
-          {/* 3 Metric Mini Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-            <div className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-lg">
-              <div className="text-[11px] text-[var(--nt-muted)] font-medium">已消耗存储</div>
-              <div className="text-base font-bold text-[var(--nt-ink)] mt-0.5">{formatBytes(usedBytes)}</div>
-            </div>
-            <div className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-lg">
-              <div className="text-[11px] text-[var(--nt-muted)] font-medium">累计附件总数</div>
-              <div className="text-base font-bold text-[var(--nt-ink)] mt-0.5">{stats?.totalFiles ?? attachments.length} 个</div>
-            </div>
-            <div className="p-3 bg-[var(--nt-surface)] border border-[var(--nt-line)] rounded-lg">
-              <div className="text-[11px] text-[var(--nt-muted)] font-medium">剩余可用容量</div>
-              <div className="text-base font-bold text-[var(--nt-ink)] mt-0.5">
-                {formatBytes(Math.max(0, quotaBytes - usedBytes))}
-              </div>
-            </div>
-          </div>
+      {!emptyLibrary && canViewStats && !stats && (
+        <div role="status" className="border-y border-line py-3 text-sm text-ink-muted">
+          {quotaError ? `存储用量暂不可用：${quotaError}` : '正在读取真实存储用量…'}
         </div>
       )}
+      {!emptyLibrary && canViewStats && stats && (
+        <section aria-label="存储配额" className="space-y-3 border-y border-line py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+            <h4 className="flex items-center gap-2 font-medium text-ink">
+              <Database size={15} className="text-accent" aria-hidden="true" />
+              存储空间
+            </h4>
+            <p className="font-mono-tabular text-xs text-ink-muted">
+              <strong className="text-ink">{formatBytes(usedBytes)}</strong> / {formatBytes(quotaBytes)}
+            </p>
+          </div>
+          <div role="progressbar" aria-label="已用存储配额" aria-valuenow={Math.round(usedPercentage)}
+            className="h-1.5 w-full overflow-hidden rounded-md bg-subtle">
+            <div className={'h-full rounded-md ' + getProgressColor()} style={{ width: usedPercentage + '%' }} />
+          </div>
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted">
+            <span>{stats.totalFiles} 个文件</span>
+            <span>剩余 {formatBytes(Math.max(0, quotaBytes - usedBytes))}</span>
+          </p>
+          {canConfigure ? (
+            <Button variant="outline" size="sm" onClick={onOpenQuotaSettings}>配额设置</Button>
+          ) : (
+            <p className="text-xs text-ink-muted">只有空间所有者可调整存储上限。</p>
+          )}
+        </section>
+      )}
 
-      {/* Attachments Section */}
-      <div className="space-y-3">
+      {emptyLibrary ? (
+        <EmptyState
+          className="mx-auto max-w-xl rounded-lg border-y border-line py-12 sm:py-16"
+          icon={<FolderOpen size={22} strokeWidth={1.5} />}
+          title="当前空间没有可查看的资料"
+          description={effectiveCanEditFiles
+            ? '上传资料后，有空间访问权限的同事可在这里找到它。页面中的附件也会出现在资料库。'
+            : '有编辑权限的成员上传资料或添加文档附件后，你可以在这里查看有权访问的文件。'}
+          action={uploadButton}
+        />
+      ) : <div className="space-y-3">
         <div className="flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="text-xs font-semibold text-[var(--nt-ink)]">
-              空间文件清单 ({attachments.length}
-              {hasMore ? '+' : ''})
+              空间文件清单{listLoaded ? ` (${attachments.length}${hasMore ? '+' : ''})` : ''}
             </div>
 
             {/* Search Bar */}
@@ -497,10 +494,10 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setScopeFilter(opt.value)}
-                    className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    className={`nt-focus rounded-md border px-2.5 py-1 text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-10 ${
                       active
-                        ? 'border-[var(--nt-accent)] bg-[var(--nt-accent)]/10 text-[var(--nt-accent)]'
-                        : 'border-[var(--nt-line)] bg-[var(--nt-surface)] text-[var(--nt-muted)] hover:text-[var(--nt-ink)]'
+                        ? 'border-accent bg-accent-soft text-accent'
+                        : 'border-control bg-surface text-ink-muted hover:bg-hover hover:text-ink'
                     }`}
                   >
                     {opt.label}
@@ -519,10 +516,10 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setTypeFilter(opt.value)}
-                    className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    className={`nt-focus rounded-md border px-2.5 py-1 text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-10 ${
                       active
-                        ? 'border-[var(--nt-accent)] bg-[var(--nt-accent)]/10 text-[var(--nt-accent)]'
-                        : 'border-[var(--nt-line)] bg-[var(--nt-surface)] text-[var(--nt-muted)] hover:text-[var(--nt-ink)]'
+                        ? 'border-accent bg-accent-soft text-accent'
+                        : 'border-control bg-surface text-ink-muted hover:bg-hover hover:text-ink'
                     }`}
                   >
                     {opt.label}
@@ -533,138 +530,65 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
           </div>
         </div>
 
-        {/* Attachments Table or Clean Empty State */}
-        {loading && attachments.length === 0 ? (
-          <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl py-12 px-6 text-center text-xs text-[var(--nt-subtle)]">
-            <RefreshCw size={20} className="animate-spin mx-auto mb-2.5 text-[var(--nt-accent)]" />
-            <p>正在扫描空间附件资产...</p>
-          </div>
-        ) : attachments.length === 0 ? (
-          <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl py-12 px-6 text-center text-xs text-[var(--nt-muted)]">
-            {!isOnline ? (
-              <>
-                <HardDrive size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-[var(--nt-subtle)]" />
-                <p className="font-medium text-[var(--nt-ink)]">本地离线体验模式</p>
-                <p className="mt-1 text-[var(--nt-subtle)]">
-                  当前为本地离线体验模式，启动后端服务后即可查看真实空间存储与操作审计流水
-                </p>
-              </>
-            ) : (
-              <>
-                <FolderOpen size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-[var(--nt-subtle)]" />
-                <p>
-                  {typeFilter !== 'all' || scopeFilter !== 'all' || searchQuery.trim()
-                    ? '当前筛选条件下暂无匹配文件'
-                    : '当前工作空间暂无共享资料或文档附件'}
-                </p>
-              </>
-            )}
-          </div>
+        {loading && !listLoaded ? (
+          <EmptyState title="正在加载文件…" role="status" compact />
+        ) : listState === 'unknown' ? null : listState !== 'files' ? (
+          <EmptyState
+            compact
+            className="border-y border-line"
+            icon={<FolderOpen size={18} strokeWidth={1.5} />}
+            title={listState === 'filtered-empty' ? '当前筛选条件下暂无匹配文件' : '当前空间没有可查看的资料'}
+            description={listState === 'filtered-empty'
+              ? '清除文件名、归属和类型筛选，返回全部可查看的资料。'
+              : '上传空间共享资料或从页面添加附件后，会显示在这里。'}
+            action={listState === 'filtered-empty'
+              ? <Button variant="outline" onClick={clearFileFilters}
+                  className="[@media(pointer:coarse)]:min-h-11">清除文件筛选</Button>
+              : undefined}
+          />
         ) : (
-          <div className="bg-[var(--nt-canvas)] border border-[var(--nt-line)] rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-xs">
-                <thead className="bg-[var(--nt-surface)] border-b border-[var(--nt-line)] text-[var(--nt-muted)] font-medium select-none">
-                  <tr className="whitespace-nowrap">
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">文件名</th>
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">挂载页面</th>
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">文件大小</th>
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">上传者</th>
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">上传时间</th>
-                    <th className="py-2.5 px-3.5 text-right whitespace-nowrap">操作</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--nt-line)] text-[var(--nt-ink)]">
-                  {attachments.map((att) => (
-                    <tr key={att.id} className="hover:bg-[var(--nt-hover)] transition-colors">
-                      {/* Filename & Icon */}
-                      <td className="py-2 px-3.5 font-medium text-[var(--nt-ink)] max-w-[220px]">
-                        <div className="flex items-center gap-2 truncate">
-                          <span className="flex-shrink-0">{getFileIcon(att.mimeType)}</span>
-                          <span className="truncate" title={att.filename}>
-                            {att.filename}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Associated Document */}
-                      <td className="py-2 px-3.5 max-w-[180px] truncate text-[var(--nt-muted)]">
-                        {att.docId ? (
-                          onSelectDoc ? (
-                            <button
-                              type="button"
-                              onClick={() => onSelectDoc(att.docId!)}
-                              className="inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-left text-[var(--nt-accent)] transition-colors hover:bg-[var(--nt-surface)] hover:underline"
-                              title={`打开所属文档：${att.docTitle || att.docId}`}
-                            >
-                              <FileText size={12} className="flex-shrink-0" />
-                              <span className="truncate">{att.docTitle || att.docId.slice(0, 8) + '...'}</span>
-                              <ExternalLink size={11} className="flex-shrink-0 opacity-70" />
-                            </button>
-                          ) : (
-                            <div className="flex items-center gap-1.5 truncate" title={`Doc: ${att.docTitle || att.docId}`}>
-                              <FileText size={12} className="text-[var(--nt-subtle)] flex-shrink-0" />
-                              <span className="truncate">{att.docTitle || att.docId.slice(0, 8) + '...'}</span>
-                            </div>
-                          )
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--nt-accent)]/30 bg-[var(--nt-accent)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--nt-accent)]">
-                            <FolderOpen size={11} className="flex-shrink-0" aria-hidden="true" />
-                            <span>空间共享资料</span>
-                          </span>
-                        )}
-                      </td>
-
-                      {/* File Size */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-muted)] whitespace-nowrap">
-                        {formatBytes(att.fileSize)}
-                      </td>
-
-                      {/* Uploader */}
-                      <td className="py-2 px-3.5 text-[var(--nt-muted)] whitespace-nowrap">
-                        {att.uploaderName || '团队成员'}
-                      </td>
-
-                      {/* Upload Time */}
-                      <td className="py-2 px-3.5 font-mono text-[11px] text-[var(--nt-subtle)] whitespace-nowrap">
-                        {formatDate(att.createdAt)}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-2 px-3.5 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleDownload(att)}
-                            className="nt-icon-btn p-1"
-                            aria-label={`下载 ${att.filename}`}
-                            title="下载附件"
-                          >
-                            <Download size={13} />
-                          </button>
-                          {effectiveCanEditFiles && (
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(att)}
-                              disabled={deletingId === att.id}
-                              className="p-1 text-[var(--nt-subtle)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/15 rounded transition-colors disabled:opacity-40"
-                              aria-label={`删除 ${att.filename}`}
-                              title="彻底删除以释放空间"
-                            >
-                              <Trash2 size={13} className={deletingId === att.id ? 'animate-spin' : ''} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <ul aria-label="文件列表" className="divide-y divide-line border-y border-line">
+            {attachments.map((att) => (
+              <li key={att.id} className="flex min-w-0 items-start gap-2 py-2.5 sm:gap-3">
+                <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-subtle">
+                  {getFileIcon(att.mimeType)}
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="truncate text-[13px] font-medium text-ink" title={att.filename}>{att.filename}</p>
+                  {att.docId ? (
+                    onSelectDoc ? (
+                      <button type="button" onClick={() => onSelectDoc(att.docId!)}
+                        className="nt-focus flex max-w-full items-center gap-1 rounded-sm text-left text-xs text-accent hover:underline">
+                        <ExternalLink size={12} className="shrink-0" aria-hidden="true" />
+                        <span className="truncate" title={att.docTitle || undefined}>{att.docTitle || '所在文档'}</span>
+                      </button>
+                    ) : <p className="truncate text-xs text-ink-muted">{att.docTitle || '文档附件'}</p>
+                  ) : <p className="text-xs text-ink-muted">空间共享资料</p>}
+                  <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-ink-muted">
+                    <span>{formatBytes(att.fileSize)}</span>
+                    <span className="min-w-0 break-all">{att.uploaderName || '团队成员'}</span>
+                    <time dateTime={att.createdAt}>{formatDate(att.createdAt)}</time>
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button variant="ghost" size="icon" onClick={() => void handleDownload(att)}
+                    aria-label={'下载 ' + att.filename} title="下载附件">
+                    <Download size={15} aria-hidden="true" />
+                  </Button>
+                  {effectiveCanEditFiles && (
+                    <Button variant="ghost" size="icon" onClick={() => handleDelete(att)}
+                      disabled={deletingId === att.id} className="text-rose-700 dark:text-rose-300"
+                      aria-label={'删除 ' + att.filename} title="删除附件">
+                      <Trash2 size={15} aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
 
-        {hasMore && (
+        {listLoaded && hasMore && (
           <div className="flex justify-center pt-1">
             <button
               type="button"
@@ -676,7 +600,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
             </button>
           </div>
         )}
-      </div>
+      </div>}
 
       <ConfirmDialog
         open={Boolean(confirmDeleteAtt)}

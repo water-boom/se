@@ -22,6 +22,7 @@ import { myersDiff } from './myers-diff';
 import { publicDocumentAst } from '../../common/public-document-ast';
 import { lockDocumentsForUpdate, runInTransaction } from '../../common';
 import { randomUUID } from 'crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 @Injectable()
 export class VersionService {
@@ -223,7 +224,7 @@ export class VersionService {
 
   /**
    * 前向追加恢复历史版本：
-   * 1. 若存在未入库快照的当前修改，先自动备份当前态快照；
+   * 1. 若数据库里的当前文档与最新快照不同，先自动备份；不包含尚未落库的草稿；
    * 2. 追加生成单调递增版本 Vn+1；
    * 3. 更新 document_collab_state.collabRevision 并清除旧 yjsState，广播热重置。
    */
@@ -256,8 +257,12 @@ export class VersionService {
 
     const nextCollabRevision = randomUUID();
     const cleanTargetAst = publicDocumentAst(snapshot.contentAst);
-    const targetAstPayload =
-      Object.keys(cleanTargetAst).length > 0 ? cleanTargetAst : { type: 'doc', content: [] };
+    const restoredContent = {
+      title: snapshot.title,
+      contentAst:
+        Object.keys(cleanTargetAst).length > 0 ? cleanTargetAst : { type: 'doc', content: [] },
+      contentMd: snapshot.contentMd,
+    };
 
     const nextVersionNum = await runInTransaction(this.prisma, async (tx) => {
       await lockDocumentsForUpdate(tx, [docId]);
@@ -266,19 +271,18 @@ export class VersionService {
       this.permissionGuard.assertUnlocked(current);
 
       let workingVersion = current.currentVersion;
-      const existingVersions = await tx.documentVersion.findMany({
+      const latestSnapshot = await tx.documentVersion.findFirst({
         where: { docId },
         orderBy: { versionNum: 'desc' },
+        select: { title: true, contentAst: true, contentMd: true },
       });
-      const latestSnapshot = existingVersions[0];
 
       const currentCleanAst = publicDocumentAst(current.contentAst);
       const hasUnsnapshottedEdits =
         !latestSnapshot ||
-        (current.title || '') !== (latestSnapshot.title || '') ||
-        (current.contentMd || '') !== (latestSnapshot.contentMd || '') ||
-        JSON.stringify(currentCleanAst) !==
-          JSON.stringify(publicDocumentAst(latestSnapshot.contentAst));
+        current.title !== latestSnapshot.title ||
+        current.contentMd !== latestSnapshot.contentMd ||
+        !isDeepStrictEqual(currentCleanAst, publicDocumentAst(latestSnapshot.contentAst));
 
       if (hasUnsnapshottedEdits) {
         workingVersion += 1;
@@ -298,19 +302,16 @@ export class VersionService {
         });
       }
 
-      const restoredTitle = snapshot.title || current.title;
       const restoredVersionNum = workingVersion + 1;
       await tx.document.update({
         where: { id: docId },
         data: {
-          title: restoredTitle,
-          contentAst: targetAstPayload,
-          contentMd: snapshot.contentMd,
+          ...restoredContent,
           currentVersion: restoredVersionNum,
         },
       });
 
-      await tx.documentCollabState?.upsert?.({
+      await tx.documentCollabState.upsert({
         where: { docId },
         create: {
           docId,
@@ -327,9 +328,7 @@ export class VersionService {
         data: {
           docId,
           versionNum: restoredVersionNum,
-          title: restoredTitle,
-          contentAst: targetAstPayload,
-          contentMd: snapshot.contentMd,
+          ...restoredContent,
           changeNote: `回滚自历史版本 V${snapshot.versionNum}`,
           authorId: userId,
         },

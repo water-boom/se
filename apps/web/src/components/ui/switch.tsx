@@ -9,7 +9,7 @@ export const Switch = React.forwardRef<
   <SwitchPrimitive.Root
     ref={ref}
     className={cn(
-      'peer inline-flex h-[19px] w-[34px] shrink-0 cursor-pointer items-center rounded-full border-none bg-line-strong transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-accent',
+      'nt-focus peer inline-flex h-[19px] w-[34px] shrink-0 cursor-pointer items-center rounded-full border-none bg-control transition-colors disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-accent-btn',
       className,
     )}
     {...props}

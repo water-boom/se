@@ -257,8 +257,7 @@ describe('Architecture Invariants Regression Suite', () => {
         }),
       },
       documentVersion: {
-        findFirst: jest.fn(async () => versions[1]),
-        findMany: jest.fn(async () => versions),
+        findFirst: jest.fn(async ({ orderBy }: any) => orderBy ? versions[0] : versions[1]),
         create: jest.fn(async ({ data }: any) => data),
       },
       documentCollabState: { upsert: jest.fn(async () => ({})) },

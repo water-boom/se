@@ -33,6 +33,8 @@ export enum AuditAction {
   DOC_TITLE_UPDATE = 'DOC_TITLE_UPDATE',
   DOC_MOVE = 'DOC_MOVE',
   DOC_LOCK = 'DOC_LOCK',
+  KNOWLEDGE_MAINTAINER_CHANGE = 'KNOWLEDGE_MAINTAINER_CHANGE',
+  KNOWLEDGE_REVIEW_RECORD = 'KNOWLEDGE_REVIEW_RECORD',
   DOC_UNLOCK = 'DOC_UNLOCK',
   DOC_FORCE_UNLOCK = 'DOC_FORCE_UNLOCK',
   DOC_TRASH = 'DOC_TRASH',
@@ -341,6 +343,7 @@ export interface TrashItemDto {
   rank: string;
   title: string;
   isDeleted: boolean;
+  effectivePermission?: DocPermission;
   createdAt: string;
   updatedAt: string;
 }
@@ -512,6 +515,8 @@ export interface WorkspaceTemplateDto {
   contentAst: Record<string, any>;
   createdBy: string;
   creatorName?: string | null;
+  /** Original source page, included only when the requesting member can read it now. */
+  sourceDocument?: { id: string; title: string };
   createdAt: string;
   updatedAt: string;
 }

@@ -449,9 +449,9 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
 
   it('Task-27: fetches audit logs and supports action filtering gracefully', async () => {
     const ws = kbStore.getActiveWorkspace() || (await kbStore.createWorkspace('审计空间', 'audit-space'));
-    // Offline / mocked call fallback handles gracefully without crash
-    const logs = await kbStore.getAuditLogs(ws.id, { action: 'DOC_LOCK' });
-    expect(Array.isArray(logs)).toBe(true);
+    const denied = vi.spyOn(apiClient, 'getAuditLogs').mockRejectedValueOnce(new Error('审计服务不可用'));
+    await expect(kbStore.getAuditLogs(ws.id, { action: 'DOC_LOCK' })).rejects.toThrow('审计服务不可用');
+    denied.mockRestore();
 
     // Mock apiClient directly to verify contract
     const mockAuditLog = {
@@ -478,10 +478,13 @@ describe('Task-16: Web Directory Tree & Tiptap Collab Editor (app.spec.ts)', () 
 
   it('Task-27: queries storage quota stats and manages workspace attachments', async () => {
     const ws = kbStore.getActiveWorkspace() || (await kbStore.createWorkspace('存储空间', 'storage-space'));
-    const stats = await kbStore.getStorageStats(ws.id);
-    expect(stats.quotaBytes).toBe(1024 * 1024 * 1024);
-    expect(typeof stats.totalBytes).toBe('number');
-    expect(typeof stats.usedPercentage).toBe('number');
+    const failedStats = vi.spyOn(apiClient, 'getWorkspaceStorageStats').mockRejectedValueOnce(new Error('存储用量未知'));
+    await expect(kbStore.getStorageStats(ws.id)).rejects.toThrow('存储用量未知');
+    failedStats.mockRestore();
+
+    const failedList = vi.spyOn(apiClient, 'getWorkspaceAttachments').mockRejectedValueOnce(new Error('文件服务不可用'));
+    await expect(kbStore.getWorkspaceAttachments(ws.id)).rejects.toThrow('文件服务不可用');
+    failedList.mockRestore();
 
     const mockStats = {
       totalBytes: 150 * 1024 * 1024,

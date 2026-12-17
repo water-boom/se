@@ -150,7 +150,7 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
     expect(created.icon).toBe(sop!.icon);
   });
 
-  it('renders WorkspaceDashboard as a team knowledge portal with templates, authoritative zone and directory previews', () => {
+  it('renders the team index with real template, search, and directory actions', () => {
     vi.spyOn(kbStore, 'getTree').mockReturnValue(SAMPLE_TREE);
     vi.spyOn(kbStore, 'getAllDocs').mockReturnValue([
       SAMPLE_TREE[0],
@@ -175,16 +175,24 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
           onOpenSearch={() => {}}
           onOpenTemplates={() => {}}
           onOpenTrash={() => {}}
+          onOpenDocDiscussion={() => {}}
         />
       </TooltipProvider>,
     );
 
-    expect(html).toContain('团队知识库门户');
-    expect(html).toContain('团队标准模板');
-    expect(html).toContain('权威定稿知识');
+    expect(html).toContain('知识库首页');
+    expect(html).toContain('浏览知识目录');
+    expect(html).toContain('aria-label="新建页面"');
+    expect(html).toContain('全局检索知识库');
+    expect(html).toContain('aria-label="知识目录"');
+    expect(html).toContain('已核验知识');
+    expect(html).not.toContain('权威定稿知识');
     expect(html).toContain('研发架构手册');
     expect(html).toContain('API 接口约定');
-    expect(html).toContain('资源与治理中心');
+    expect(html).toContain('aria-label="讨论：API 接口约定"');
+    expect(html).toContain('讨论动态');
+    expect(html).not.toContain('已读取');
+    expect(html).toContain('知识库健康度');
     expect(html).toContain('空间附件与存储配额');
   });
 
@@ -196,6 +204,7 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
           localTitle="系统架构说明"
           workspaceName="工程院知识库"
           breadcrumbs={[]}
+          onNavigateHome={() => {}}
           isSidebarOpen={true}
           isFocusMode={false}
           isFullWidth={false}
@@ -240,9 +249,12 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
     );
 
     expect(headerHtml).toContain('aria-label="文档读写模式"');
-    expect(headerHtml).toContain('阅读');
-    expect(headerHtml).toContain('编辑');
+    expect(headerHtml).toContain('>编辑</span>');
+    expect(headerHtml).toContain('data-noter-primary-action="edit"');
+    expect(headerHtml).not.toContain('data-noter-primary-action="finish"');
     expect(headerHtml).toContain('附件');
+    expect(headerHtml).toContain('aria-label="文档面包屑导航"');
+    expect(headerHtml).toContain('>工程院知识库</button>');
 
     const metaHtml = renderToStaticMarkup(
       <DocumentMetaBar
@@ -282,9 +294,11 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
       />,
     );
 
-    expect(metaHtml).toContain('权威定稿章节');
+    expect(metaHtml).toContain('定稿锁定章节');
+    expect(metaHtml).not.toContain('权威定稿章节');
     expect(metaHtml).toContain('1,280');
-    expect(metaHtml).toContain('工程院知识库');
+    expect(metaHtml).not.toContain('工程院知识库');
+    expect(metaHtml).not.toContain('团队知识库');
     expect(metaHtml).not.toContain('文档附件资产');
     expect(metaHtml).not.toContain('修改记录轨迹');
     expect(metaHtml).not.toContain('协同手稿');

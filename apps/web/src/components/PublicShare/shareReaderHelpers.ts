@@ -46,7 +46,9 @@ function collectAstNodeText(node: unknown): string {
   return candidate.content.map(collectAstNodeText).join('');
 }
 
-/** 从 Tiptap JSON AST 顺序提取非空 H1~H3 目录标题，DOM 渲染按同顺序映射唯一锚点 ID。 */
+export const SHARE_HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
+
+/** 从 Tiptap JSON AST 顺序提取非空 H1~H6 目录标题（按 H1~H3 缩进层级归类），DOM 渲染按同顺序映射唯一锚点 ID。 */
 export function extractAstHeadings(ast: unknown): ShareHeadingItem[] {
   const headings: ShareHeadingItem[] = [];
 
@@ -60,7 +62,8 @@ export function extractAstHeadings(ast: unknown): ShareHeadingItem[] {
     if (candidate.type === 'heading') {
       const text = collectAstNodeText(candidate).replace(/\s+/g, ' ').trim();
       if (text) {
-        const rawLevel = Number(candidate.attrs?.level) || 1;
+        const parsedLevel = Number(candidate.attrs?.level);
+        const rawLevel = Number.isFinite(parsedLevel) && parsedLevel >= 1 ? Math.trunc(parsedLevel) : 1;
         const level = Math.min(3, Math.max(1, rawLevel)) as 1 | 2 | 3;
         headings.push({
           id: `share-heading-${headings.length}`,
@@ -77,6 +80,26 @@ export function extractAstHeadings(ast: unknown): ShareHeadingItem[] {
 
   visit(ast);
   return headings;
+}
+
+/** 将 extractAstHeadings 生成的确定性锚点 ID 顺序绑定到已渲染的 H1~H6 DOM 标题上。 */
+export function bindShareHeadingAnchors(
+  container: { querySelectorAll: (selector: string) => Iterable<HTMLElement> | ArrayLike<HTMLElement> },
+  headings: ShareHeadingItem[],
+): HTMLElement[] {
+  const domHeadings = Array.from(container.querySelectorAll(SHARE_HEADING_SELECTOR)).filter(
+    (el) => (el.textContent || '').trim().length > 0,
+  );
+
+  domHeadings.forEach((el, index) => {
+    const mapped = headings[index];
+    if (!mapped) return;
+    if (el.id !== mapped.id) el.id = mapped.id;
+    if (el.tabIndex !== -1) el.tabIndex = -1;
+    if (el.style.scrollMarginTop !== '5rem') el.style.scrollMarginTop = '5rem';
+  });
+
+  return domHeadings;
 }
 
 /** 递归提取 Tiptap AST 纯文本（用于在无 contentMd 时计算可读字数）。 */
@@ -287,4 +310,11 @@ export function formatShareFileSize(bytes?: number): string {
   if (!bytes || bytes <= 0) return '0 KB';
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatDocUpdatedTime(iso?: string): string {
+  if (!iso) return '';
+  const ts = new Date(iso);
+  if (Number.isNaN(ts.getTime())) return '';
+  return ts.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }

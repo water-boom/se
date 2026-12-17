@@ -1,44 +1,41 @@
-import { useState, useEffect, useRef } from 'react';
-import { Focus } from 'lucide-react';
+import { lazy, useEffect, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
-import { CollabEditor, CollabUser, markdownToHtml } from './components/Editor/CollabEditor';
-import { SearchModal } from './components/Modals/SearchModal';
-import { ShareModal } from './components/Modals/ShareModal';
-import { TemplatePickerModal } from './components/Modals/TemplatePickerModal';
-import { KnowledgeTopologyModal } from './components/Topology/KnowledgeTopologyModal';
-import { RightDrawerHost } from './components/Drawers/RightDrawerHost';
-import { TrashModal } from './components/Modals/TrashModal';
-import { SettingsModal, SettingsTab } from './components/Settings/SettingsModal';
-import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
-import { LeftSidebar } from './components/Sidebar/LeftSidebar';
-import { kbStore, ExtendedDocNode, CreateDocOptions } from './services/knowledgeBaseStore';
-import { KbTemplate } from './config/kbTemplates';
-import { getInspectorTab, useDrawerStore } from './stores/drawerStore';
-import { apiClient, ApiRequestError } from './services/apiClient';
-import { formatApiErrorMessage } from './lib/errorMessage';
-import { isDemoEnabled } from './config/demo';
-import { downloadDocument, ExportFormat } from './services/downloadDocument';
+import type { UserProfile } from '@syncnote/shared';
 import { AuthScreen } from './components/AuthScreen';
-import {
-  UserProfile,
-  UserRole,
-  astToMarkdown,
-  canViewHistoryOrAudit,
-  isAtLeastEdit,
-} from '@syncnote/shared';
-import { PublicSharePage } from './components/PublicSharePage';
-import {
-  TooltipProvider,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Button,
-  Input,
-  Kbd,
-} from './components/ui';
+import { AppStatus } from './components/Layout/AppStatus';
+import { ApplicationSurface } from './components/Layout/ApplicationSurface';
+import { Button, TooltipProvider } from './components/ui';
+import { isDemoEnabled } from './config/demo';
+import { formatApiErrorMessage } from './lib/errorMessage';
+import { apiClient, ApiRequestError } from './services/apiClient';
+import { kbStore } from './services/knowledgeBaseStore';
+import { buildAppPath, resolveAppBasePath } from './services/workspaceNavigation';
+
+export { buildAppPath, resolveAppBasePath };
+
+const WorkspaceApp = lazy(() => import('./WorkspaceApp'));
+const PublicSharePage = lazy(() => import('./components/Layout/PublicShareSurface'));
+
+const SHARE_ROUTE_PATTERN = /^(.*?)\/share(?:\/(.*))?$/;
+
+/** undefined is the workspace route; null is an incomplete share link. */
+export function readShareToken(pathname: string): string | null | undefined {
+  const match = pathname.match(SHARE_ROUTE_PATTERN);
+  if (!match) return undefined;
+  const rest = match[2];
+  if (!rest) return null;
+  const segmentMatch = rest.match(/^([^/]+)\/?$/);
+  if (!segmentMatch) return null;
+  try {
+    const token = decodeURIComponent(segmentMatch[1]);
+    return token && /^[A-Za-z0-9_.~-]+$/.test(token) ? token : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
-  const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
+  const shareToken = readShareToken(window.location.pathname);
   return (
     <TooltipProvider delayDuration={250}>
       <Toaster
@@ -52,10 +49,21 @@ export default function App() {
           },
         }}
       />
-      {shareMatch ? (
-        <PublicSharePage token={decodeURIComponent(shareMatch[1])} />
-      ) : (
+      {shareToken === undefined ? (
         <AuthenticatedApp />
+      ) : shareToken === null ? (
+        <main className="flex min-h-dvh flex-col">
+          <AppStatus
+            context="公开共享"
+            title="共享链接不完整或不可用"
+            description="请重新复制完整链接，或向分享者索取新的链接。"
+            actions={<a href={resolveAppBasePath()} className="nt-focus rounded-md bg-accent-btn px-3 py-2 text-xs font-medium text-white">返回工作台</a>}
+          />
+        </main>
+      ) : (
+        <ApplicationSurface context="公开共享">
+          <PublicSharePage token={shareToken} />
+        </ApplicationSurface>
       )}
     </TooltipProvider>
   );
@@ -65,8 +73,14 @@ function AuthenticatedApp() {
   const [authState, setAuthState] = useState<'checking' | 'login' | 'ready' | 'unavailable'>('checking');
   const [unavailableReason, setUnavailableReason] = useState('');
   const [retry, setRetry] = useState(0);
+  const signingOut = useRef(false);
 
   const authenticate = (user: UserProfile) => {
+    if (user.id === 'user-demo') {
+      // An explicitly selected demo has neither a team session nor a team address.
+      apiClient.clearSession();
+      window.history.replaceState(null, '', resolveAppBasePath());
+    }
     kbStore.prepareUser(user.id);
     setAuthState('ready');
   };
@@ -100,915 +114,80 @@ function AuthenticatedApp() {
     };
   }, [retry]);
 
-  if (authState === 'checking') {
-    return (
-      <main className="flex h-screen items-center justify-center bg-canvas text-xs text-ink-muted">
-        正在载入 Noter 工作空间…
-      </main>
-    );
-  }
-  if (authState === 'unavailable') {
-    return (
-      <main className="flex h-screen items-center justify-center bg-canvas p-8 text-sm text-ink">
-        <div className="max-w-md space-y-4 rounded-xl border border-line bg-surface p-6 shadow-ambient">
-          <p className="text-xs leading-relaxed text-ink-muted">
-            {unavailableReason ||
-              (isDemoEnabled
-                ? '无法连接后端服务，您可以重连或进入本地离线体验模式。'
-                : '无法连接后端服务，请检查服务地址后重试。')}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              onClick={() => {
+  const returnToLogin = () => {
+    if (kbStore.getIsDemoMode()) window.history.replaceState(null, '', resolveAppBasePath());
+    apiClient.clearSession();
+    kbStore.suspendUser();
+    setAuthState('login');
+  };
+
+  const handleLogout = async () => {
+    if (signingOut.current) return;
+    if (kbStore.getIsDemoMode()) {
+      returnToLogin();
+      return;
+    }
+    signingOut.current = true;
+    try {
+      await apiClient.logout();
+    } catch {
+      // ApiClient clears the local session in finally even if server revocation fails.
+      toast.warning('已退出此设备。暂未能确认服务器已撤销本次会话。');
+    } finally {
+      kbStore.suspendUser();
+      setAuthState('login');
+      signingOut.current = false;
+    }
+  };
+
+  if (authState === 'login') return <AuthScreen onAuthenticated={authenticate} />;
+  if (authState === 'ready') return (
+    <ApplicationSurface context="知识库">
+      <WorkspaceApp onLogout={handleLogout} />
+    </ApplicationSurface>
+  );
+
+  return (
+    <main className="flex min-h-dvh flex-col">
+      {authState === 'checking' ? (
+        <AppStatus
+          context="登录"
+          loading
+          title="正在连接工作台"
+          description="正在核对登录状态，请稍候。"
+        />
+      ) : (
+        <AppStatus
+          context="登录"
+          title="暂时连不上 Noter"
+          description={unavailableReason || '请检查本机服务或网络连接后重试。'}
+          actions={(
+            <>
+              <Button onClick={() => {
                 setAuthState('checking');
                 setRetry((n) => n + 1);
-              }}
-            >
-              重试连接
-            </Button>
-            {isDemoEnabled && (
-              <Button
-                variant="accent"
-                onClick={() =>
-                  authenticate({
+              }}>
+                重试连接
+              </Button>
+              <Button variant="outline" onClick={returnToLogin}>返回登录</Button>
+              {isDemoEnabled && (
+                <Button
+                  variant="outline"
+                  onClick={() => authenticate({
                     id: 'user-demo',
                     username: '体验用户',
                     email: 'demo@noter.app',
                     avatarUrl: '/avatars/slate.svg',
                     createdAt: new Date().toISOString(),
-                  })
-                }
-              >
-                进入本地离线体验模式
-              </Button>
-            )}
-          </div>
-        </div>
-      </main>
-    );
-  }
-  if (authState === 'login') return <AuthScreen onAuthenticated={authenticate} />;
-
-  return (
-    <WorkspaceApp
-      onLogout={async () => {
-        try {
-          await apiClient.logout();
-          kbStore.suspendUser();
-          setAuthState('login');
-        } catch (error) {
-          toast.error(`退出失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-        }
-      }}
-    />
-  );
-}
-
-function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
-  const [currentUser, setCurrentUser] = useState<CollabUser>(() => {
-    const user = apiClient.getCurrentUser();
-    return {
-      id: user?.id || 'user-demo',
-      name: user?.username || '体验用户',
-      color: '#B8422C',
-      avatar: user?.avatarUrl || '/avatars/slate.svg',
-    };
-  });
-
-  const searchParams =
-    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const initialModal = searchParams?.get('modal');
-  const initialTab = searchParams?.get('tab') as SettingsTab | null;
-  const initialDocParam = searchParams?.get('docId');
-  const initialViewParam = searchParams?.get('view');
-
-  const [treeData, setTreeData] = useState<ExtendedDocNode[]>(() => kbStore.getTree());
-  const [selectedDocId, setSelectedDocId] = useState<string>(() => {
-    if (initialViewParam === 'dashboard') return '';
-    if (initialDocParam) return initialDocParam;
-    if (initialViewParam === 'editor') {
-      const list = kbStore.getTree();
-      return list[0]?.id || '';
-    }
-    return '';
-  });
-
-  const [activeWorkspace, setActiveWorkspace] = useState(() => kbStore.getActiveWorkspace());
-  const [allWorkspaces, setAllWorkspaces] = useState(() => kbStore.getWorkspaces());
-  const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
-  const [isCreatingDoc, setIsCreatingDoc] = useState(false);
-  const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
-  const creatingDocRef = useRef(false);
-  const workspaceNavSeqRef = useRef(0);
-  const [favorites, setFavorites] = useState<ExtendedDocNode[]>(() => kbStore.getFavorites());
-  const [trashCount, setTrashCount] = useState<number>(() => kbStore.getTrash().length);
-  const [autoEditDocId, setAutoEditDocId] = useState<string>('');
-
-  // Instant clean navigation without full-screen ViewTransition ghosting
-  const navigateToDoc = (id: string) => {
-    workspaceNavSeqRef.current += 1;
-    if (typeof window !== 'undefined' && window.innerWidth < 768) setIsSidebarOpen(false);
-    if (id !== autoEditDocId) {
-      setAutoEditDocId('');
-    }
-    setSelectedDocId(id);
-  };
-
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [topologyOpen, setTopologyOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(() => initialModal === 'share');
-  const [shareTargetDocId, setShareTargetDocId] = useState<string>('');
-  const { activeDrawer, versionFocus, setActiveDrawer, toggleDrawer, closeDrawer } = useDrawerStore();
-  const [attachmentListRevision, setAttachmentListRevision] = useState(0);
-  const [selectedTagFilter, setSelectedTagFilter] = useState<string>('');
-  const [settingsOpen, setSettingsOpen] = useState(() => initialModal === 'settings');
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>(() => initialTab || 'general');
-  const [trashOpen, setTrashOpen] = useState(() => initialModal === 'trash');
-  const [newWsPromptOpen, setNewWsPromptOpen] = useState(false);
-  const [newWsName, setNewWsName] = useState('');
-  const [newWsSlug, setNewWsSlug] = useState('');
-  const [templateModalState, setTemplateModalState] = useState<{
-    open: boolean;
-    parentId: string | null;
-  }>({ open: false, parentId: null });
-
-  const [storeError, setStoreError] = useState<string | null>(() => kbStore.getLastError());
-
-  const refreshTree = () => {
-    setTreeData([...kbStore.getTree()]);
-    setFavorites(kbStore.getFavorites());
-    setTrashCount(kbStore.getTrash().length);
-    setStoreError(kbStore.getLastError());
-  };
-
-  const selectedNode = kbStore.findDoc(selectedDocId);
-  const resolvedShareDocId = shareTargetDocId || selectedDocId;
-  const resolvedShareNode = resolvedShareDocId ? kbStore.findDoc(resolvedShareDocId) : undefined;
-  const selectedDocPerm = kbStore.getDocEffectivePermission(selectedDocId);
-  const canViewDocHistory = canViewHistoryOrAudit(selectedDocPerm, false);
-  const canEditDoc = isAtLeastEdit(selectedDocPerm);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (selectedDocId && selectedNode) {
-      document.title = `${selectedNode.title || '无标题文稿'} · Noter`;
-    } else {
-      document.title = '工作台概览 · Noter';
-    }
-  }, [selectedDocId, selectedNode?.title]);
-
-  useEffect(() => {
-    kbStore.init().then(() => {
-      refreshTree();
-      const currentWs = kbStore.getActiveWorkspace();
-      if (currentWs) setActiveWorkspace(currentWs);
-      setAllWorkspaces([...kbStore.getWorkspaces()]);
-      const currentTree = kbStore.getTree();
-
-      const params = new URLSearchParams(window.location.search);
-      const viewParam = params.get('view');
-      const docParam = params.get('docId');
-      const modalParam = params.get('modal');
-      const tabParam = params.get('tab') as SettingsTab | null;
-
-      if (viewParam === 'dashboard') {
-        setSelectedDocId('');
-      } else if (docParam) {
-        setSelectedDocId(docParam);
-      } else if (viewParam === 'editor' && currentTree.length > 0 && (!selectedDocId || !kbStore.findDoc(selectedDocId))) {
-        setSelectedDocId(currentTree[0].id);
-      } else if (selectedDocId && !kbStore.findDoc(selectedDocId)) {
-        setSelectedDocId('');
-      }
-
-      if (modalParam === 'settings') {
-        setSettingsOpen(true);
-        if (tabParam) setSettingsTab(tabParam);
-      } else if (modalParam === 'comments') {
-        setActiveDrawer('comments');
-      } else if (modalParam === 'version') {
-        setActiveDrawer('versions');
-      } else if (modalParam === 'audit') {
-        setActiveDrawer('audit');
-      } else if (modalParam === 'share') {
-        setShareOpen(true);
-      } else if (modalParam === 'trash') {
-        setTrashOpen(true);
-      }
-
-      const user = apiClient.getCurrentUser();
-      if (user) {
-        setCurrentUser({
-          id: user.id,
-          name: user.username,
-          color: '#B8422C',
-          avatar: user.avatarUrl || '/avatars/slate.svg',
-        });
-      }
-    });
-
-    const unsubscribe = kbStore.subscribe(() => {
-      refreshTree();
-      const currentWs = kbStore.getActiveWorkspace();
-      if (currentWs) setActiveWorkspace(currentWs);
-      setAllWorkspaces([...kbStore.getWorkspaces()]);
-    });
-
-    return () => unsubscribe();
-  }, []);
-
-  const switchWorkspace = async (wsId: string, seq: number): Promise<boolean> => {
-    await kbStore.setActiveWorkspace(wsId);
-    if (
-      seq !== workspaceNavSeqRef.current ||
-      kbStore.getActiveWorkspace()?.id !== wsId
-    ) {
-      return false;
-    }
-    setActiveWorkspace(kbStore.getActiveWorkspace());
-    const newTree = kbStore.getTree();
-    setTreeData(newTree);
-    setSelectedTagFilter('');
-    setAutoEditDocId('');
-    setSelectedDocId('');
-    setWsDropdownOpen(false);
-    refreshTree();
-    return true;
-  };
-
-  const handleSelectWorkspace = async (wsId: string) => {
-    const seq = ++workspaceNavSeqRef.current;
-    await switchWorkspace(wsId, seq);
-  };
-
-  const handleSelectCrossWorkspaceDoc = async (workspaceId: string, docId: string) => {
-    const seq = ++workspaceNavSeqRef.current;
-    if (workspaceId && workspaceId !== activeWorkspace?.id) {
-      const ok = await switchWorkspace(workspaceId, seq);
-      if (!ok) return;
-    }
-    navigateToDoc(docId);
-  };
-
-  const handleCreateWorkspace = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newWsName.trim() || !newWsSlug.trim() || isCreatingWorkspace) return;
-    setIsCreatingWorkspace(true);
-    try {
-      const ws = await kbStore.createWorkspace(newWsName.trim(), newWsSlug.trim());
-      setAllWorkspaces([...kbStore.getWorkspaces()]);
-      setActiveWorkspace(ws);
-      setSelectedTagFilter('');
-      setAutoEditDocId('');
-      setSelectedDocId('');
-      setNewWsName('');
-      setNewWsSlug('');
-      setNewWsPromptOpen(false);
-      refreshTree();
-      toast.success(`已创建工作空间《${ws.name}》`);
-    } catch (error) {
-      toast.error(`创建工作空间失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    } finally {
-      setIsCreatingWorkspace(false);
-    }
-  };
-
-  const handleAddDoc = async (
-    parentId: string | null = null,
-    isRestricted: boolean = false,
-    titleOverride?: string,
-    options?: CreateDocOptions,
-  ) => {
-    if (creatingDocRef.current || activeWorkspace?.role === UserRole.VIEWER) return;
-    creatingDocRef.current = true;
-    setIsCreatingDoc(true);
-    try {
-      const doc = await kbStore.createDoc(
-        parentId,
-        titleOverride || (parentId ? '新建子章节' : isRestricted ? '未命名受限页面' : '未命名知识页'),
-        isRestricted,
-        options,
-      );
-      if (kbStore.getActiveWorkspace()?.id === doc.workspaceId) {
-        refreshTree();
-        if (kbStore.findDoc(doc.id)) {
-          setAutoEditDocId(doc.id);
-          setSelectedDocId(doc.id);
-        }
-      }
-      setTemplateModalState({ open: false, parentId: null });
-    } catch (error) {
-      toast.error(`创建页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    } finally {
-      creatingDocRef.current = false;
-      setIsCreatingDoc(false);
-    }
-  };
-
-  const handleCreateFromTemplate = async (
-    template: KbTemplate,
-    customTitle?: string,
-    parentId: string | null = null,
-  ) => {
-    await handleAddDoc(parentId, false, customTitle || template.defaultTitle, {
-      initialAst: template.initialAst,
-      icon: template.icon,
-      contentMd: template.contentMd,
-    });
-  };
-
-  const handleDuplicateDoc = async (docId: string) => {
-    if (creatingDocRef.current || activeWorkspace?.role === UserRole.VIEWER) return;
-    const source = kbStore.findDoc(docId);
-    if (!source) return;
-    creatingDocRef.current = true;
-    setIsCreatingDoc(true);
-    try {
-      let initialAst = kbStore.getDocContentAst(docId);
-      let contentMd = source.contentMd;
-      if (!initialAst && kbStore.isOnline()) {
-        try {
-          const detail = await apiClient.getDocument(docId);
-          initialAst = detail.contentAst;
-          contentMd = detail.contentMd || contentMd;
-        } catch {
-          // fallback to local metadata if detail fetch fails
-        }
-      }
-      const duplicated = await kbStore.createDoc(
-        source.parentId ?? null,
-        `${source.title || '未命名知识页'} (副本)`,
-        Boolean(source.isRestricted),
-        {
-          ...(initialAst ? { initialAst } : {}),
-          ...(source.icon !== undefined ? { icon: source.icon } : {}),
-          ...(contentMd ? { contentMd } : {}),
-        },
-      );
-      if (kbStore.getActiveWorkspace()?.id === duplicated.workspaceId) {
-        refreshTree();
-        if (kbStore.findDoc(duplicated.id)) {
-          setAutoEditDocId(duplicated.id);
-          setSelectedDocId(duplicated.id);
-        }
-      }
-      toast.success('已复制为新页面');
-    } catch (error) {
-      toast.error(`复制页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    } finally {
-      creatingDocRef.current = false;
-      setIsCreatingDoc(false);
-    }
-  };
-
-  const handleToggleRestricted = async (docId: string) => {
-    try {
-      await kbStore.toggleRestricted(docId);
-      refreshTree();
-    } catch (error) {
-      toast.error(`权限设置失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    }
-  };
-
-  const handleRenameDoc = async (docId: string, newTitle: string): Promise<boolean> => {
-    try {
-      await kbStore.updateTitle(docId, newTitle);
-      refreshTree();
-      return true;
-    } catch (error) {
-      toast.error(`保存标题失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-      return false;
-    }
-  };
-
-  const handleMoveDoc = async (
-    docId: string,
-    targetParentId: string | null,
-    prevDocId?: string | null,
-    nextDocId?: string | null,
-  ) => {
-    try {
-      await kbStore.moveDoc(docId, targetParentId, prevDocId, nextDocId);
-      refreshTree();
-      toast.success('目录排序已更新');
-    } catch (error) {
-      toast.error(`移动页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    }
-  };
-
-  const handleDeleteDoc = async (docId: string) => {
-    try {
-      await kbStore.deleteDoc(docId);
-      refreshTree();
-      if (docId === autoEditDocId) setAutoEditDocId('');
-      if (!kbStore.findDoc(selectedDocId)) setSelectedDocId('');
-      toast.success('已移入回收站');
-    } catch (error) {
-      toast.error(`删除页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    }
-  };
-
-  const handleToggleFavorite = async (docId: string) => {
-    try {
-      await kbStore.toggleFavorite(docId);
-      refreshTree();
-    } catch (error) {
-      toast.error(`收藏操作失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    }
-  };
-
-  const handleToggleLock = async (docId: string) => {
-    const lockState = kbStore.getLockState(docId);
-    const myUserId = currentUser.id || 'user-demo';
-    const isLockedByMe =
-      lockState.isLocked &&
-      (lockState.lockedBy === myUserId ||
-        lockState.lockedBy === 'user-current' ||
-        (apiClient.getCurrentUser()?.id && lockState.lockedBy === apiClient.getCurrentUser()?.id));
-    const canAdminUnlock =
-      activeWorkspace?.role === UserRole.OWNER || activeWorkspace?.role === UserRole.ADMIN;
-    try {
-      if (lockState.isLocked) {
-        if (!isLockedByMe && !canAdminUnlock) {
-          throw new Error('仅加锁本人或空间管理员/所有者可解除定稿锁');
-        }
-        await kbStore.unlock(docId, myUserId);
-        toast.success('已解除定稿锁定');
-      } else {
-        await kbStore.acquireLock(docId, myUserId, currentUser.name);
-        toast.success('已开启定稿锁定');
-      }
-      refreshTree();
-    } catch (error) {
-      toast.error(`锁操作失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    }
-  };
-
-  const handleExport = async (format: ExportFormat) => {
-    if (!selectedNode) return;
-    if (!kbStore.isOnline()) {
-      const contentAst = kbStore.getDocContentAst(selectedNode.id);
-      const md =
-        selectedNode.contentMd ||
-        (contentAst ? astToMarkdown(contentAst) : '');
-      const baseName = selectedNode.title || 'Noter文稿';
-      if (format === 'markdown') {
-        const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `${baseName}.md`;
-        try {
-          document.body.appendChild(link);
-          link.click();
-        } finally {
-          link.remove();
-          URL.revokeObjectURL(url);
-        }
-        toast.success(`已导出《${baseName}》`);
-        return;
-      }
-      if (format === 'html') {
-        const bodyHtml = markdownToHtml(md);
-        const docHtml = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${baseName}</title></head><body><h1>${baseName}</h1>${bodyHtml}</body></html>`;
-        const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `${baseName}.html`;
-        try {
-          document.body.appendChild(link);
-          link.click();
-        } finally {
-          link.remove();
-          URL.revokeObjectURL(url);
-        }
-        toast.success(`已导出《${baseName}》`);
-        return;
-      }
-      if (format === 'pdf') {
-        window.print();
-        return;
-      }
-      toast.info('Word (.docx) 导出需连接后端服务，离线模式可使用 Markdown / HTML / 打印视图');
-      return;
-    }
-
-    try {
-      await downloadDocument(selectedNode.id, selectedNode.title, format);
-      toast.success(`已导出《${selectedNode.title}》`);
-    } catch (error) {
-      toast.error(`导出失败：${error instanceof Error ? error.message : '请稍后重试'}`);
-    }
-  };
-
-  const [isSidebarOpen, setIsSidebarOpen] = useState(
-    () => typeof window === 'undefined' || window.innerWidth >= 768,
-  );
-  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(max-width: 767px)').matches
-      : false,
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(max-width: 767px)');
-    const applyInitial = () => {
-      setIsMobileViewport(mq.matches);
-      if (mq.matches) {
-        setIsSidebarOpen(false);
-      }
-    };
-    const handleBreakpointChange = (event: MediaQueryListEvent) => {
-      setIsMobileViewport(event.matches);
-      if (event.matches) {
-        setIsSidebarOpen(false);
-      }
-    };
-    applyInitial();
-    mq.addEventListener('change', handleBreakpointChange);
-    return () => mq.removeEventListener('change', handleBreakpointChange);
-  }, []);
-  const [isFocusMode, setIsFocusMode] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    if (typeof window === 'undefined') return 260;
-    const saved =
-      localStorage.getItem('noter:sidebar-width') || localStorage.getItem('syncnote:sidebar-width');
-    if (saved) {
-      const parsed = parseInt(saved, 10);
-      if (!isNaN(parsed) && parsed >= 210 && parsed <= 420) return parsed;
-    }
-    return 260;
-  });
-  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
-  const sidebarWidthRef = useRef(sidebarWidth);
-  sidebarWidthRef.current = sidebarWidth;
-
-  const handleSplitterMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    setIsResizingSidebar(true);
-    const startX = e.clientX;
-    const startWidth = sidebarWidthRef.current;
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      const deltaX = moveEvent.clientX - startX;
-      const newWidth = Math.min(420, Math.max(210, startWidth + deltaX));
-      setSidebarWidth(newWidth);
-    };
-
-    const handleMouseUp = () => {
-      setIsResizingSidebar(false);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('noter:sidebar-width', String(sidebarWidthRef.current));
-      }
-    };
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-  };
-
-  const handleChangeSidebarWidth = (width: number) => {
-    const clamped = Math.min(420, Math.max(210, width));
-    setSidebarWidth(clamped);
-    sidebarWidthRef.current = clamped;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('noter:sidebar-width', String(clamped));
-    }
-  };
-
-  const handleResetSidebarWidth = () => {
-    handleChangeSidebarWidth(260);
-    toast.info('侧栏宽度已复位至 260px');
-  };
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
-        e.preventDefault();
-        setIsFocusMode(false);
-        setIsSidebarOpen((prev) => !prev);
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key === '.') {
-        e.preventDefault();
-        setIsFocusMode((prev) => !prev);
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  return (
-    <div className="sn-shell flex h-screen w-screen overflow-hidden bg-canvas text-ink select-none">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-accent focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-white"
-      >
-        跳至正文内容
-      </a>
-
-      <LeftSidebar
-        isOpen={isSidebarOpen && !isFocusMode}
-        sidebarWidth={sidebarWidth}
-        isResizing={isResizingSidebar}
-        activeWorkspace={activeWorkspace}
-        allWorkspaces={allWorkspaces}
-        wsDropdownOpen={wsDropdownOpen}
-        selectedDocId={selectedDocId}
-        isCreatingDoc={isCreatingDoc}
-        isFocusMode={isFocusMode}
-        favorites={favorites}
-        tags={kbStore.getTags()}
-        selectedTagFilter={selectedTagFilter}
-        treeData={treeData}
-        filteredDocs={
-          selectedTagFilter
-            ? kbStore.getAllDocs().filter((d) => d.tags?.includes(selectedTagFilter))
-            : treeData
-        }
-        trashCount={trashCount}
-        currentUser={currentUser}
-        onCloseSidebar={() => setIsSidebarOpen(false)}
-        onToggleWsDropdown={() => setWsDropdownOpen((prev) => !prev)}
-        onSelectWorkspace={handleSelectWorkspace}
-        onOpenNewWorkspace={() => {
-          setWsDropdownOpen(false);
-          setNewWsPromptOpen(true);
-        }}
-        onOpenSettings={(tab) => {
-          setWsDropdownOpen(false);
-          setSettingsTab(tab);
-          setSettingsOpen(true);
-        }}
-        onNavigateHome={() => {
-          setIsFocusMode(false);
-          setSelectedDocId('');
-          if (window.innerWidth < 768) setIsSidebarOpen(false);
-        }}
-        onOpenSearch={() => setSearchOpen(true)}
-        onOpenTopology={() => setTopologyOpen(true)}
-        onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
-        onSelectTagFilter={setSelectedTagFilter}
-        onSelectDoc={navigateToDoc}
-        onAddDoc={(parentId, isRestricted) => handleAddDoc(parentId, isRestricted)}
-        onDuplicateDoc={(docId) => void handleDuplicateDoc(docId)}
-        onOpenTemplates={(parentId = null) => setTemplateModalState({ open: true, parentId })}
-        onMoveDoc={handleMoveDoc}
-        onRenameDoc={handleRenameDoc}
-        onDeleteDoc={handleDeleteDoc}
-        onToggleFavorite={handleToggleFavorite}
-        onToggleLock={handleToggleLock}
-        onToggleRestricted={handleToggleRestricted}
-        onOpenShare={(docId) => {
-          setShareTargetDocId(docId);
-          setShareOpen(true);
-        }}
-        onOpenTrash={() => setTrashOpen(true)}
-        onLogout={onLogout}
-        onSplitterMouseDown={handleSplitterMouseDown}
-        onChangeSidebarWidth={handleChangeSidebarWidth}
-        onResetSidebarWidth={handleResetSidebarWidth}
-      />
-
-      {isFocusMode && (
-        <button
-          type="button"
-          onClick={() => setIsFocusMode(false)}
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full border border-line-strong bg-[var(--nt-popover)] px-3.5 py-1.5 text-xs font-medium text-ink-muted shadow-float backdrop-blur-md transition-colors hover:text-ink"
-          title="退出专注写作模式 (Ctrl+.)"
-        >
-          <Focus size={13} className="text-accent" />
-          <span>退出专注模式</span>
-          <Kbd>Ctrl .</Kbd>
-        </button>
+                  })}
+                >
+                  进入本地离线体验模式
+                </Button>
+              )}
+            </>
+          )}
+        />
       )}
-
-      <main
-        id="main-content"
-        tabIndex={-1}
-        {...(isMobileViewport && isSidebarOpen && !isFocusMode ? { inert: '' } : {})}
-        className="relative flex h-full flex-1 flex-col overflow-hidden bg-canvas outline-none"
-      >
-        {storeError && (
-          <div
-            role="alert"
-            className="flex items-center justify-between border-b border-rose-500/20 bg-rose-500/10 px-4 py-1.5 text-xs text-rose-600 dark:text-rose-300"
-          >
-            <span>同步异常：{storeError}</span>
-            <button
-              type="button"
-              onClick={() => kbStore.clearError()}
-              className="rounded px-2 py-0.5 text-[11px] hover:bg-rose-500/15"
-            >
-              关闭
-            </button>
-          </div>
-        )}
-        {selectedDocId && selectedNode ? (
-          <CollabEditor
-            key={selectedDocId}
-            docId={selectedDocId}
-            token={kbStore.getToken() || undefined}
-            title={selectedNode.title || '无标题文稿'}
-            currentUser={currentUser}
-            currentUserRole={activeWorkspace?.role}
-            initialEditMode={selectedDocId === autoEditDocId}
-            isFavorite={selectedNode.isFavorite}
-            workspaceName={activeWorkspace?.name || 'Noter 工作空间'}
-            isSidebarOpen={isSidebarOpen}
-            isFocusMode={isFocusMode}
-            onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
-            onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
-            onToggleFavorite={() => handleToggleFavorite(selectedDocId)}
-            onTitleChange={(newTitle) => handleRenameDoc(selectedDocId, newTitle)}
-            onOpenShare={() => setShareOpen(true)}
-            onOpenVersions={(versionId?: string | null, showDiff?: boolean) =>
-              setActiveDrawer('versions', { versionId, showDiff })
-            }
-            onOpenComments={() => toggleDrawer('comments')}
-            inspectorDrawer={getInspectorTab(activeDrawer)}
-            onInspectorDrawerChange={setActiveDrawer}
-            onOpenAudit={() => toggleDrawer('audit')}
-            onOpenAttachments={() => toggleDrawer('attachments')}
-            onAttachmentsUploaded={(hasStandaloneFiles) => {
-              setAttachmentListRevision((revision) => revision + 1);
-              if (hasStandaloneFiles) setActiveDrawer('attachments');
-            }}
-            onOpenSearch={() => setSearchOpen(true)}
-            onExport={handleExport}
-            onCreateSubpage={() => handleAddDoc(selectedDocId)}
-            onDuplicateDoc={() => void handleDuplicateDoc(selectedDocId)}
-            commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
-            onSelectDoc={navigateToDoc}
-            onNavigateHome={() => navigateToDoc('')}
-            onOpenTemplates={(parentId = null) => setTemplateModalState({ open: true, parentId })}
-            onOpenTopology={() => setTopologyOpen(true)}
-          />
-        ) : (
-          <WorkspaceDashboard
-            onCreateRootDoc={() => handleAddDoc()}
-            onSelectDoc={navigateToDoc}
-            onOpenSettings={(tab) => {
-              setSettingsTab(tab || 'general');
-              setSettingsOpen(true);
-            }}
-            onOpenSearch={() => setSearchOpen(true)}
-            onOpenTemplates={() => setTemplateModalState({ open: true, parentId: null })}
-            onOpenTopology={() => setTopologyOpen(true)}
-            onOpenTrash={() => setTrashOpen(true)}
-            onCreateFromTemplate={(tpl) => void handleCreateFromTemplate(tpl, undefined, null)}
-            onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
-            isSidebarOpen={isSidebarOpen}
-          />
-        )}
-      </main>
-
-      <SearchModal
-        isOpen={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        onSelectDoc={navigateToDoc}
-        onSelectCrossWorkspaceDoc={(wsId, docId) => void handleSelectCrossWorkspaceDoc(wsId, docId)}
-        onNavigateHome={() => navigateToDoc('')}
-        onCreateDoc={() => void handleAddDoc(null)}
-        onOpenTemplates={() => setTemplateModalState({ open: true, parentId: null })}
-        onOpenTopology={() => setTopologyOpen(true)}
-        onOpenSettings={() => {
-          setSettingsTab('general');
-          setSettingsOpen(true);
-        }}
-      />
-
-      <TemplatePickerModal
-        isOpen={templateModalState.open}
-        parentTitle={
-          templateModalState.parentId
-            ? kbStore.findDoc(templateModalState.parentId)?.title || '当前章节'
-            : null
-        }
-        isCreating={isCreatingDoc}
-        workspaceId={activeWorkspace?.id}
-        currentUserRole={activeWorkspace?.role}
-        currentUserId={currentUser.id}
-        onClose={() => setTemplateModalState({ open: false, parentId: null })}
-        onSelectTemplate={(tpl, customTitle) =>
-          void handleCreateFromTemplate(tpl, customTitle, templateModalState.parentId)
-        }
-      />
-
-      <KnowledgeTopologyModal
-        isOpen={topologyOpen}
-        initialFocusDocId={selectedDocId || undefined}
-        onClose={() => setTopologyOpen(false)}
-        onSelectDoc={navigateToDoc}
-        onOpenShare={(docId) => {
-          setShareTargetDocId(docId);
-          setShareOpen(true);
-        }}
-      />
-
-      <ShareModal
-        isOpen={shareOpen}
-        docId={resolvedShareDocId}
-        docTitle={resolvedShareNode?.title || '当前文档'}
-        isLocked={Boolean(resolvedShareNode?.isLocked)}
-        onRestrictionChanged={refreshTree}
-        onClose={() => {
-          setShareOpen(false);
-          setShareTargetDocId('');
-        }}
-      />
-
-      <RightDrawerHost
-        activeDrawer={activeDrawer}
-        versionFocus={versionFocus}
-        docId={selectedDocId}
-        docTitle={selectedNode?.title || '当前文档'}
-        canViewHistory={canViewDocHistory}
-        canEdit={canEditDoc}
-        isLocked={Boolean(selectedNode?.isLocked)}
-        attachmentListRevision={attachmentListRevision}
-        onClose={closeDrawer}
-        onVersionRestored={refreshTree}
-      />
-
-      <SettingsModal
-        isOpen={settingsOpen}
-        initialTab={settingsTab}
-        activeWorkspace={activeWorkspace}
-        onSelectDoc={navigateToDoc}
-        onClose={() => setSettingsOpen(false)}
-        onProfileUpdated={(user) => {
-          setCurrentUser({
-            id: user.id,
-            name: user.username,
-            color: '#B8422C',
-            avatar: user.avatarUrl || '/avatars/slate.svg',
-          });
-        }}
-        onWorkspaceUpdated={(ws) => {
-          setActiveWorkspace(ws);
-          setAllWorkspaces([...kbStore.getWorkspaces()]);
-          refreshTree();
-        }}
-        onWorkspaceDeleted={() => {
-          const nextWs = kbStore.getActiveWorkspace();
-          setActiveWorkspace(nextWs);
-          setAllWorkspaces([...kbStore.getWorkspaces()]);
-          const newTree = kbStore.getTree();
-          setTreeData(newTree);
-          setSelectedTagFilter('');
-          setSelectedDocId('');
-          refreshTree();
-        }}
-      />
-
-      <TrashModal isOpen={trashOpen} onClose={() => setTrashOpen(false)} onRestored={refreshTree} />
-
-      <Dialog open={newWsPromptOpen} onOpenChange={setNewWsPromptOpen}>
-        <DialogContent className="max-w-sm p-6">
-          <form onSubmit={handleCreateWorkspace} className="space-y-4">
-            <DialogTitle className="text-sm font-semibold text-ink">新建团队工作空间</DialogTitle>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-ink-muted">空间名称</label>
-              <Input
-                type="text"
-                required
-                value={newWsName}
-                onChange={(e) => setNewWsName(e.target.value)}
-                placeholder="例如：研发工程院知识库"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-ink-muted">
-                空间网址标识（英文简称）
-              </label>
-              <Input
-                type="text"
-                required
-                value={newWsSlug}
-                onChange={(e) => setNewWsSlug(e.target.value)}
-                placeholder="例如：engineering"
-                className="font-mono-tabular"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="ghost" onClick={() => setNewWsPromptOpen(false)}>
-                取消
-              </Button>
-              <Button type="submit" variant="accent" disabled={isCreatingWorkspace}>
-                {isCreatingWorkspace ? '创建中…' : '确认创建'}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </div>
+    </main>
   );
 }

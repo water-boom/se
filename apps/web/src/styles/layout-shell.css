@@ -1,0 +1,342 @@
+/* ==========================================================================
+   Layout Shell: Tree Navigation, Inspector, Minimap, Sidebar & Print
+   ========================================================================== */
+
+/* Tree Selected Hairline Accent */
+.nt-tree-row.is-selected {
+  background: var(--nt-active);
+  color: var(--nt-ink);
+  font-weight: 500;
+}
+.nt-tree-row.is-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 99px;
+  background: var(--nt-accent);
+}
+
+/* Editor Workspace & Inspector */
+.sn-editor-workspace { container: editor-workspace / inline-size; }
+.sn-document-outline { width: min(85vw, 288px); }
+.sn-inspector-resize { display: none; }
+
+.sn-reading-progress {
+  position: absolute;
+  z-index: 24;
+  inset: 0 0 auto;
+  height: 2px;
+  pointer-events: none;
+}
+
+.sn-reading-progress-with-inspector { right: min(85vw, 288px); }
+
+.sn-reading-progress > div {
+  height: 100%;
+  background: var(--nt-accent);
+  transform-origin: left;
+}
+
+@media (min-width: 1024px) {
+  .sn-document-outline { position: relative; width: var(--sn-inspector-width, 288px); }
+  .sn-reading-progress-with-inspector { right: var(--sn-inspector-width, 288px); }
+  .sn-inspector-resize {
+    position: absolute;
+    z-index: 2;
+    display: block;
+    inset: 0 auto 0 -5px;
+    width: 10px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .sn-inspector-resize:hover, .sn-inspector-resize:focus-visible {
+    background: var(--nt-accent-soft);
+  }
+  .sn-inspector-resize::after {
+    position: absolute;
+    top: calc(50% - 12px);
+    left: 4px;
+    width: 2px;
+    height: 24px;
+    border-radius: 2px;
+    background: var(--nt-line-strong);
+    content: '';
+  }
+}
+
+/* 悬浮阅读目录（minimap）：固定于视口右缘垂直居中，不随正文滚动 */
+.sn-outline-minimap {
+  position: fixed;
+  z-index: 30;
+  top: 50%;
+  right: 14px;
+  display: none;
+  transform: translateY(-50%);
+  user-select: none;
+}
+
+@media (min-width: 1024px) {
+  .sn-outline-minimap { display: block; }
+}
+
+.sn-minimap-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 8px 7px;
+  border: 1px solid var(--nt-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--nt-canvas) 86%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--nt-shadow-ambient);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.sn-outline-minimap:hover .sn-minimap-strip,
+.sn-outline-minimap:focus-within .sn-minimap-strip {
+  border-color: var(--nt-line-strong);
+  box-shadow: var(--nt-shadow-float);
+}
+
+.sn-minimap-open {
+  display: flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 3px;
+  border-radius: 7px;
+  color: var(--nt-subtle);
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.sn-minimap-open:hover {
+  background: var(--nt-hover);
+  color: var(--nt-ink);
+}
+
+.sn-minimap-ticks {
+  display: flex;
+  max-height: min(46vh, 380px);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.sn-minimap-ticks::-webkit-scrollbar { display: none; }
+
+.sn-minimap-ticks button {
+  display: flex;
+  width: 26px;
+  height: 9px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.sn-minimap-ticks button span {
+  display: block;
+  height: 3px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--nt-subtle) 42%, transparent);
+  transition: width 200ms ease, background-color 200ms ease;
+}
+
+.sn-minimap-ticks button[data-level='1'] span { width: 16px; }
+.sn-minimap-ticks button[data-level='2'] span { width: 10px; }
+.sn-minimap-ticks button[data-level='3'] span { width: 6px; }
+
+.sn-minimap-ticks button:hover span {
+  background: var(--nt-ink);
+}
+
+.sn-minimap-ticks button[data-active='true'] span {
+  width: 20px;
+  background: var(--nt-accent);
+}
+
+/* 悬停展开的磨砂目录预览 */
+.sn-minimap-preview {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 10px);
+  width: 248px;
+  max-height: min(60vh, 360px);
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border: 1px solid var(--nt-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--nt-surface) 94%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--nt-shadow-float);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(6px);
+  transition: opacity 160ms ease, transform 160ms ease, visibility 160ms;
+}
+
+.sn-minimap-preview[data-open='true'] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(-50%) translateX(0);
+}
+
+.sn-minimap-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--nt-line);
+  color: var(--nt-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sn-minimap-progress {
+  color: var(--nt-accent);
+  font-family: var(--nt-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sn-minimap-preview ol {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.sn-minimap-preview ol button {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 7px;
+  color: var(--nt-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.sn-minimap-preview ol button[data-level='2'] { padding-left: 20px; }
+.sn-minimap-preview ol button[data-level='3'] { padding-left: 32px; }
+
+.sn-minimap-preview ol button:hover {
+  background: var(--nt-hover);
+  color: var(--nt-ink);
+}
+
+.sn-minimap-preview ol button[aria-current='location'] {
+  background: var(--nt-accent-soft);
+  color: var(--nt-accent);
+  font-weight: 600;
+}
+
+/* Responsive Sidebar & Mobile Overlay Navigation Drawer */
+.sn-sidebar-backdrop { display: none; }
+.sn-sidebar-drawer {
+  position: relative;
+  width: 0;
+}
+.sn-sidebar-drawer[data-open="true"] {
+  width: var(--sn-sidebar-width, 260px);
+}
+.sn-sidebar-drawer-inner {
+  width: var(--sn-sidebar-width, 260px);
+}
+
+@media (max-width: 767px) {
+  .sn-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--nt-scrim);
+    z-index: 35;
+  }
+  .sn-sidebar-drawer {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    height: 100svh;
+    width: min(var(--sn-sidebar-width, 260px), 85dvw, calc(100dvw - 24px));
+    max-width: 100%;
+    z-index: 40;
+    transform: translateX(-100%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), visibility 200ms;
+  }
+  .sn-sidebar-drawer[data-open="true"] {
+    width: min(var(--sn-sidebar-width, 260px), 85dvw, calc(100dvw - 24px));
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+  .sn-sidebar-drawer-inner {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@media print {
+  @page { margin: 18mm; }
+
+  html,
+  body,
+  #root,
+  .sn-shell,
+  .sn-shell > main,
+  .sn-shell :has(.noter-print-body) {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    position: static !important;
+    padding: 0 !important;
+    background: white !important;
+    color: black !important;
+  }
+
+  .sn-sidebar-drawer,
+  .sn-sidebar-backdrop,
+  .nt-portal-topbar,
+  .noter-print-hide,
+  .sn-outline-minimap,
+  .sn-document-outline,
+  .sn-reading-progress,
+  .sn-shell:has(.noter-print-body) > :not(:has(.noter-print-body), .noter-print-body, h1),
+  .sn-shell :has(.noter-print-body) > :not(:has(.noter-print-body), .noter-print-body, h1),
+  .noter-share-print > div > :not(h1, article[data-share-print-allowed="true"]),
+  .noter-share-print:not(:has(article[data-share-print-allowed="true"])) h1 {
+    display: none !important;
+  }
+
+  .noter-share-print, .noter-share-print > div {
+    display: block;
+    width: auto;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: white;
+    color: black;
+  }
+}

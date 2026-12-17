@@ -1,7 +1,7 @@
 import { EditorContent, useEditor } from '@tiptap/react';
 import { buildContentExtensions } from './extensions';
 
-export function ReadOnlyDocument({ ast }: { ast: Record<string, any> }) {
+export function ReadOnlyDocument({ ast }: { ast: Record<string, any> | string }) {
   const editor = useEditor(
     {
       editable: false,
