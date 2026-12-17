@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Building2,
   Smile,
@@ -14,6 +14,7 @@ import {
 import { UserRole, WorkspaceSummary } from '@syncnote/shared';
 import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
+import { teamRequirement, useTeamAvailability } from '../../../hooks/useTeamAvailability';
 import { GEOMETRIC_EMBLEMS, DocEmblemIcon } from '../../Editor/emblems';
 import {
   Button,
@@ -28,6 +29,7 @@ import { cn } from '../../../lib/utils';
 
 export interface WorkspaceGeneralProps {
   workspace?: WorkspaceSummary | null;
+  focusQuota?: boolean;
   onWorkspaceUpdated?: (ws: WorkspaceSummary) => void;
   onWorkspaceDeleted?: (wsId: string) => void;
 }
@@ -43,10 +45,22 @@ const QUOTA_PRESETS = [
 
 export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
   workspace: propWorkspace,
+  focusQuota,
   onWorkspaceUpdated,
   onWorkspaceDeleted,
 }) => {
   const currentWs = propWorkspace || kbStore.getActiveWorkspace();
+  const quotaAvailability = useTeamAvailability(currentWs?.id);
+  const quotaKnown = quotaAvailability === 'ready' && typeof currentWs?.storageQuotaBytes === 'number' && currentWs.storageQuotaBytes > 0;
+  const quotaRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusQuota || !quotaKnown) return;
+    const frame = window.requestAnimationFrame(() => {
+      quotaRef.current?.scrollIntoView({ block: 'center' });
+      quotaRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusQuota, quotaKnown, currentWs?.id]);
   const [name, setName] = useState(currentWs?.name || '');
   const [icon, setIcon] = useState(currentWs?.icon || 'emblem:folio');
   const [quotaBytes, setQuotaBytes] = useState<number>(
@@ -92,7 +106,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
   const hasChanges =
     name.trim() !== currentWs.name ||
     (icon.trim() || 'emblem:folio') !== (currentWs.icon || 'emblem:folio') ||
-    quotaBytes !== currentQuotaBytes;
+    (quotaKnown && quotaBytes !== currentQuotaBytes);
 
   const handleCopySlug = async () => {
     if (!currentWs.slug) return;
@@ -126,7 +140,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
       const updated = await kbStore.updateWorkspace(currentWs.id, {
         name: trimmedName,
         icon: icon.trim() || 'emblem:folio',
-        storageQuotaBytes: quotaBytes,
+        ...(quotaKnown ? { storageQuotaBytes: quotaBytes } : {}),
       });
       if (updated) {
         setName(updated.name);
@@ -335,13 +349,13 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
         </div>
 
         {/* Storage Quota via Radix Select */}
-        <div>
+        {quotaKnown ? <div>
           <div className="mb-1 flex items-center justify-between">
             <label className="block text-xs font-medium text-ink">
               附件存储上限
             </label>
             <span className="font-mono-tabular text-[10.5px] text-ink-muted">
-              当前上限 {(quotaBytes / (1024 * 1024)).toFixed(0)} MB
+              当前上限 {(currentQuotaBytes / (1024 * 1024)).toFixed(0)} MB
             </span>
           </div>
           <Select
@@ -349,7 +363,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
             onValueChange={(v) => setQuotaBytes(Number(v))}
             disabled={!isOwner}
           >
-            <SelectTrigger aria-label="附件存储上限">
+            <SelectTrigger ref={quotaRef} aria-label="附件存储上限">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -368,7 +382,11 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
           <p className="mt-1 text-[11px] text-ink-subtle">
             新文件超过存储上限时不能上传；只有空间所有者可调整。
           </p>
-        </div>
+        </div> : (
+          <p role="status" className="text-xs leading-6 text-ink-muted">
+            {quotaAvailability === 'ready' ? '附件存储上限暂不可用。' : teamRequirement(quotaAvailability, '查看存储上限')}
+          </p>
+        )}
 
         {/* Save Bar */}
         <div className="flex items-center justify-between border-t border-line pt-4">

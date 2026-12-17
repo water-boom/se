@@ -18,6 +18,21 @@ input:not(.nt-bare-input):focus-visible,
   }
 }
 
+/* Active options remain visible while the composite owns interaction. */
+.nt-option-focus[data-highlighted] {
+  box-shadow: inset 2px 0 var(--nt-focus);
+}
+.nt-search-entry:has(input:focus-visible) {
+  box-shadow: inset 0 -2px var(--nt-focus);
+}
+@media (forced-colors: active) {
+  .nt-option-focus[data-highlighted],
+  .nt-search-entry:has(input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* Editorial serif role for document titles & primary headings. */
 .font-serif-editorial {
   font-family: var(--nt-font-serif);

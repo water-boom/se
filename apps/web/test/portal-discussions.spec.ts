@@ -49,6 +49,21 @@ describe('portal unresolved discussion discovery', () => {
     });
   });
 
+  it('derives participation only from this account’s roots or replies, including resolved threads', () => {
+    const nested = root('nested', { parentId: 'reply', authorId: 'me', createdAt: '2026-12-06T08:00:00Z' });
+    const comments = [
+      root('my-open', { authorId: 'me' }),
+      root('name-only', { authorName: 'My name', authorId: 'other', content: 'my name is only mentioned' }),
+      root('resolved', { authorId: 'someone', isResolved: true, replies: [root('reply', { parentId: 'resolved', replies: [nested] })] }),
+      root('foreign', { authorId: 'someone', replies: [root('bad-child', { docId: 'another-doc', authorId: 'me' })] }),
+    ];
+    expect(summarizePortalDiscussions('manual', comments, 'me')).toMatchObject({
+      unresolved: 3,
+      mine: { threads: 2, lastParticipatedAt: nested.createdAt, resolved: true, preview: { replyCount: 2 } },
+    });
+    expect(summarizePortalDiscussions('manual', comments, 'never-participated')).not.toHaveProperty('mine');
+  });
+
   it('does not serve a mismatched response or confuse an API failure with zero discussions', async () => {
     const fetchComments = vi.fn(async (id: string) => {
       if (id === 'failure') throw new Error('offline');

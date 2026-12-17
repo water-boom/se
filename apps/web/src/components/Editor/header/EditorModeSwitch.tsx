@@ -14,15 +14,16 @@ export const EditorModeSwitch: React.FC<EditorModeSwitchProps> = ({
   <div role="group" aria-label="文档读写模式">
     <Button
       type="button"
-      variant={isViewOnlyMode ? 'outline' : 'subtle'}
+      variant="default"
       size="sm"
       onClick={() => onToggleViewOnlyMode(!isViewOnlyMode)}
-      aria-label={isViewOnlyMode ? '进入编辑模式' : '切换只读模式'}
-      title="切换阅读 / 编辑模式 (Ctrl+E)"
-      className="noter-docbar-control"
+      aria-label={isViewOnlyMode ? '进入编辑模式' : '完成编辑'}
+      title={isViewOnlyMode ? '进入编辑模式 (Ctrl/⌘+E)' : '返回阅读模式 (Ctrl/⌘+E)'}
+      data-noter-primary-action={isViewOnlyMode ? 'edit' : 'finish'}
+      className="noter-docbar-control noter-docbar-primary"
     >
       {isViewOnlyMode ? <Pencil size={15} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-      <span className="noter-docbar-label">{isViewOnlyMode ? '编辑' : '阅读'}</span>
+      <span className="noter-docbar-label">{isViewOnlyMode ? '编辑' : '完成编辑'}</span>
     </Button>
   </div>
 );

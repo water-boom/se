@@ -13,6 +13,7 @@ import {
   Settings,
   Lock,
   ShieldAlert,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   UserRole,
@@ -25,6 +26,8 @@ import {
   TagItem,
 } from "../../services/knowledgeBaseStore";
 import { apiClient } from "../../services/apiClient";
+import type { DiscoveryDirectory } from "../../hooks/useDiscoveryDirectory";
+import { projectDocumentVisits, readDocumentVisits } from "../../services/recentDocumentVisits";
 import { KnowledgeReviewBadge } from "../KnowledgeReview/KnowledgeReviewBadge";
 import { resolveKnowledgeReviewStatus } from "../KnowledgeReview/knowledgeReviewStatus";
 import { useKnowledgeReviewIndex } from "../KnowledgeReview/useKnowledgeReviewIndex";
@@ -36,6 +39,7 @@ import {
   DialogDescription,
   DialogTitle,
   Badge,
+  Button,
   Input,
   Kbd,
 } from "../ui";
@@ -199,6 +203,7 @@ export function resolveSearchResultNavigation(
 }
 
 export interface SearchModalProps {
+  directory?: DiscoveryDirectory;
   isOpen: boolean;
   onClose: () => void;
   onSelectDoc: (docId: string) => void;
@@ -258,6 +263,7 @@ const SearchContent: React.FC<
     remember: (draft: SearchDraft) => void;
   }
 > = ({
+  directory,
   onClose,
   onSelectDoc,
   onSelectCrossWorkspaceDoc,
@@ -278,6 +284,9 @@ const SearchContent: React.FC<
     restoreSearchDraft(previousDraft, activeWorkspaceId, signedIn),
   );
   const [resumed, setResumed] = useState(Boolean(form.query.trim()));
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersRegionId = React.useId();
+  const scopeHintId = React.useId();
   const [composing, setComposing] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [response, setResponse] = useState<{
@@ -496,14 +505,27 @@ const SearchContent: React.FC<
   const me = apiClient.getCurrentUser();
   if (me) authorOptions.set(me.id, `${me.username}（我）`);
 
-  const recentDocs =
-    (signedIn || isDemo) && !searchActive
-      ? kbStore
-          .getAllDocs()
-          .slice()
-          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-          .slice(0, 5)
-      : [];
+  const canSuggest = !searchActive && (signedIn || isDemo);
+  const currentDocs = !canSuggest || !activeWorkspaceId
+    ? []
+    : directory?.status === 'ready' && directory.workspaceId === activeWorkspaceId
+      ? directory.docs
+      : (!directory || directory.status === 'local') && kbStore.hasLoadedActiveWorkspaceTree()
+        ? kbStore.getAllDocs().filter((doc) => doc.workspaceId === activeWorkspaceId)
+        : [];
+  const recentVisits = signedIn && me && activeWorkspaceId && currentDocs.length > 0
+    ? projectDocumentVisits(
+        readDocumentVisits({ userId: me.id, workspaceId: activeWorkspaceId }),
+        currentDocs,
+        activeWorkspaceId,
+      )
+    : [];
+  const recentDocs = recentVisits.length > 0
+    ? recentVisits.slice(0, 3).map(({ doc }) => doc)
+    : currentDocs
+        .filter((doc) => Number.isFinite(Date.parse(doc.updatedAt)))
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+        .slice(0, 3);
   const reviewDocs = searchActive ? results.map(({ doc }) => doc) : recentDocs;
   const reviewIndex = useKnowledgeReviewIndex(
     reviewDocs,
@@ -646,7 +668,7 @@ const SearchContent: React.FC<
         shouldFilter={false}
         className="flex min-h-0 flex-1 flex-col bg-transparent text-ink"
       >
-        <div className="flex min-h-12 shrink-0 items-center gap-2.5 border-b border-line px-3 sm:px-4">
+        <div className="nt-search-entry flex min-h-12 shrink-0 items-center gap-2.5 border-b border-line px-3 sm:px-4">
           <Search
             size={17}
             className="shrink-0 text-accent"
@@ -698,6 +720,7 @@ const SearchContent: React.FC<
           <div
             role="group"
             aria-label="检索范围"
+            aria-describedby={isDemo && !signedIn ? scopeHintId : undefined}
             className="inline-flex items-center gap-0.5 rounded-md p-0.5"
           >
             {(
@@ -727,16 +750,14 @@ const SearchContent: React.FC<
           </div>
           <button
             type="button"
-            aria-pressed={onlyLocked}
-            onClick={() => patchForm({ onlyLocked: !onlyLocked })}
-            className={`nt-focus inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs ${
-              onlyLocked
-                ? "border-accent-border bg-accent-soft text-accent"
-                : "border-line bg-surface text-ink-muted"
-            }`}
+            aria-label="筛选"
+            aria-expanded={filtersOpen}
+            aria-controls={filtersRegionId}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className={`nt-focus ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium ${filtersOpen || hasActiveFilter ? "bg-accent-soft text-accent" : "text-ink-muted hover:bg-hover hover:text-ink"}`}
           >
-            <Lock size={10} aria-hidden="true" />
-            仅看已定稿
+            <SlidersHorizontal size={13} aria-hidden="true" />
+            筛选{hasActiveFilter && <span aria-hidden="true"> · 已应用</span>}
           </button>
           {hasActiveFilter && (
             <button
@@ -747,6 +768,11 @@ const SearchContent: React.FC<
               清除筛选
             </button>
           )}
+          {isDemo && !signedIn && (
+            <p id={scopeHintId} className="w-full px-1 pb-1 text-xs leading-relaxed text-ink-muted">
+              本地体验只检索当前空间。登录并连接服务后可跨空间检索。
+            </p>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -755,14 +781,26 @@ const SearchContent: React.FC<
               已恢复上次检索条件，并重新检索。
             </p>
           )}
-          <details
-            className="mx-3 my-2 rounded-md border border-line text-xs sm:mx-4"
+          <div
+            id={filtersRegionId}
+            hidden={!filtersOpen}
+            className="mx-3 my-2 rounded-md border border-line bg-surface px-2.5 py-2 text-xs sm:mx-4"
             onKeyDown={stopCommandKeys}
           >
-            <summary className="cursor-pointer px-2.5 py-2 font-medium text-ink">
-              按作者、时间或标签筛选
-            </summary>
-            <div className="space-y-2 border-t border-line px-2.5 py-2">
+            <div className="space-y-2">
+              <button
+                type="button"
+                aria-pressed={onlyLocked}
+                onClick={() => patchForm({ onlyLocked: !onlyLocked })}
+                className={`nt-focus inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs ${
+                  onlyLocked
+                    ? "border-accent-border bg-accent-soft text-accent"
+                    : "border-line bg-surface text-ink-muted"
+                }`}
+              >
+                <Lock size={10} aria-hidden="true" />
+                仅看已定稿
+              </button>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="grid min-w-0 gap-1 text-ink-muted">
                   作者（页面创建者）
@@ -864,7 +902,7 @@ const SearchContent: React.FC<
                 </label>
               )}
             </div>
-          </details>
+          </div>
 
           {dateWindow.error && (
             <p role="alert" className="mx-3 my-2 text-xs text-status-danger sm:mx-4">
@@ -897,11 +935,9 @@ const SearchContent: React.FC<
               </button>
             </div>
           )}
-          {searchActive && !canRequest && !dateWindow.error && (
+          {searchActive && !canRequest && !dateWindow.error && !isDemo && (
             <p role="status" className="mx-4 my-2 text-xs text-ink-muted">
-              {isDemo
-                ? "离线体验仅检索当前空间，无法跨空间检索。"
-                : "连接服务并登录后可进行全文检索。"}
+              连接服务并登录后可进行全文检索。
             </p>
           )}
           {reviewIndex.error && (
@@ -923,7 +959,7 @@ const SearchContent: React.FC<
               <>
                 {recentDocs.length > 0 && (
                   <Command.Group
-                    heading="当前空间最近更新"
+                    heading={recentVisits.length ? "当前空间最近访问" : "当前空间最近更新"}
                     className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-ink-subtle"
                   >
                     {recentDocs.map((doc) => (
@@ -1001,7 +1037,7 @@ const SearchContent: React.FC<
                         size={13.5}
                         className="text-ink-subtle"
                       />
-                      <span>前往知识库门户</span>
+                      <span>前往知识库首页</span>
                     </Command.Item>
                   )}
                   {onOpenTopology && (
@@ -1014,7 +1050,7 @@ const SearchContent: React.FC<
                       className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-muted data-[selected=true]:bg-active data-[selected=true]:text-ink"
                     >
                       <Network size={13.5} className="text-accent" />
-                      <span>打开空间知识拓扑图谱</span>
+                      <span>打开当前空间的知识图谱</span>
                     </Command.Item>
                   )}
                   <Command.Item
@@ -1054,26 +1090,48 @@ const SearchContent: React.FC<
               dateWindow.error ||
               (failure && !useLocalFallback) ||
               (!canRequest && !isDemo) ? null : results.length === 0 ? (
-              <div
-                role="status"
-                className="space-y-2 px-4 py-8 text-center text-sm text-ink-muted"
-              >
-                <p className="font-medium text-ink">
-                  {useLocalFallback
-                    ? "当前空间的本地文档中没有匹配结果"
-                    : "没有匹配的知识页面"}
-                </p>
-                <p className="text-xs">试试更短的关键词，或清除筛选。</p>
-                {scope === "workspace" && signedIn && !failure && (
-                  <button
-                    type="button"
-                    onClick={() => changeScope("all")}
-                    onKeyDown={stopCommandKeys}
-                    className="nt-focus min-h-9 rounded-md border border-accent-border bg-accent-soft px-3 text-xs font-medium text-accent"
-                  >
-                    扩展到全部空间
-                  </button>
-                )}
+              <div className="space-y-3 px-4 py-8 text-center text-sm text-ink-muted">
+                <div role="status" className="space-y-1.5">
+                  <p className="font-medium text-ink">
+                    {useLocalFallback
+                      ? "当前空间的本地文档中没有匹配结果"
+                      : "没有匹配的知识页面"}
+                  </p>
+                  <p className="text-xs">
+                    {hasActiveFilter
+                      ? "可以保留关键词，去掉限制后再检索。"
+                      : scope === "workspace" && canRequest
+                        ? "也可以到其他有权访问的空间寻找。"
+                        : "试试更短的词、文档标题或正文里的原话。"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {hasActiveFilter ? (
+                    <Button type="button" variant="outline" onKeyDown={stopCommandKeys}
+                      onClick={() => {
+                        clearFilters();
+                        inputRef.current?.focus();
+                      }}>
+                      清除筛选后再搜
+                    </Button>
+                  ) : scope === "workspace" && canRequest && !failure ? (
+                    <Button type="button" variant="outline" onKeyDown={stopCommandKeys}
+                      onClick={() => {
+                        changeScope("all");
+                        inputRef.current?.focus();
+                      }}>
+                      扩展到全部空间
+                    </Button>
+                  ) : (
+                    <Button type="button" variant="outline" onKeyDown={stopCommandKeys}
+                      onClick={() => {
+                        inputRef.current?.focus();
+                        inputRef.current?.select();
+                      }}>
+                      修改搜索词
+                    </Button>
+                  )}
+                </div>
               </div>
             ) : (
               <Command.Group

@@ -86,7 +86,7 @@ function buildHierarchyGraph(
       label: workspaceName || '团队知识库',
       x: CENTER_X,
       y: CENTER_Y,
-      radius: 26,
+      radius: 14,
       depth: 0,
       childCount: rootDocs.length,
     },
@@ -94,14 +94,35 @@ function buildHierarchyGraph(
   const edges: TopologyEdge[] = [];
   const placedIds = new Set<string>();
 
-  const computeWeight = (node: ExtendedDocNode): number => {
-    const children = node.children || [];
-    if (children.length === 0) return 1;
-    let total = 1;
-    for (const child of children) {
-      total += computeWeight(child) * 0.72;
-    }
-    return total;
+  const weights = new Map<string, number>();
+  const depthCount = new Map<number, number>();
+  const measure = (node: ExtendedDocNode, depth: number): number => {
+    if (weights.has(node.id)) return weights.get(node.id)!;
+    weights.set(node.id, 1);
+    depthCount.set(depth, (depthCount.get(depth) || 0) + 1);
+    const weight = 1 + (node.children || []).reduce((sum, child) => sum + 0.72 * measure(child, depth + 1), 0);
+    weights.set(node.id, weight);
+    return weight;
+  };
+  for (const root of rootDocs) measure(root, 1);
+  const depthRadius = new Map<number, number>();
+  let nextRadius = 132;
+  for (const [depth, count] of [...depthCount].sort(([a], [b]) => a - b)) {
+    const radius = Math.max(nextRadius, count * 39 / (2 * Math.PI));
+    depthRadius.set(depth, radius);
+    nextRadius = radius + 105;
+  }
+  const distribute = (siblings: ExtendedDocNode[], start: number, span: number, visit: (
+    node: ExtendedDocNode, start: number, end: number, index: number,
+  ) => void) => {
+    const balanced = siblings.map((node) => Math.sqrt(weights.get(node.id) || 1));
+    const total = balanced.reduce((sum, weight) => sum + weight, 0);
+    let cursor = start;
+    siblings.forEach((node, i) => {
+      const share = (0.28 / siblings.length + 0.72 * balanced[i]! / total) * span;
+      visit(node, cursor, cursor + share, i);
+      cursor += share;
+    });
   };
 
   const placeSubtree = (
@@ -117,12 +138,12 @@ function buildHierarchyGraph(
     placedIds.add(node.id);
 
     const midAngle = (startAngle + endAngle) / 2;
-    const baseRadiusDist = depth === 1 ? 172 : Math.min(325, 172 + (depth - 1) * 96);
-    const siblingStagger = siblingCount >= 4 && siblingIndex % 2 === 1 ? 22 : 0;
-    const radiusDist = Math.min(334, baseRadiusDist + siblingStagger);
-    // Use slight horizontal aspect stretch so the graph fills the 1040x680 canvas naturally
-    const x = CENTER_X + Math.cos(midAngle) * radiusDist * 1.18;
-    const y = CENTER_Y + Math.sin(midAngle) * radiusDist * 0.9;
+    // Always advance deep levels. A capped last ring used to stack every
+    // descendant of a long branch at the very same point.
+    const siblingStagger = siblingCount >= 4 && siblingIndex % 2 === 1 ? 28 : 0;
+    const radiusDist = (depthRadius.get(depth) || 132) + siblingStagger;
+    const x = CENTER_X + Math.cos(midAngle) * radiusDist;
+    const y = CENTER_Y + Math.sin(midAngle) * radiusDist * 0.88;
 
     const firstTagId = (node.tags || []).find((tid) => tagMap.has(tid));
     const firstTagColor = firstTagId ? tagMap.get(firstTagId)?.color : undefined;
@@ -134,7 +155,7 @@ function buildHierarchyGraph(
       label: node.title || '无标题页面',
       x,
       y,
-      radius: (node.isLocked ? 13 : 10) + Math.min(5, children.length),
+      radius: (node.isLocked ? 9.5 : 8) + Math.min(2.5, children.length * 0.65),
       depth,
       color: firstTagColor,
       doc: node,
@@ -150,30 +171,16 @@ function buildHierarchyGraph(
 
     if (children.length === 0) return;
 
-    const weights = children.map(computeWeight);
-    const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1;
     const rawSpan = endAngle - startAngle;
-    const usableSpan = depth === 1 ? Math.max(rawSpan * 0.94, 0.44) : Math.min(Math.PI * 0.72, Math.max(rawSpan * 1.32, 0.56));
-    let cursor = midAngle - usableSpan / 2;
-
-    children.forEach((child, idx) => {
-      const share = (weights[idx] / totalWeight) * usableSpan;
-      placeSubtree(child, node.id, depth + 1, cursor, cursor + share, idx, children.length);
-      cursor += share;
-    });
+    const usableSpan = Math.min(Math.PI * (depth === 1 ? 1.38 : 0.86), Math.max(rawSpan * 0.94, 0.38));
+    distribute(children, midAngle - usableSpan / 2, usableSpan, (child, start, end, index) =>
+      placeSubtree(child, node.id, depth + 1, start, end, index, children.length),
+    );
   };
 
-  if (rootDocs.length > 0) {
-    const rootWeights = rootDocs.map(computeWeight);
-    const totalWeight = rootWeights.reduce((acc, w) => acc + w, 0) || 1;
-    let angleCursor = -Math.PI / 2;
-    const fullCircle = Math.PI * 2;
-    rootDocs.forEach((root, idx) => {
-      const span = (rootWeights[idx] / totalWeight) * fullCircle;
-      placeSubtree(root, 'ws-root', 1, angleCursor, angleCursor + span, idx, rootDocs.length);
-      angleCursor += span;
-    });
-  }
+  distribute(rootDocs, -Math.PI * 0.89, Math.PI * 2, (root, start, end, index) =>
+    placeSubtree(root, 'ws-root', 1, start, end, index, rootDocs.length),
+  );
 
   // Fallback for any disconnected docs not present under rootDocs tree
   const unplaced = allDocs.filter((doc) => !placedIds.has(doc.id));
@@ -187,7 +194,7 @@ function buildHierarchyGraph(
         label: doc.title || '无标题页面',
         x: CENTER_X + Math.cos(angle) * 280,
         y: CENTER_Y + Math.sin(angle) * 210,
-        radius: doc.isLocked ? 12 : 9,
+        radius: doc.isLocked ? 9.5 : 8,
         depth: 1,
         doc,
         childCount: doc.children?.length || 0,
@@ -233,7 +240,7 @@ function buildTagClusterGraph(
 
   activeTags.forEach((tag, idx) => {
     const angle = (idx / Math.max(1, totalHubs)) * Math.PI * 2 - Math.PI / 2;
-    const hubDist = activeTags.length <= 1 ? 0 : 156;
+    const hubDist = totalHubs <= 1 ? 0 : Math.max(124, totalHubs * 12);
     const x = CENTER_X + Math.cos(angle) * hubDist * 1.15;
     const y = CENTER_Y + Math.sin(angle) * hubDist * 0.9;
     tagAngleMap.set(tag.id, angle);
@@ -243,7 +250,7 @@ function buildTagClusterGraph(
       label: `# ${tag.name}`,
       x,
       y,
-      radius: 17 + Math.min(7, docCountByTag.get(tag.id) || 0),
+      radius: 11 + Math.min(4, (docCountByTag.get(tag.id) || 0) * 0.5),
       depth: 1,
       color: tag.color,
       tag,
@@ -253,7 +260,7 @@ function buildTagClusterGraph(
 
   if (hasUntagged) {
     const angle = (activeTags.length / Math.max(1, totalHubs)) * Math.PI * 2 - Math.PI / 2;
-    const hubDist = totalHubs <= 1 ? 0 : 156;
+    const hubDist = totalHubs <= 1 ? 0 : Math.max(124, totalHubs * 12);
     tagAngleMap.set('__untagged__', angle);
     nodes.push({
       id: 'tag:__untagged__',
@@ -261,7 +268,7 @@ function buildTagClusterGraph(
       label: '未归类标签',
       x: CENTER_X + Math.cos(angle) * hubDist * 1.15,
       y: CENTER_Y + Math.sin(angle) * hubDist * 0.9,
-      radius: 15,
+      radius: 11,
       depth: 1,
       color: '#94a3b8',
       childCount: allDocs.filter((doc) => !doc.tags || doc.tags.length === 0).length,
@@ -292,8 +299,9 @@ function buildTagClusterGraph(
     const angle = (idx / totalDocs) * Math.PI * 2 - Math.PI / 2;
     // Stagger outer radius on 6+ doc graphs for crisp visual separation
     const ringBoost = sortedDocs.length >= 6 && idx % 2 === 1 ? 38 : 0;
-    const rx = 305 + ringBoost;
-    const ry = 220 + ringBoost * 0.72;
+    const room = Math.max(0, totalDocs * 7.5 - 135, totalHubs * 12 - 124);
+    const rx = 272 + ringBoost + room;
+    const ry = 224 + ringBoost * 0.72 + room * 0.83;
     const x = CENTER_X + Math.cos(angle) * rx;
     const y = CENTER_Y + Math.sin(angle) * ry;
 
@@ -306,7 +314,7 @@ function buildTagClusterGraph(
       label: doc.title || '无标题页面',
       x,
       y,
-      radius: doc.isLocked ? 12 : 9.5,
+      radius: doc.isLocked ? 9.5 : 8,
       depth: 2,
       color: primaryTag?.color,
       doc,

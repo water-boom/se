@@ -57,6 +57,10 @@ export interface DirectoryTreeProps {
   canEditWorkspace?: boolean;
   currentUserRole?: UserRole;
   isFiltered?: boolean;
+  /** Only counts visible items from the unfiltered directory, never inaccessible sections. */
+  visibleRestrictedRoots?: boolean;
+  directoryFilter?: React.ReactNode;
+  directoryFilterNotice?: React.ReactNode;
   onSelectDoc: (docId: string) => void;
   onAddDoc?: (
     parentId: string | null,
@@ -234,6 +238,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   canEditWorkspace = true,
   currentUserRole,
   isFiltered = false,
+  visibleRestrictedRoots,
+  directoryFilter,
+  directoryFilterNotice,
   onSelectDoc,
   onAddDoc,
   onOpenTemplates,
@@ -250,7 +257,10 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   onOpenShare,
 }) => {
   const [isTeamSectionOpen, setIsTeamSectionOpen] = useState(true);
-  const [isRestrictedSectionOpen, setIsRestrictedSectionOpen] = useState(true);
+  const [restrictedDisclosure, setRestrictedDisclosure] = useState<{
+    hasVisibleRoots: boolean;
+    open: boolean;
+  }>();
   const [expandedOverrides, setExpandedOverrides] = useState<
     Record<string, boolean>
   >({});
@@ -284,6 +294,13 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   const sectionId = useId();
   const teamNodes = nodes.filter((node) => !node.isRestricted);
   const restrictedNodes = nodes.filter((node) => node.isRestricted);
+  const hasVisibleRestrictedRoots = visibleRestrictedRoots ?? (restrictedNodes.length > 0);
+  const isRestrictedSectionOpen =
+    restrictedDisclosure?.hasVisibleRoots === hasVisibleRestrictedRoots
+      ? restrictedDisclosure.open
+      : hasVisibleRestrictedRoots;
+  const setIsRestrictedSectionOpen = (open: boolean) =>
+    setRestrictedDisclosure({ hasVisibleRoots: hasVisibleRestrictedRoots, open });
   const rootIds = new Set(nodes.map(({ id }) => id));
   const activeAncestors = new Set(
     (selectedDocId ? findNodeInTree(nodes, selectedDocId)?.treePath : "")
@@ -893,7 +910,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           )}
 
           <div
-            className="hidden group-hover:flex group-focus-within:flex shrink-0 max-md:flex"
+            className="hidden group-hover:flex group-focus-within:flex shrink-0 max-md:flex [@media(pointer:coarse)]:flex"
             onClick={(event) => event.stopPropagation()}
           >
             <DropdownMenu
@@ -906,7 +923,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                   tabIndex={actionsTabIndex}
                   aria-label="页面操作菜单"
                   title="页面操作菜单"
-                  className={actionButton}
+                  className={cn(actionButton, "[@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10")}
                 >
                   <MoreHorizontal size={15} aria-hidden="true" />
                 </button>
@@ -940,7 +957,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                       }
                       aria-hidden="true"
                     />
-                    {node.isFavorite ? "取消星标收藏" : "加入星标收藏"}
+                    {node.isFavorite ? "取消收藏" : "收藏此文档"}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
@@ -1087,7 +1104,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               title={`在《${title}》下新建子文档`}
               aria-busy={pendingChildParent === node.id}
               onClick={() => void createChild(node)}
-              className="nt-focus inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-accent hover:bg-accent-soft disabled:opacity-50"
+              className="nt-focus inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-accent hover:bg-accent-soft disabled:opacity-50 [@media(pointer:coarse)]:min-h-10"
             >
               <CornerDownRight size={13} aria-hidden="true" />
               <span>
@@ -1139,67 +1156,73 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             )}
             {label}
           </button>
-          {!restricted && canWrite && onAddDoc && (
-            <div className="ml-auto inline-flex shrink-0 items-stretch rounded-md border border-accent-border bg-accent-soft text-accent">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setOpen(true);
-                  void onAddDoc(null);
-                }}
-                aria-label="新建文档"
-                aria-busy={isCreatingDoc && !pendingChildParent}
-                disabled={isCreationPending || creationUnavailable}
-                className="h-8 gap-1 rounded-l-md rounded-r-none px-1.5 text-xs font-medium text-accent hover:bg-active"
-              >
-                <Plus size={13} aria-hidden="true" />
-                {isCreatingDoc && !pendingChildParent ? "新建中…" : "新建文档"}
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+          {!restricted && (
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              {directoryFilter}
+              {canWrite && onAddDoc && (
+                <div className="inline-flex shrink-0 items-stretch rounded-md border border-accent-border bg-accent-soft text-accent">
                   <Button
                     variant="ghost"
-                    size="icon-sm"
-                    aria-label="更多新建选项"
-                    disabled={isCreationPending || creationUnavailable}
-                    className="h-8 w-7 rounded-l-none rounded-r-md border-l border-accent-border text-accent hover:bg-active"
-                  >
-                    <ChevronDown size={12} aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  className="w-56 max-w-[calc(100vw-16px)]"
-                >
-                  {onOpenTemplates && (
-                    <DropdownMenuItem
-                      aria-label="从模板新建"
-                      onSelect={onOpenTemplates}
-                    >
-                      <LayoutTemplate size={14} aria-hidden="true" />
-                      <span className="flex flex-col">
-                        <span>从模板新建</span>
-                        <span className="text-xs text-ink-muted">
-                          含 Markdown 导入
-                        </span>
-                      </span>
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      setIsRestrictedSectionOpen(true);
-                      void onAddDoc(null, true);
+                    size="sm"
+                    onClick={() => {
+                      setOpen(true);
+                      void onAddDoc(null);
                     }}
+                    aria-label="新建文档"
+                    aria-busy={isCreatingDoc && !pendingChildParent}
+                    disabled={isCreationPending || creationUnavailable}
+                    className="h-8 gap-1 rounded-l-md rounded-r-none px-1.5 text-xs font-medium text-accent hover:bg-active"
                   >
-                    <Shield size={14} aria-hidden="true" />
-                    新建受限页面
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                    <Plus size={13} aria-hidden="true" />
+                    {isCreatingDoc && !pendingChildParent ? "新建中…" : "新建文档"}
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="更多新建选项"
+                        disabled={isCreationPending || creationUnavailable}
+                        className="h-8 w-7 rounded-l-none rounded-r-md border-l border-accent-border text-accent hover:bg-active"
+                      >
+                        <ChevronDown size={12} aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      className="w-56 max-w-[calc(100vw-16px)]"
+                    >
+                      {onOpenTemplates && (
+                        <DropdownMenuItem
+                          aria-label="从模板新建"
+                          onSelect={onOpenTemplates}
+                        >
+                          <LayoutTemplate size={14} aria-hidden="true" />
+                          <span className="flex flex-col">
+                            <span>从模板新建</span>
+                            <span className="text-xs text-ink-muted">
+                              含 Markdown 导入
+                            </span>
+                          </span>
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          setIsRestrictedSectionOpen(true);
+                          void onAddDoc(null, true);
+                        }}
+                      >
+                        <Shield size={14} aria-hidden="true" />
+                        新建受限页面
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )}
             </div>
           )}
         </div>
+        {!restricted && directoryFilterNotice}
         {!restricted && creationHint && (
           <div className="px-2 pb-1 text-xs leading-relaxed text-ink-muted">
             {creationHint}
@@ -1232,7 +1255,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   return (
     <div className="flex min-w-0 flex-col gap-3 pb-1">
       {renderSection(teamNodes, isTeamSectionOpen, setIsTeamSectionOpen, false)}
-      {(restrictedNodes.length > 0 || canWrite) &&
+      {(restrictedNodes.length > 0 || hasVisibleRestrictedRoots || canWrite) &&
         renderSection(
           restrictedNodes,
           isRestrictedSectionOpen,

@@ -411,12 +411,8 @@ export async function getAuditLogs(
   query?: { docId?: string; action?: string; limit?: number; offset?: number },
 ): Promise<AuditLogDto[]> {
   const targetWsId = wsId || ctx.activeWorkspaceId;
-  if (!targetWsId || ctx.isDemoMode) return [];
-  try {
-    return await apiClient.getAuditLogs(targetWsId, query);
-  } catch {
-    return [];
-  }
+  if (!targetWsId || ctx.isDemoMode) throw new Error('审计记录仅在团队空间可用。');
+  return apiClient.getAuditLogs(targetWsId, query);
 }
 
 export async function getStorageStats(
@@ -424,26 +420,8 @@ export async function getStorageStats(
   wsId?: string,
 ): Promise<WorkspaceStorageStatsDto> {
   const targetWsId = wsId || ctx.activeWorkspaceId;
-  if (!targetWsId || ctx.isDemoMode) {
-    return {
-      totalBytes: 0,
-      totalFiles: 0,
-      quotaBytes: 1024 * 1024 * 1024,
-      usedPercentage: 0,
-      topFiles: [],
-    };
-  }
-  try {
-    return await apiClient.getWorkspaceStorageStats(targetWsId);
-  } catch {
-    return {
-      totalBytes: 0,
-      totalFiles: 0,
-      quotaBytes: 1024 * 1024 * 1024,
-      usedPercentage: 0,
-      topFiles: [],
-    };
-  }
+  if (!targetWsId || ctx.isDemoMode) throw new Error('存储用量仅在团队空间可用。');
+  return apiClient.getWorkspaceStorageStats(targetWsId);
 }
 
 export async function getWorkspaceAttachments(
@@ -452,12 +430,8 @@ export async function getWorkspaceAttachments(
   query?: WorkspaceAttachmentQueryDto,
 ): Promise<AttachmentDto[]> {
   const targetWsId = wsId || ctx.activeWorkspaceId;
-  if (!targetWsId || ctx.isDemoMode) return [];
-  try {
-    return await apiClient.getWorkspaceAttachments(targetWsId, query);
-  } catch {
-    return [];
-  }
+  if (!targetWsId || ctx.isDemoMode) throw new Error('共享资料仅在团队空间可用。');
+  return apiClient.getWorkspaceAttachments(targetWsId, query);
 }
 
 export async function deleteAttachment(attId: string): Promise<boolean> {

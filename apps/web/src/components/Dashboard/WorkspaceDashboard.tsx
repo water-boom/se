@@ -29,8 +29,10 @@ import {
 } from '@syncnote/shared';
 import type { KbTemplate } from '../../config/kbTemplates';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
+import type { DiscoveryDirectory } from '../../hooks/useDiscoveryDirectory';
 import { apiClient } from '../../services/apiClient';
 import { kbStore } from '../../services/knowledgeBaseStore';
+import { readDocumentVisits } from '../../services/recentDocumentVisits';
 import { useTheme } from '../../stores/themeStore';
 import { useKnowledgeReviewIndex } from '../KnowledgeReview/useKnowledgeReviewIndex';
 import { workspaceTemplateToKbTemplate } from '../Modals/TemplatePickerModal';
@@ -45,6 +47,7 @@ import {
   Kbd,
 } from '../ui';
 import { PortalKnowledgeIndex } from './PortalKnowledgeIndex';
+import { PortalWorkboard } from './PortalWorkboard';
 import {
   computeKnowledgeHealth,
   formatTeamActivityEntry,
@@ -55,6 +58,7 @@ import { formatIndexDate } from './portalIndex';
 import './portal.css';
 
 export interface WorkspaceDashboardProps {
+  directory?: DiscoveryDirectory;
   onCreateRootDoc?: () => void;
   creationUnavailable?: string;
   onSelectDoc: (docId: string) => void;
@@ -75,7 +79,7 @@ function readWorkspaceIndex() {
   const roster = workspace ? kbStore.getMembers(workspace.id) : [];
   return {
     workspaceId: workspace?.id,
-    docs: [...kbStore.getAllDocs()],
+    docs: kbStore.getAllDocs().filter((doc) => doc.workspaceId === workspace?.id),
     tags: [...kbStore.getTags()],
     favorites: kbStore.getFavorites().map(({ id }) => id),
     members: roster.length,
@@ -107,6 +111,7 @@ function WorkspaceReference({
   health,
   online,
   members,
+  visibleDocIds,
   onSelectDoc,
   onOpenSettings,
 }: {
@@ -114,6 +119,7 @@ function WorkspaceReference({
   health: KnowledgeHealthSummary;
   online: boolean;
   members: number;
+  visibleDocIds: ReadonlySet<string>;
   onSelectDoc: WorkspaceDashboardProps['onSelectDoc'];
   onOpenSettings?: WorkspaceDashboardProps['onOpenSettings'];
 }) {
@@ -156,7 +162,7 @@ function WorkspaceReference({
       <div className="nt-portal-reference-body">
         <dl className="nt-portal-reference-facts">
           <div>
-            <dt>已定稿 · 不等同于核验</dt>
+            <dt>已定稿</dt>
             <dd>
               {health.lockedCount} / {health.totalCount} 篇
             </dd>
@@ -219,23 +225,24 @@ function WorkspaceReference({
               <ul>
                 {state.activities.map((entry) => {
                   const item = formatTeamActivityEntry(entry);
-                  const accessibleId = item.docId && kbStore.findDoc(item.docId) ? item.docId : null;
+                  const accessibleId = item.docId && visibleDocIds.has(item.docId) ? item.docId : null;
+                  const targetTitle = !item.docId || accessibleId ? item.targetTitle : '';
                   return (
                     <li key={item.id}>
                       <span className="min-w-0">
                         <strong>{item.actorName}</strong> {item.verb}
-                        {item.targetTitle ? ' ' : ''}
-                        {item.targetTitle &&
+                        {targetTitle ? ' ' : ''}
+                        {targetTitle &&
                           (accessibleId ? (
                             <button
                               type="button"
                               onClick={() => onSelectDoc(accessibleId)}
                               className="nt-portal-text-link"
                             >
-                              {item.targetTitle}
+                              {targetTitle}
                             </button>
                           ) : (
-                            <span>{item.targetTitle}</span>
+                            <span>{targetTitle}</span>
                           ))}
                       </span>
                       <time dateTime={item.createdAt}>{formatIndexDate(item.createdAt)}</time>
@@ -255,6 +262,7 @@ function WorkspaceReference({
 
 function WorkspacePortal({
   workspace,
+  directory,
   onSelectDoc,
   onOpenDocDiscussion,
   onCreateRootDoc,
@@ -274,8 +282,16 @@ function WorkspacePortal({
   const [snapshot, setSnapshot] = useState(readWorkspaceIndex);
   const [creating, setCreating] = useState(false);
   const [templates, setTemplates] = useState<WorkspaceTemplateDto[]>([]);
-  const { docs, tags, favorites, members, memberNames, online } =
-    snapshot.workspaceId === workspaceId ? snapshot : EMPTY_INDEX;
+  const local = snapshot.workspaceId === workspaceId ? snapshot : EMPTY_INDEX;
+  const { favorites, members, memberNames, online } = local;
+  const directoryStatus = !directory || directory.status === 'local'
+    ? 'local'
+    : directory.workspaceId === workspaceId ? directory.status : 'checking';
+  const canShowDirectory = directoryStatus === 'local' || directoryStatus === 'ready';
+  const confirmed = directoryStatus === 'ready' && directory?.status === 'ready' ? directory : null;
+  const docs = confirmed?.docs ?? (canShowDirectory ? local.docs : EMPTY_INDEX.docs);
+  const tags = confirmed?.tags ?? (canShowDirectory ? local.tags : EMPTY_INDEX.tags);
+  const docIds = useMemo(() => new Set(docs.map((doc) => doc.id)), [docs]);
   const reviewIndex = useKnowledgeReviewIndex(docs, online, workspaceId);
   const showsTemplates = Boolean(onOpenTemplates);
   const health = useMemo(
@@ -315,7 +331,7 @@ function WorkspacePortal({
   }, [workspaceId, online, canCreate, showsTemplates]);
 
   const visibleTemplates = online && canCreate && !creationUnavailable ? templates : [];
-  const showAside = visibleTemplates.length > 0;
+  const showAside = canShowDirectory && visibleTemplates.length > 0;
 
   const create = async (template?: KbTemplate) => {
     if (!canCreate || creating || creationUnavailable) return;
@@ -379,19 +395,19 @@ function WorkspacePortal({
             </Button>
           )}
           <BookOpen size={15} className="hidden shrink-0 text-accent min-[370px]:block" aria-hidden="true" />
-          <span className="truncate font-medium">团队知识库门户</span>
+          <span className="truncate font-medium">知识库首页</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {workspace && onOpenTopology && (
             <Button
               variant="ghost"
               onClick={onOpenTopology}
-              aria-label="知识拓扑图谱"
-              title="打开空间知识拓扑图谱"
+              aria-label="知识图谱"
+              title="打开当前空间的知识图谱"
               className="h-8 px-2 text-[13px]"
             >
               <Network size={15} aria-hidden="true" />
-              <span className="hidden sm:inline">图谱</span>
+              <span className="hidden sm:inline">知识图谱</span>
             </Button>
           )}
           {hasTools && (
@@ -537,32 +553,62 @@ function WorkspacePortal({
             className={showAside ? 'nt-portal-content nt-portal-content--with-aside' : 'nt-portal-content'}
           >
             <div className="min-w-0">
-              <PortalKnowledgeIndex
-                docs={docs}
-                workspaceId={workspaceId}
-                workspaceRole={workspace?.role}
-                userId={userId}
-                memberNames={memberNames}
-                tags={tags}
-                favorites={favorites}
-                health={health}
-                online={online}
-                reviewIndex={reviewIndex}
-                onSelectDoc={onSelectDoc}
-                onOpenDocDiscussion={onOpenDocDiscussion}
-                onToggleFavorite={toggleFavorite}
-                onOpenSearch={onOpenSearch}
-                onCreate={canCreate ? openCreate : undefined}
-              />
-              {workspace && (
-                <WorkspaceReference
-                  workspace={workspace}
-                  health={health}
-                  online={online}
-                  members={members}
-                  onOpenSettings={onOpenSettings}
-                  onSelectDoc={onSelectDoc}
-                />
+              {canShowDirectory ? (
+                <>
+                  {workspaceId && (
+                    <PortalWorkboard
+                      workspaceId={workspaceId}
+                      docs={docs}
+                      visits={userId ? readDocumentVisits({ userId, workspaceId }) : []}
+                      favorites={favorites}
+                      reviewDue={health.reviewDueDocs}
+                      reviews={reviewIndex.reviews}
+                      onSelectDoc={onSelectDoc}
+                    />
+                  )}
+                  <PortalKnowledgeIndex
+                    compact
+                    docs={docs}
+                    workspaceId={workspaceId}
+                    workspaceRole={workspace?.role}
+                    userId={userId}
+                    memberNames={memberNames}
+                    tags={tags}
+                    favorites={favorites}
+                    health={health}
+                    online={online}
+                    reviewIndex={reviewIndex}
+                    onSelectDoc={onSelectDoc}
+                    onOpenDocDiscussion={onOpenDocDiscussion}
+                    onToggleFavorite={toggleFavorite}
+                    onOpenSearch={onOpenSearch}
+                    onCreate={canCreate ? openCreate : undefined}
+                  />
+                  {workspace && (
+                    <WorkspaceReference
+                      workspace={workspace}
+                      health={health}
+                      online={online}
+                      members={members}
+                      visibleDocIds={docIds}
+                      onOpenSettings={onOpenSettings}
+                      onSelectDoc={onSelectDoc}
+                    />
+                  )}
+                </>
+              ) : (
+                <div className="nt-portal-review-notice" role={directoryStatus === 'unavailable' ? 'alert' : 'status'}>
+                  <span>
+                    {directoryStatus === 'offline'
+                      ? '网络已断开，恢复连接后重新核对可访问的目录。'
+                      : directoryStatus === 'unavailable'
+                        ? '暂无法确认可访问的目录。'
+                        : '正在核对可访问的目录…'}
+                  </span>
+                  {directoryStatus === 'unavailable' && directory && (
+                    <Button variant="outline" size="sm" onClick={directory.retry}>重试目录</Button>
+                  )}
+                </div>
               )}
             </div>
 

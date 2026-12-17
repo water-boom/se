@@ -1,5 +1,3 @@
-import type { TopologyGraph } from './topologyGraph';
-
 export type GraphPoint = { x: number; y: number };
 export type GraphBox = GraphPoint & { width: number; height: number };
 export type GraphView = GraphPoint & { zoom: number };
@@ -7,16 +5,13 @@ export const MIN_GRAPH_ZOOM = 0.45;
 export const MAX_GRAPH_ZOOM = 3;
 export const FIT_GRAPH_VIEW: GraphView = { x: 0, y: 0, zoom: 1 };
 
-const LABEL_START = 18;
 const LABEL_LIMIT = 3;
-const FRAME_PADDING = 24;
 
 export interface GraphLabel {
   lines: string[];
   fontSize: number;
   lineHeight: number;
   width: number;
-  height: number;
 }
 
 function letterWidth(char: string, fontSize: number) {
@@ -98,8 +93,8 @@ function balanceGraphLabel(
 }
 
 /** Give SVG labels a finite footprint without hiding the full title from the node list. */
-export function layoutGraphLabel(raw: string, fontSize: number): GraphLabel {
-  const budget = fontSize * 14.5;
+export function layoutGraphLabel(raw: string, fontSize: number, lineWidthEm = 14.5, maxLines = LABEL_LIMIT): GraphLabel {
+  const budget = fontSize * lineWidthEm;
   const text = raw.trim().replace(/\s+/g, ' ');
   const chars = Array.from(text);
   const lines: string[] = [];
@@ -110,7 +105,7 @@ export function layoutGraphLabel(raw: string, fontSize: number): GraphLabel {
     const charWidth = letterWidth(char, fontSize);
     if (width + charWidth > budget && line) {
       lines.push(line.trimEnd());
-      if (lines.length >= LABEL_LIMIT) break;
+      if (lines.length >= maxLines) break;
       line = '';
       width = 0;
     }
@@ -120,11 +115,11 @@ export function layoutGraphLabel(raw: string, fontSize: number): GraphLabel {
     }
     consumed++;
   }
-  if (line && lines.length < LABEL_LIMIT) lines.push(line.trimEnd());
+  if (line && lines.length < maxLines) lines.push(line.trimEnd());
   if (consumed < chars.length) {
-    const last = Array.from(lines[LABEL_LIMIT - 1] || '');
+    const last = Array.from(lines[maxLines - 1] || '');
     while (textWidth(last.join('') + '…', fontSize) > budget) last.pop();
-    lines[LABEL_LIMIT - 1] = last.join('').trimEnd() + '…';
+    lines[maxLines - 1] = last.join('').trimEnd() + '…';
   }
   const balanced =
     consumed === chars.length && lines.length > 1
@@ -136,29 +131,7 @@ export function layoutGraphLabel(raw: string, fontSize: number): GraphLabel {
     fontSize,
     lineHeight,
     width: Math.max(0, ...balanced.map((item) => textWidth(item, fontSize))),
-    height: LABEL_START + Math.max(0, balanced.length - 1) * lineHeight + fontSize * 0.38,
   };
-}
-
-export function fitTopologyBounds(graph: TopologyGraph, labels: ReadonlyMap<string, GraphLabel>): GraphBox {
-  if (!graph.nodes.length) {
-    return { x: graph.width / 2 - 230, y: graph.height / 2 - 145, width: 460, height: 290 };
-  }
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const node of graph.nodes) {
-    const label = labels.get(node.id);
-    const side = Math.max(node.radius + 8, (label?.width || 0) / 2 + 4);
-    minX = Math.min(minX, node.x - side - FRAME_PADDING);
-    maxX = Math.max(maxX, node.x + side + FRAME_PADDING);
-    minY = Math.min(minY, node.y - node.radius - 8 - FRAME_PADDING);
-    maxY = Math.max(maxY, node.y + node.radius + (label?.height || 0) + FRAME_PADDING);
-  }
-  const width = Math.max(460, maxX - minX);
-  const height = Math.max(290, maxY - minY);
-  return { x: (minX + maxX - width) / 2, y: (minY + maxY - height) / 2, width, height };
 }
 
 export function graphCenter(box: GraphBox): GraphPoint {

@@ -14,6 +14,7 @@ import {
 import { AclItemDto, SharePermission, WorkspaceMemberDto, canManageDocumentAcls, isAtLeastEdit } from '@syncnote/shared';
 import { kbStore, DocShareItem } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
+import { teamRequirement, useTeamAvailability } from '../../hooks/useTeamAvailability';
 import { buildAppPath } from '../../services/workspaceNavigation';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 import { copyTextToClipboard } from '../../lib/clipboard';
@@ -73,6 +74,7 @@ export interface ShareModalProps {
   docTitle: string;
   isLocked?: boolean;
   onRestrictionChanged?: () => void;
+  restoreFocusOutside?: boolean;
   onClose: () => void;
 }
 
@@ -125,9 +127,10 @@ export function shareIsExpired(expiresAt: string | null, now = Date.now()): bool
   return !Number.isFinite(end) || end <= now;
 }
 
-function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, onRestrictionChanged }: ShareModalProps) {
-  const online = Boolean(apiClient.getToken() && !kbStore.getIsDemoMode());
+function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, onRestrictionChanged, restoreFocusOutside }: ShareModalProps) {
   const node = kbStore.findDoc(docId);
+  const availability = useTeamAvailability(node?.workspaceId || kbStore.getActiveWorkspace()?.id);
+  const online = availability === 'ready' && Boolean(docId);
   const [serverLocked, setServerLocked] = useState(false);
   const isLocked = treeLocked || serverLocked;
   const [activeTab, setActiveTab] = useState<'shares' | 'acl'>('shares');
@@ -139,7 +142,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [copied, setCopied] = useState('');
   const [manualCopy, setManualCopy] = useState('');
-  const [links, setLinks] = useState<DocShareItem[]>(() => online ? [] : kbStore.getShares(docId));
+  const [links, setLinks] = useState<DocShareItem[]>([]);
   const [restricted, setRestricted] = useState(Boolean(node?.isRestricted));
   const [whitelist, setWhitelist] = useState<AclItemDto[]>([]);
   const [canSetAcls, setCanSetAcls] = useState(false);
@@ -298,7 +301,17 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
   return (
     <>
       <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-        <DialogContent className="flex max-h-[min(90dvh,780px)] max-w-xl flex-col overflow-hidden rounded-xl bg-surface p-0" aria-describedby={undefined}>
+        <DialogContent
+          className="flex max-h-[min(90dvh,780px)] max-w-xl flex-col overflow-hidden rounded-xl bg-surface p-0"
+          aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            event.preventDefault();
+            if (event.repeat || event.isComposing || event.keyCode === 229) return;
+            event.stopPropagation();
+            onClose();
+          }}
+          onCloseAutoFocus={restoreFocusOutside ? (event) => event.preventDefault() : undefined}
+        >
           <header className="flex shrink-0 items-start justify-between gap-3 px-4 pt-5 sm:px-6">
             <div className="min-w-0 border-l-2 border-accent pl-3">
               <DialogTitle className="text-base font-semibold">分享与访问权限</DialogTitle>
@@ -309,7 +322,11 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
             </Button>
           </header>
 
-          <Tabs value={activeTab} onValueChange={(tab) => {
+          {!online ? (
+            <p role="status" className="px-6 pb-6 pt-3 text-sm leading-6 text-ink-muted">
+              {availability === 'ready' ? '请先打开一个有权访问的文档。' : teamRequirement(availability, '管理分享与权限')}
+            </p>
+          ) : <Tabs value={activeTab} onValueChange={(tab) => {
             setActiveTab(tab as 'shares' | 'acl');
             setNotice('');
             setError('');
@@ -333,9 +350,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                 </div>
               ) : (
                 <>
-                  {!online ? (
-                    <p className="mb-3 text-xs leading-relaxed text-ink-muted" role="status">离线模式下无法生成外链或修改团队权限。</p>
-                  ) : isLocked && (
+                  {isLocked && (
                     <p className="mb-3 flex items-start gap-2 text-xs leading-relaxed text-ink-muted" role="status">
                       <Lock size={15} className="shrink-0" aria-hidden="true" />
                       已定稿。不能创建外链或调整团队权限，已有链接仍可管理。
@@ -550,10 +565,10 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                 </>
               )}
             </div>
-          </Tabs>
+          </Tabs>}
         </DialogContent>
       </Dialog>
-      {confirmation && (
+      {online && confirmation && (
         <ConfirmDialog open onOpenChange={(open) => { if (!open) setConfirmation(null); }}
           title={confirmation.type === 'revoke' ? '撤销这条分享链接？' : confirmation.restricted ? '限制此页及其子页的访问？' : '关闭此页访问限制？'}
           description={description} confirmText={confirmation.type === 'revoke' ? '撤销链接' : confirmation.restricted ? '开启限制' : '关闭限制'}

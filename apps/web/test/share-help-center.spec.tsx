@@ -315,7 +315,7 @@ describe('KB Help-Center Reader & Governance Increments', () => {
     expect(html).toContain('浏览资料');
   });
 
-  it('forwards includeChildren in createShare, preserves it in loadShares, and renders directory switch & badge in ShareModal', async () => {
+  it('forwards includeChildren in createShare and loadShares, but never displays a cached link without a signed-in session', async () => {
     const store = new KnowledgeBaseStore();
     const createSpy = vi.spyOn(apiClient, 'createShare').mockResolvedValue({
       id: 'share-dir-1',
@@ -366,9 +366,9 @@ describe('KB Help-Center Reader & Governance Increments', () => {
         onClose={() => {}}
       />,
     );
-    expect(html).toContain('发布为目录帮助中心（包含非受限子章节）');
-    expect(html).toContain('开启后访客可通过左侧目录浏览该章节下的公开子页');
-    expect(html).toContain('目录站点 · 帮助中心');
+    expect(html).toContain('请先登录团队账号，再管理分享与权限。');
+    expect(html).not.toContain('tok-dir-1');
+    expect(html).not.toContain('发布为目录帮助中心');
   });
 
   it('serializes multi-dimensional search queries, cross-workspace search, and reviewAt metadata/locks', async () => {

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   constrainGraphView,
   FIT_GRAPH_VIEW,
-  fitTopologyBounds,
   graphCenter,
   layoutGraphLabel,
   MAX_GRAPH_ZOOM,
@@ -13,7 +12,6 @@ import {
   type GraphPoint,
   type GraphView,
 } from '../src/components/Topology/topologyViewport';
-import type { TopologyGraph } from '../src/components/Topology/topologyGraph';
 
 const frame = { x: 54, y: 100, width: 845, height: 520 };
 function project(world: GraphPoint, view: GraphView, box: GraphBox) {
@@ -74,42 +72,13 @@ describe('topology viewport', () => {
     expect(layout.width).toBeLessThanOrEqual(13 * 14.5);
   });
 
-  it('fits wrapped labels at graph edges and allows the full title in the nodes outside the drawing', () => {
-    const title = '值班自助：报到预约遇到权限提示';
-    const edge = { id: 'edge', kind: 'doc' as const, label: title, x: 1015, y: 649, radius: 18, depth: 2 };
-    const small = {
-      id: 'root',
-      kind: 'workspace' as const,
-      label: '团队空间',
-      x: 110,
-      y: 10,
-      radius: 25,
-      depth: 0,
-    };
-    const graph: TopologyGraph = {
-      mode: 'hierarchy',
-      width: 1040,
-      height: 680,
-      nodes: [edge, small],
-      edges: [],
-      stats: { docCount: 1, edgeCount: 0, lockedCount: 0, staleCount: 0, tagHubCount: 0 },
-    };
-    const label = layoutGraphLabel(title, 13);
-    expect(label.lines.length).toBe(2);
-    expect(label.lines.join('')).toBe(title);
-    const bounds = fitTopologyBounds(
-      graph,
-      new Map([
-        [edge.id, label],
-        [small.id, layoutGraphLabel(small.label, 14)],
-      ]),
-    );
-    expect(bounds.x + bounds.width).toBeGreaterThan(edge.x + label.width / 2);
-    expect(bounds.y + bounds.height).toBeGreaterThan(edge.y + edge.radius + label.height);
-    expect(bounds.x).toBeLessThan(small.x - small.radius);
-    expect(bounds.y).toBeLessThan(small.y - small.radius);
-    const dense = layoutGraphLabel('很长但不改变完整文档标题'.repeat(30), 13);
+  it('breaks an excessively long canvas title with a deliberate ellipsis', () => {
+    const title = '很长但不改变完整文档标题'.repeat(30);
+    const dense = layoutGraphLabel(title, 13);
     expect(dense.lines).toHaveLength(3);
     expect(dense.lines[2].endsWith('…')).toBe(true);
+    const alternate = layoutGraphLabel(title, 12.5, 8.4, 1);
+    expect(alternate.lines).toHaveLength(1);
+    expect(alternate.lines[0].endsWith('…')).toBe(true);
   });
 });

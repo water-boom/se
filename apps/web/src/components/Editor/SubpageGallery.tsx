@@ -8,6 +8,7 @@ import { formatApiErrorMessage } from '../../lib/errorMessage';
 
 export interface SubpageGalleryProps {
   docId: string;
+  visibleSubpages?: readonly ExtendedDocNode[];
   onSelectDoc?: (docId: string) => void;
   onOpenTemplates?: () => void;
   readOnly?: boolean;
@@ -16,16 +17,20 @@ export interface SubpageGalleryProps {
 
 export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
   docId,
+  visibleSubpages,
   onSelectDoc,
   onOpenTemplates,
   readOnly = false,
   canCreateSubpages = !readOnly,
 }) => {
   const allowSubpageCreate = Boolean(docId && canCreateSubpages && !readOnly);
-  const [subpages, setSubpages] = useState<ExtendedDocNode[]>(() => {
+  const hasScopedPages = visibleSubpages !== undefined;
+  const [localSubpages, setLocalSubpages] = useState<ExtendedDocNode[]>(() => {
+    if (hasScopedPages) return [];
     const current = kbStore.findDoc(docId);
     return current?.children ? [...current.children] : [];
   });
+  const subpages = visibleSubpages ?? localSubpages;
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState('');
   const inFlight = useRef<symbol | null>(null);
@@ -33,18 +38,18 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
   useEffect(() => {
     const updateSubpages = () => {
       const current = kbStore.findDoc(docId);
-      setSubpages(current?.children ? [...current.children] : []);
+      setLocalSubpages(current?.children ? [...current.children] : []);
     };
 
     setIsCreating(false);
     setCreateError('');
-    updateSubpages();
-    const unsub = kbStore.subscribe(updateSubpages);
+    if (!hasScopedPages) updateSubpages();
+    const unsub = hasScopedPages ? undefined : kbStore.subscribe(updateSubpages);
     return () => {
       inFlight.current = null;
-      unsub();
+      unsub?.();
     };
-  }, [docId]);
+  }, [docId, hasScopedPages]);
 
   const handleCreateSubpage = async () => {
     if (!allowSubpageCreate || inFlight.current) return;

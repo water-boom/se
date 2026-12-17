@@ -191,11 +191,11 @@ describe('DocumentOutline System Unit Tests', () => {
       expect(html).toContain('aria-label="文档大纲导航"');
       expect(html).toContain('文档大纲');
       expect(html).not.toContain('aria-label="本页目录"');
-      expect(html).toContain('检索大纲章节...');
+      expect(html).not.toContain('aria-label="检索大纲章节"');
       expect(html).toContain('暂无大纲内容');
     });
 
-    it('renders mock headings with badges and titles', () => {
+    it('lists all three headings in a compact outline without search or collapse controls', () => {
       // Mock minimal editor state
       const mockEditor: any = {
         state: {
@@ -204,6 +204,7 @@ describe('DocumentOutline System Unit Tests', () => {
             descendants: (callback: any) => {
               callback({ type: { name: 'heading' }, attrs: { level: 1 }, textContent: '引言与背景' }, 0);
               callback({ type: { name: 'heading' }, attrs: { level: 2 }, textContent: '技术路线选型' }, 20);
+              callback({ type: { name: 'heading' }, attrs: { level: 3 }, textContent: '范围与例外' }, 40);
             },
           },
         },
@@ -216,6 +217,10 @@ describe('DocumentOutline System Unit Tests', () => {
       expect(html).toContain('技术路线选型');
       expect(html).toContain('H1');
       expect(html).toContain('H2');
+      expect(html).toContain('H3');
+      expect(html).toContain('范围与例外');
+      expect(html).toContain('3 节');
+      expect(html).not.toContain('aria-label="检索大纲章节"');
       expect(html).not.toContain('aria-label="本页目录"');
       expect(html).not.toContain('折叠全部子章节');
       expect(html).not.toContain('aria-label="折叠 技术路线选型"');
@@ -243,6 +248,7 @@ describe('DocumentOutline System Unit Tests', () => {
       } as unknown as NonNullable<React.ComponentProps<typeof DocumentOutline>['editor']>;
 
       const html = renderToStaticMarkup(<DocumentOutline editor={editor} isOpen={true} />);
+      expect(html).toContain('aria-label="检索大纲章节"');
       expect(html).toContain('aria-label="折叠全部子章节"');
       expect(html).toContain('aria-label="折叠 有子章节" aria-expanded="true"');
       expect(html).not.toContain('aria-label="折叠 没有子章节"');

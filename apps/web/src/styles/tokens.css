@@ -146,8 +146,8 @@ html.noter-theme-switching *::after {
     --nt-ink-rgb: 242 239 233;
     --nt-muted: #B2AFA6;
     --nt-muted-rgb: 178 175 166;
-    --nt-subtle: #949188;
-    --nt-subtle-rgb: 148 145 136;
+    --nt-subtle: #A29F95;
+    --nt-subtle-rgb: 162 159 149;
 
     --nt-line: rgba(242, 239, 233, 0.095);
     --nt-line-strong: rgba(242, 239, 233, 0.17);
