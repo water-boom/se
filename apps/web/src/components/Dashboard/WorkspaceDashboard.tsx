@@ -191,7 +191,7 @@ function WorkspaceReference({
               <HardDrive size={14} aria-hidden="true" /> {manager ? '空间附件与存储配额' : '浏览资料'}
             </Button>
             {manager && (
-              <Button variant="ghost" onClick={() => onOpenSettings('audit')}>
+              <Button variant="outline" onClick={() => onOpenSettings('audit')}>
                 <ScrollText size={14} aria-hidden="true" /> 查看完整审计
               </Button>
             )}

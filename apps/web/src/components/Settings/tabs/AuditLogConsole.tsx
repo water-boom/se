@@ -16,7 +16,7 @@ import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
 import { copyTextToClipboard } from '../../../lib/clipboard';
 import { formatApiErrorMessage } from '../../../lib/errorMessage';
-import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../../ui';
+import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, DateTimeField } from '../../ui';
 
 interface AuditLogConsoleProps {
   workspaceId?: string;
@@ -83,6 +83,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
   const [selectedAction, setSelectedAction] = useState<string>('ALL');
   const [startAt, setStartAt] = useState('');
   const [endAt, setEndAt] = useState('');
+  const invalidTimeRange = Boolean(startAt && endAt && new Date(startAt).getTime() > new Date(endAt).getTime());
   const [page, setPage] = useState(1);
   const pageSize = 20;
   const [hasMore, setHasMore] = useState(false);
@@ -214,27 +215,54 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         </div>
       </header>
 
-      <div className="grid grid-cols-1 gap-2 border-y border-line py-3 sm:grid-cols-3">
-        <label className="min-w-0 space-y-1 text-xs text-ink-muted">
-          <span className="block">事件类型</span>
-          <select
-            value={selectedAction}
-            onChange={(event) => setSelectedAction(event.target.value)}
-            className="nt-input h-8 w-full px-2 text-[13px] text-ink"
-          >
-            <option value="ALL">全部操作</option>
-            {Object.entries(ACTION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-        <label className="min-w-0 space-y-1 text-xs text-ink-muted">
-          <span className="block">开始时间</span>
-          <input className="nt-input h-8 w-full min-w-0 px-2 text-[13px] text-ink" type="datetime-local" value={startAt} onChange={(event) => setStartAt(event.target.value)} />
-        </label>
-        <label className="min-w-0 space-y-1 text-xs text-ink-muted">
-          <span className="block">结束时间</span>
-          <input className="nt-input h-8 w-full min-w-0 px-2 text-[13px] text-ink" type="datetime-local" value={endAt} onChange={(event) => setEndAt(event.target.value)} />
-        </label>
+      <div className="nt-audit-filters grid grid-cols-1 gap-3 border-y border-line py-3 sm:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-1.5 text-[11.5px] font-medium leading-none text-ink-muted">
+          <span>事件类型</span>
+          <Select value={selectedAction} onValueChange={setSelectedAction}>
+            <SelectTrigger
+              aria-label="事件类型"
+              className="h-9 w-full pl-2.5 text-[13px] font-normal text-ink"
+            >
+              <SelectValue>{selectedAction === 'ALL' ? '全部操作' : (ACTION_LABELS[selectedAction as AuditAction] ?? selectedAction)}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">全部操作</SelectItem>
+              {Object.entries(ACTION_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5 text-[11.5px] font-medium leading-none text-ink-muted">
+          <span>开始时间</span>
+          <DateTimeField
+            type="datetime-local"
+            value={startAt}
+            onChange={setStartAt}
+            placeholder="选择开始时间"
+            aria-label="开始时间"
+            invalid={invalidTimeRange}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5 text-[11.5px] font-medium leading-none text-ink-muted">
+          <span>结束时间</span>
+          <DateTimeField
+            type="datetime-local"
+            value={endAt}
+            onChange={setEndAt}
+            placeholder="选择结束时间"
+            aria-label="结束时间"
+            invalid={invalidTimeRange}
+          />
+        </div>
       </div>
+      {invalidTimeRange && (
+        <p role="alert" className="text-xs text-status-danger">
+          开始时间不能晚于结束时间，请调整后再筛选。
+        </p>
+      )}
 
       {errorMsg && (
         <div

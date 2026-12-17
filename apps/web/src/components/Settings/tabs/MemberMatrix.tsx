@@ -4,7 +4,7 @@ import { UserRole, type WorkspaceMemberDto } from '@syncnote/shared';
 import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
 import { formatApiErrorMessage } from '../../../lib/errorMessage';
-import { Button, ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input } from '../../ui';
+import { Button, ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui';
 
 export interface MemberMatrixProps {
   workspaceId?: string;
@@ -23,7 +23,15 @@ export const MEMBER_REMOVAL_NOTICE =
   '成员将失去本空间的访问权，活跃协同连接将断开；该成员在此空间创建的分享链接也将失效。';
 
 function RoleOptions() {
-  return <>{ASSIGNABLE_ROLES.map((role) => <option key={role} value={role}>{ROLES[role].brief}</option>)}</>;
+  return (
+    <>
+      {ASSIGNABLE_ROLES.map((role) => (
+        <SelectItem key={role} value={role}>
+          {ROLES[role].brief}
+        </SelectItem>
+      ))}
+    </>
+  );
 }
 
 export function MemberMatrix({ workspaceId, onMembershipChanged }: MemberMatrixProps) {
@@ -163,10 +171,21 @@ export function MemberMatrix({ workspaceId, onMembershipChanged }: MemberMatrixP
             />
             <div className="flex min-w-0 gap-2">
               <label htmlFor="member-invite-role" className="sr-only">新成员角色</label>
-              <select id="member-invite-role" value={initialRole} onChange={(event) => setInitialRole(event.target.value as UserRole)}
-                className="nt-input min-h-8 min-w-0 flex-1 px-2 text-[13px] sm:flex-initial">
-                <RoleOptions />
-              </select>
+              <Select
+                value={initialRole}
+                onValueChange={(value) => setInitialRole(value as UserRole)}
+              >
+                <SelectTrigger
+                  id="member-invite-role"
+                  aria-label="新成员角色"
+                  className="h-8 min-w-[104px] flex-1 text-[13px] sm:flex-initial"
+                >
+                  <SelectValue>{ROLES[initialRole].brief}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <RoleOptions />
+                </SelectContent>
+              </Select>
               <Button type="submit" disabled={pending || !email.trim()}>添加成员</Button>
             </div>
           </div>
@@ -193,13 +212,27 @@ export function MemberMatrix({ workspaceId, onMembershipChanged }: MemberMatrixP
             <Input id="member-filter-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)}
               placeholder="姓名或邮箱" className="w-full pl-8" />
           </div>
-          <select aria-label="按成员角色筛选" className="nt-input min-h-8 max-w-full px-2 text-[13px]"
-            value={filter} onChange={(event) => setFilter(event.target.value as 'ALL' | UserRole)}>
-            <option value="ALL">全部 ({members.length})</option>
-            {Object.entries(ROLES).map(([role, info]) => (
-              <option key={role} value={role}>{info.brief} ({members.filter((member) => member.role === role).length})</option>
-            ))}
-          </select>
+          <Select
+            value={filter}
+            onValueChange={(value) => setFilter(value as 'ALL' | UserRole)}
+          >
+            <SelectTrigger
+              aria-label="按成员角色筛选"
+              className="h-8 w-auto min-w-[124px] text-[13px]"
+            >
+              <SelectValue>
+                {filter === 'ALL' ? `全部 (${members.length})` : ROLES[filter].brief}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">全部 ({members.length})</SelectItem>
+              {Object.entries(ROLES).map(([role, info]) => (
+                <SelectItem key={role} value={role}>
+                  {info.brief} ({members.filter((member) => member.role === role).length})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         {matches.length > 0 ? (
           <ul className="divide-y divide-line border-y border-line">
@@ -220,11 +253,21 @@ export function MemberMatrix({ workspaceId, onMembershipChanged }: MemberMatrixP
                     <p className="truncate text-xs text-ink-muted" title={member.email}>{member.email}</p>
                   </div>
                   {canChange ? (
-                    <select aria-label={'设置 ' + name + ' 的空间角色'} value={member.role} disabled={pending}
-                      onChange={(event) => setRole(member, event.target.value as UserRole)}
-                      className="nt-input min-h-8 shrink-0 px-2 text-xs">
-                      <RoleOptions />
-                    </select>
+                    <Select
+                      value={member.role}
+                      disabled={pending}
+                      onValueChange={(value) => setRole(member, value as UserRole)}
+                    >
+                      <SelectTrigger
+                        aria-label={'设置 ' + name + ' 的空间角色'}
+                        className="h-8 w-auto min-w-[84px] text-xs"
+                      >
+                        <SelectValue>{ROLES[member.role].brief}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <RoleOptions />
+                      </SelectContent>
+                    </Select>
                   ) : (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-subtle px-2 py-1 text-xs text-ink-muted">
                       {isOwner && <Crown size={12} aria-hidden="true" />}{ROLES[member.role].brief}

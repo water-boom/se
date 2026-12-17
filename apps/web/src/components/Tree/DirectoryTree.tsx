@@ -1140,7 +1140,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             {label}
           </button>
           {!restricted && canWrite && onAddDoc && (
-            <div className="ml-auto inline-flex shrink-0 items-stretch rounded-md border border-accent-border bg-accent-soft text-accent">
+            <div className="ml-auto inline-flex shrink-0 items-center gap-0.5">
               <Button
                 variant="ghost"
                 size="sm"
@@ -1151,10 +1151,10 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 aria-label="新建文档"
                 aria-busy={isCreatingDoc && !pendingChildParent}
                 disabled={isCreationPending || creationUnavailable}
-                className="h-8 gap-1 rounded-l-md rounded-r-none px-1.5 text-xs font-medium text-accent hover:bg-active"
+                className="h-6 gap-0.5 rounded-md px-1.5 text-[11.5px] font-normal text-ink-muted hover:bg-hover hover:text-ink"
               >
-                <Plus size={13} aria-hidden="true" />
-                {isCreatingDoc && !pendingChildParent ? "新建中…" : "新建文档"}
+                <Plus size={12} aria-hidden="true" />
+                {isCreatingDoc && !pendingChildParent ? "新建中…" : "新建"}
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -1163,9 +1163,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                     size="icon-sm"
                     aria-label="更多新建选项"
                     disabled={isCreationPending || creationUnavailable}
-                    className="h-8 w-7 rounded-l-none rounded-r-md border-l border-accent-border text-accent hover:bg-active"
+                    className="h-6 w-5 rounded-md text-ink-muted hover:bg-hover hover:text-ink"
                   >
-                    <ChevronDown size={12} aria-hidden="true" />
+                    <ChevronDown size={11} aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent

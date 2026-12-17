@@ -13,6 +13,7 @@ import {
   GripVertical,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui';
 
 export type BitableColumnType = 'text' | 'status' | 'person' | 'date';
 export type BitableViewMode = 'table' | 'kanban';
@@ -330,16 +331,20 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
               className="h-7 flex-1 min-w-[140px] rounded-md border border-line bg-surface px-2.5 text-xs text-ink placeholder:text-ink-subtle focus:border-line-strong focus:outline-none"
               autoFocus
             />
-            <select
+            <Select
               value={newColType}
-              onChange={(e) => setNewColType(e.target.value as BitableColumnType)}
-              className="h-7 rounded-md border border-line bg-surface px-2 text-xs text-ink focus:outline-none"
+              onValueChange={(value) => setNewColType(value as BitableColumnType)}
             >
-              <option value="text">文本</option>
-              <option value="status">状态标签</option>
-              <option value="person">负责人</option>
-              <option value="date">日期</option>
-            </select>
+              <SelectTrigger aria-label="新列类型" className="h-7 w-auto min-w-[92px] text-xs">
+                <SelectValue>{newColType === 'status' ? '状态标签' : newColType === 'person' ? '负责人' : newColType === 'date' ? '日期' : '文本'}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="text">文本</SelectItem>
+                <SelectItem value="status">状态标签</SelectItem>
+                <SelectItem value="person">负责人</SelectItem>
+                <SelectItem value="date">日期</SelectItem>
+              </SelectContent>
+            </Select>
             <button
               type="submit"
               disabled={!newColName.trim()}
@@ -453,17 +458,25 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
                           className="!border-b !border-r border-line px-3 py-2 align-middle text-xs text-ink last:border-r-0"
                         >
                           {col.type === 'status' ? (
-                            <select
-                              aria-label={`${col.name} · ${row.cells[titleColumn.id] || '未命名记录'}`}
-                              value={val}
+                            <Select
+                              value={val || '__none__'}
                               disabled={!isEditable}
-                              onChange={(event) => updateCell(row.id, col.id, event.target.value)}
-                              className={cn('max-w-full rounded-md border px-1.5 py-1 text-[11px]', getStatusPillStyle(val))}
+                              onValueChange={(value) => updateCell(row.id, col.id, value === '__none__' ? '' : value)}
                             >
-                              {getStatusOptions(col, val).map((status) => (
-                                <option key={status} value={status}>{status || '未设置'}</option>
-                              ))}
-                            </select>
+                              <SelectTrigger
+                                aria-label={`${col.name} · ${row.cells[titleColumn.id] || '未命名记录'}`}
+                                className={cn('h-6 w-auto max-w-full gap-1 rounded-md border px-1.5 py-0.5 text-[11px]', getStatusPillStyle(val))}
+                              >
+                                <SelectValue>{val || '未设置'}</SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {getStatusOptions(col, val).map((status) => (
+                                  <SelectItem key={status || '__none__'} value={status || '__none__'}>
+                                    {status || '未设置'}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           ) : (
                             <input
                               type="text"
@@ -586,16 +599,24 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
                               </div>
                             )}
                             {isEditable && (
-                              <select
-                                aria-label={`移动卡片 ${name}`}
-                                value={stage}
-                                onChange={(event) => updateCell(row.id, statusColumn.id, event.target.value)}
-                                className="w-full min-w-0 rounded border border-line bg-surface px-1.5 py-1 text-[11px] text-ink-muted"
+                              <Select
+                                value={stage || '__none__'}
+                                onValueChange={(value) => updateCell(row.id, statusColumn.id, value === '__none__' ? '' : value)}
                               >
-                                {getStatusOptions(statusColumn, stage).map((status) => (
-                                  <option key={status} value={status}>{status || '未设置'}</option>
-                                ))}
-                              </select>
+                                <SelectTrigger
+                                  aria-label={`移动卡片 ${name}`}
+                                  className="h-7 w-full text-[11px] text-ink-muted"
+                                >
+                                  <SelectValue>{stage || '未设置'}</SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {getStatusOptions(statusColumn, stage).map((status) => (
+                                    <SelectItem key={status || '__none__'} value={status || '__none__'}>
+                                      {status || '未设置'}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
                             )}
                           </article>
                         );

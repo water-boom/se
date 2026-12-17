@@ -17,7 +17,7 @@ import { isDocReviewDue } from '../KnowledgeReview/knowledgeReviewStatus';
 import { KnowledgeReviewPanel } from '../KnowledgeReview/KnowledgeReviewPanel';
 import { COVER_PLATE_OPTIONS } from './coverPlates';
 import { GEOMETRIC_EMBLEMS, DocEmblemIcon } from './emblems';
-import { Button, Badge, Popover, PopoverTrigger, PopoverContent } from '../ui';
+import { Button, Badge, Popover, PopoverTrigger, PopoverContent, DateTimeField } from '../ui';
 import { cn } from '../../lib/utils';
 
 export function formatReviewAtDate(reviewAt: string | null | undefined): string {
@@ -516,15 +516,16 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                 <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
                   <div className="text-xs font-medium text-ink">设置文档复审提醒</div>
                   <p className="text-xs text-ink-muted">设置后在文档属性中显示，不会更改此版核验结论或有效期。</p>
-                  <input
+                  <DateTimeField
                     type="date"
-                    aria-label="文档复审提醒日期"
+                    size="sm"
                     value={reviewDateStr}
-                    onChange={(event) => {
-                      const nextIso = dateInputToReviewAtIso(event.target.value);
+                    placeholder="选择复审日期"
+                    aria-label="文档复审提醒日期"
+                    onChange={(value) => {
+                      const nextIso = dateInputToReviewAtIso(value);
                       onUpdateReviewAt?.(nextIso);
                     }}
-                    className="nt-input h-8 w-full px-2 text-xs"
                   />
                   <div className="flex flex-wrap items-center gap-1.5">
                     {([30, 90, 180] as const).map((days) => (

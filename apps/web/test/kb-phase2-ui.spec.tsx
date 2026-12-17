@@ -240,9 +240,8 @@ describe('Wave 3B: Knowledge Freshness, Multi-Filter Cross-Workspace Search & Re
     );
     expect(modalHtml).toContain('当前空间');
     expect(modalHtml).toContain('全部空间');
-    expect(modalHtml).toContain('近 7 天');
-    expect(modalHtml).toContain('近 30 天');
-    expect(modalHtml).toContain('近 90 天');
+    expect(modalHtml).toContain('aria-label="更新时间范围"');
+    expect(modalHtml).toContain('aria-label="作者（页面创建者）"');
     expect(modalHtml).toContain('仅看已定稿');
   });
 

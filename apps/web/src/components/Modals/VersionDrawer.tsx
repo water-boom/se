@@ -4,7 +4,7 @@ import { DocumentVersionDetail, VersionDiffResult } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { FormulaText } from '../Editor/FormulaText';
-import { Dialog, SheetContent, DialogTitle, Button, Input, Badge, ScrollArea, ConfirmDialog } from '../ui';
+import { Dialog, SheetContent, DialogTitle, Button, Input, Badge, ScrollArea, ConfirmDialog, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui';
 import { cn } from '../../lib/utils';
 
 export interface VersionDrawerProps {
@@ -320,14 +320,26 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
 
                     <div className="flex shrink-0 items-center gap-2">
                       {showDiff && (
-                        <select aria-label="对比目标" className="nt-input max-w-36"
+                        <Select
                           value={comparison || (selectedVersion.versionNum > 1 ? String(selectedVersion.versionNum - 1) : 'current')}
-                          onChange={(event) => setComparison(event.target.value)}>
-                          <option value="current">当前正文</option>
-                          {versions.filter((version) => version.id !== selectedVersion.id).map((version) => (
-                            <option key={version.id} value={version.versionNum}>V{version.versionNum}</option>
-                          ))}
-                        </select>
+                          onValueChange={setComparison}
+                        >
+                          <SelectTrigger aria-label="对比目标" className="h-8 w-auto min-w-[108px] max-w-48 text-xs">
+                            <SelectValue>
+                              {(comparison || (selectedVersion.versionNum > 1 ? String(selectedVersion.versionNum - 1) : 'current')) === 'current'
+                                ? '当前正文'
+                                : `V${comparison || (selectedVersion.versionNum - 1)}`}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="current">当前正文</SelectItem>
+                            {versions.filter((version) => version.id !== selectedVersion.id).map((version) => (
+                              <SelectItem key={version.id} value={String(version.versionNum)}>
+                                V{version.versionNum}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       )}
                       {(
                         <Button

@@ -23,7 +23,7 @@ import { DocEmblemIcon } from '../Editor/emblems';
 import { KnowledgeReviewBadge } from '../KnowledgeReview/KnowledgeReviewBadge';
 import { resolveKnowledgeReviewStatus } from '../KnowledgeReview/knowledgeReviewStatus';
 import { useKnowledgeReviewIndex } from '../KnowledgeReview/useKnowledgeReviewIndex';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui';
 import { isDocStale, STALE_DOC_DAYS } from '../Dashboard/dashboardInsights';
 import {
   fitTopologyBounds,
@@ -358,36 +358,48 @@ export function KnowledgeTopologyModal({
           <label id={filtersLabelId} className="sr-only">
             图谱页面状态
           </label>
-          <select
-            aria-labelledby={filtersLabelId}
+          <Select
             value={filterMode}
-            onChange={(event) => setFilterMode(event.target.value as TopologyFilterMode)}
-            className="h-8 max-w-[140px] rounded-md border border-line bg-surface px-1.5 text-xs text-ink focus-visible:outline focus-visible:outline-accent"
+            onValueChange={(value) => setFilterMode(value as TopologyFilterMode)}
           >
-            {FILTERS.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              aria-labelledby={filtersLabelId}
+              className="h-8 w-auto min-w-[108px] max-w-[140px] text-xs"
+            >
+              <SelectValue>{(FILTERS.find((item) => item.value === filterMode)?.label) || '全部页面'}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {FILTERS.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {availableTags.length > 0 && (
             <>
               <label id={tagsLabelId} className="sr-only">
                 筛选图谱标签
               </label>
-              <select
-                aria-labelledby={tagsLabelId}
-                value={selectedTagId}
-                onChange={(event) => setSelectedTagId(event.target.value)}
-                className="h-8 max-w-[135px] rounded-md border border-line bg-surface px-1.5 text-xs text-ink focus-visible:outline focus-visible:outline-accent"
+              <Select
+                value={selectedTagId || "__all_tags__"}
+                onValueChange={(value) => setSelectedTagId(value === "__all_tags__" ? '' : value)}
               >
-                <option value="">全部标签</option>
-                {availableTags.map((tag) => (
-                  <option key={tag.id} value={tag.id}>
-                    {tag.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-labelledby={tagsLabelId}
+                  className="h-8 w-auto min-w-[108px] max-w-[135px] text-xs"
+                >
+                  <SelectValue>{selectedTagId ? (availableTags.find((tag) => tag.id === selectedTagId)?.name || selectedTagId) : '全部标签'}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all_tags__">全部标签</SelectItem>
+                  {availableTags.map((tag) => (
+                    <SelectItem key={tag.id} value={tag.id}>
+                      {tag.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </>
           )}
           {hasFilter && (

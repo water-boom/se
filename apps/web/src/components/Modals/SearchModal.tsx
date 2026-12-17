@@ -36,8 +36,13 @@ import {
   DialogDescription,
   DialogTitle,
   Badge,
-  Input,
   Kbd,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  DateTimeField,
 } from "../ui";
 import { formatApiErrorMessage } from "../../lib/errorMessage";
 import {
@@ -764,48 +769,60 @@ const SearchContent: React.FC<
             </summary>
             <div className="space-y-2 border-t border-line px-2.5 py-2">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="grid min-w-0 gap-1 text-ink-muted">
-                  作者（页面创建者）
-                  <select
-                    aria-label="作者（页面创建者）"
-                    className="nt-input h-9 w-full min-w-0 rounded-md px-2.5 text-xs text-ink"
-                    value={authorId}
-                    onChange={(event) =>
-                      patchForm({ authorId: event.target.value })
+                <div className="grid min-w-0 gap-1 text-ink-muted">
+                  <span>作者（页面创建者）</span>
+                  <Select
+                    value={authorId || "__all_authors__"}
+                    onValueChange={(value) =>
+                      patchForm({ authorId: value === "__all_authors__" ? "" : value })
                     }
                   >
-                    <option value="">全部作者</option>
-                    {authorId && !authorOptions.has(authorId) && (
-                      <option value={authorId}>已选作者</option>
-                    )}
-                    {[...authorOptions.entries()]
-                      .sort((a, b) => a[1].localeCompare(b[1], "zh-CN"))
-                      .map(([id, name]) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label className="grid min-w-0 gap-1 text-ink-muted">
-                  更新时间范围
-                  <select
-                    aria-label="更新时间范围"
-                    className="nt-input h-9 w-full min-w-0 rounded-md px-2.5 text-xs text-ink"
+                    <SelectTrigger
+                      aria-label="作者（页面创建者）"
+                      className="h-9 w-full text-xs"
+                    >
+                      <SelectValue>{authorId ? (authorOptions.get(authorId) || authorId) : "全部作者"}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all_authors__">全部作者</SelectItem>
+                      {authorId && !authorOptions.has(authorId) && (
+                        <SelectItem value={authorId}>已选作者</SelectItem>
+                      )}
+                      {[...authorOptions.entries()]
+                        .sort((a, b) => a[1].localeCompare(b[1], "zh-CN"))
+                        .map(([id, name]) => (
+                          <SelectItem key={id} value={id}>
+                            {name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid min-w-0 gap-1 text-ink-muted">
+                  <span>更新时间范围</span>
+                  <Select
                     value={updatedRange}
-                    onChange={(event) =>
-                      patchForm({
-                        updatedRange: event.target.value as SearchUpdatedRange,
-                      })
+                    onValueChange={(value) =>
+                      patchForm({ updatedRange: value as SearchUpdatedRange })
                     }
                   >
-                    <option value="all">全部时间</option>
-                    <option value="7d">近 7 天</option>
-                    <option value="30d">近 30 天</option>
-                    <option value="90d">近 90 天</option>
-                    <option value="custom">自定义日期</option>
-                  </select>
-                </label>
+                    <SelectTrigger
+                      aria-label="更新时间范围"
+                      className="h-9 w-full text-xs"
+                    >
+                      <SelectValue>
+                        {updatedRange === '7d' ? '近 7 天' : updatedRange === '30d' ? '近 30 天' : updatedRange === '90d' ? '近 90 天' : updatedRange === 'custom' ? '自定义日期' : '全部时间'}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">全部时间</SelectItem>
+                      <SelectItem value="7d">近 7 天</SelectItem>
+                      <SelectItem value="30d">近 30 天</SelectItem>
+                      <SelectItem value="90d">近 90 天</SelectItem>
+                      <SelectItem value="custom">自定义日期</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               {scope === "all" && (
                 <p className="text-[11px] text-ink-muted">
@@ -814,54 +831,55 @@ const SearchContent: React.FC<
               )}
               {updatedRange === "custom" && (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <label className="grid min-w-0 gap-1 text-ink-muted">
-                    起始日期
-                    <Input
+                  <div className="grid min-w-0 gap-1 text-ink-muted">
+                    <span>起始日期</span>
+                    <DateTimeField
                       type="date"
-                      className="h-9 min-w-0 max-w-full"
                       value={startDate}
-                      aria-invalid={Boolean(dateWindow.error)}
-                      onChange={(event) =>
-                        patchForm({ startDate: event.target.value })
-                      }
+                      placeholder="选择起始日期"
+                      aria-label="起始日期"
+                      invalid={Boolean(dateWindow.error)}
+                      onChange={(value) => patchForm({ startDate: value })}
                     />
-                  </label>
-                  <label className="grid min-w-0 gap-1 text-ink-muted">
-                    结束日期
-                    <Input
+                  </div>
+                  <div className="grid min-w-0 gap-1 text-ink-muted">
+                    <span>结束日期</span>
+                    <DateTimeField
                       type="date"
-                      className="h-9 min-w-0 max-w-full"
                       value={endDate}
-                      aria-invalid={Boolean(dateWindow.error)}
-                      onChange={(event) =>
-                        patchForm({ endDate: event.target.value })
-                      }
+                      placeholder="选择结束日期"
+                      aria-label="结束日期"
+                      invalid={Boolean(dateWindow.error)}
+                      onChange={(value) => patchForm({ endDate: value })}
                     />
-                  </label>
+                  </div>
                   <p className="text-[11px] text-ink-muted sm:col-span-2">
                     按本地日期计算，包含结束日。可只填一端。
                   </p>
                 </div>
               )}
               {scope === "workspace" && workspaceTags.length > 0 && (
-                <label className="grid min-w-0 gap-1 text-ink-muted">
-                  标签
-                  <select
-                    aria-label="标签"
-                    className="nt-input h-9 w-full min-w-0 rounded-md px-2.5 text-xs text-ink"
-                    value={selectedTagId}
-                    onChange={(event) =>
-                      patchForm({ selectedTagId: event.target.value })
+                <div className="grid min-w-0 gap-1 text-ink-muted">
+                  <span>标签</span>
+                  <Select
+                    value={selectedTagId || "__all_tags__"}
+                    onValueChange={(value) =>
+                      patchForm({ selectedTagId: value === "__all_tags__" ? "" : value })
                     }
                   >
-                    <option value="">全部标签</option>
-                    {workspaceTags.map((tag) => (
-                      <option key={tag.id} value={tag.id}>
-                        {tag.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <SelectTrigger aria-label="标签" className="h-9 w-full text-xs">
+                      <SelectValue>{selectedTagId ? (workspaceTags.find((tag) => tag.id === selectedTagId)?.name || selectedTagId) : '全部标签'}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all_tags__">全部标签</SelectItem>
+                      {workspaceTags.map((tag) => (
+                        <SelectItem key={tag.id} value={tag.id}>
+                          {tag.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               )}
             </div>
           </details>

@@ -49,10 +49,66 @@ input:not(.nt-bare-input):focus-visible,
 .nt-input::placeholder {
   color: var(--nt-subtle);
 }
-.nt-input:focus {
+.nt-input:focus,
+.nt-input:focus-visible,
+input.nt-input:focus-visible,
+select.nt-input:focus-visible,
+textarea.nt-input:focus-visible {
+  outline: none;
   background: var(--nt-surface);
   border-color: var(--nt-focus);
   box-shadow: 0 0 0 2px var(--nt-accent-soft);
+}
+
+@media (forced-colors: active) {
+  .nt-input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
+
+/* Unified native select treatment so filters & settings don't fall back to OS chrome. */
+select.nt-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2378746B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 11px 11px;
+  padding-inline-end: 1.75rem;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="dark"] select.nt-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23A8A29A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+select.nt-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Keep native date/time inputs aligned with form typography and picker affordance. */
+input[type="date"],
+input[type="datetime-local"],
+input[type="time"] {
+  font-family: var(--nt-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator {
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+input[type="date"]:hover::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]:hover::-webkit-calendar-picker-indicator,
+input[type="time"]:hover::-webkit-calendar-picker-indicator {
+  opacity: 0.9;
 }
 
 .nt-bare-input {
