@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Redis } from 'ioredis';
 import type { Prisma } from '@prisma/client';
 import { Connection } from '@hocuspocus/server';
@@ -7,6 +8,12 @@ import { prisma } from './auth.js';
 import { proseMirrorAstToYDoc, yDocToProseMirrorAstAndMd } from './serializer.js';
 
 const LEGACY_YJS_STATE_KEY = '_syncnoteYjsState';
+
+function deterministicSeedClientId(docId: string, revision: string): number {
+  const digest = createHash('sha256').update(`${docId}\0${revision}`).digest();
+  // Positive 31-bit integer so all replicas derive identical Yjs item IDs for frozen AST seeds.
+  return (digest.readUInt32BE(0) & 0x7fffffff) || 1;
+}
 const loadFields = {
   contentAst: true,
   contentMd: true,
@@ -134,7 +141,9 @@ export class PersistenceManager {
       if (fresh.revision !== source.revision) throw new Error('Document revision changed during load');
       if (fresh.bytes) return decode(fresh.bytes);
 
-      const doc = proseMirrorAstToYDoc(fresh.ast ?? { type: 'doc', content: [] });
+      const doc = proseMirrorAstToYDoc(fresh.ast ?? { type: 'doc', content: [] }, {
+        clientId: deterministicSeedClientId(docId, fresh.revision),
+      });
       const bytes = Buffer.from(Y.encodeStateAsUpdate(doc));
       if (current.isLocked) {
         this.frozenSeeds.set(doc, bytes);
@@ -195,12 +204,9 @@ export class PersistenceManager {
           }
 
           if (frozen && current.yjs_state) {
-            // A different replica may have initialized the page after unlock.
-            // Never replace its history or combine two independent AST seeds.
-            const vector = Y.encodeStateVectorFromUpdate(current.yjs_state);
-            if (Y.decodeUpdate(Y.diffUpdate(frozen, vector)).structs.length) {
-              throw new Error('Document was initialized in another room after unlock; reload required');
-            }
+            // A different replica initialized the page after unlock.
+            // Never overwrite its persisted state from a stale frozen room.
+            throw new Error('Document was initialized in another room after unlock; reload required');
           }
 
           let savedAst = ast;

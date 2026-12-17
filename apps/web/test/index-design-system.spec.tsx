@@ -11,10 +11,36 @@ const palette = {
   dark: css.match(/:root\[data-theme="dark"\]\s*\{([^}]+)\}/)?.[1] ?? '',
 };
 
-function rgb(theme: keyof typeof palette, token: string): number[] {
-  const parts = palette[theme].match(new RegExp(String.raw`--nt-${token}: #([0-9A-Fa-f]{6});`));
-  if (!parts) throw new Error(`Missing ${theme} token: ${token}`);
-  return parts[1].match(/../g)!.map((pair) => Number.parseInt(pair, 16));
+function parseColor(raw: string): [number, number, number, number] | null {
+  const hex = raw.match(/^#([0-9A-Fa-f]{6})$/);
+  if (hex) {
+    const [r, g, b] = hex[1].match(/../g)!.map((pair) => Number.parseInt(pair, 16));
+    return [r, g, b, 1];
+  }
+  const rgba = raw.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/);
+  if (rgba) {
+    return [Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), rgba[4] !== undefined ? Number(rgba[4]) : 1];
+  }
+  return null;
+}
+
+function composite(fg: [number, number, number, number], bg: number[]): number[] {
+  const alpha = fg[3];
+  return [
+    alpha * fg[0] + (1 - alpha) * bg[0],
+    alpha * fg[1] + (1 - alpha) * bg[1],
+    alpha * fg[2] + (1 - alpha) * bg[2],
+  ];
+}
+
+function rgb(theme: keyof typeof palette, token: string, backdrop?: number[]): number[] {
+  const match = palette[theme].match(new RegExp(String.raw`--nt-${token}:\s*([^;]+);`));
+  if (!match) throw new Error(`Missing ${theme} token: ${token}`);
+  const parsed = parseColor(match[1].trim());
+  if (!parsed) throw new Error(`Unsupported ${theme} token format for ${token}: ${match[1]}`);
+  if (parsed[3] >= 1) return parsed.slice(0, 3);
+  const base = backdrop ?? rgb(theme, 'canvas');
+  return composite(parsed, base);
 }
 
 function luminance(rgb: number[]): number {

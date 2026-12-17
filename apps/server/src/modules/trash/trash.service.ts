@@ -161,7 +161,7 @@ export class TrashService {
       ],
     });
 
-    const visibleDocs: any[] = [];
+    const visibleDocs: Array<{ doc: any; effectivePermission: DocPermission }> = [];
     for (const d of docs) {
       const perm = await this.permissionGuard.resolveEffectivePermission(
         d,
@@ -171,11 +171,11 @@ export class TrashService {
         { includeDeleted: true },
       );
       if (perm !== DocPermission.NONE) {
-        visibleDocs.push(d);
+        visibleDocs.push({ doc: d, effectivePermission: perm });
       }
     }
 
-    return visibleDocs.map((d) => ({
+    return visibleDocs.map(({ doc: d, effectivePermission }) => ({
       id: d.id,
       workspaceId: d.workspaceId,
       parentId: d.parentId,
@@ -183,6 +183,7 @@ export class TrashService {
       rank: d.rank,
       title: d.title,
       isDeleted: d.isDeleted,
+      effectivePermission,
       createdAt: typeof d.createdAt?.toISOString === 'function' ? d.createdAt.toISOString() : String(d.createdAt),
       updatedAt: typeof d.updatedAt?.toISOString === 'function' ? d.updatedAt.toISOString() : String(d.updatedAt),
     }));

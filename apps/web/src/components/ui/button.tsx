@@ -17,9 +17,9 @@ export const buttonVariants = cva(
         subtle: 'bg-subtle text-ink hover:bg-active border border-line',
         ghost: 'text-ink-muted hover:bg-hover hover:text-ink',
         destructive:
-          'bg-rose-600 text-white hover:bg-rose-700 dark:bg-rose-700 dark:hover:bg-rose-600',
+          'bg-status-danger-btn text-white hover:opacity-90 shadow-ambient',
         'destructive-outline':
-          'border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-600 hover:text-white hover:border-rose-600',
+          'border border-status-danger/35 bg-status-danger/10 text-status-danger hover:bg-status-danger-btn hover:text-white hover:border-status-danger-btn',
       },
       size: {
         sm: 'h-7 px-2.5 text-xs',

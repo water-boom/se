@@ -62,6 +62,12 @@ export function KnowledgeReviewPanel({ docId, workspaceId, isReading, contentCha
   if (!enabled) return null;
 
   const members = workspaceId ? kbStore.getMembers(workspaceId) : [];
+  const assignableSet = response?.assignableMaintainerIds
+    ? new Set(response.assignableMaintainerIds)
+    : null;
+  const assignableMembers = assignableSet
+    ? members.filter((member) => assignableSet.has(member.userId))
+    : members;
   const maintainerId = review?.maintainerId ?? '';
   const maintainer = members.find((member) => member.userId === maintainerId);
   const requestedMaintainerId = draftMaintainer ?? maintainerId;
@@ -164,8 +170,12 @@ export function KnowledgeReviewPanel({ docId, workspaceId, isReading, contentCha
                     onChange={(event) => setDraftMaintainer(event.target.value)}
                   >
                     <option value="">未指派</option>
-                    {maintainerId && !maintainer && <option value={maintainerId}>当前维护人（名称暂不可用）</option>}
-                    {members.map((member) => <option key={member.userId} value={member.userId}>{member.username}</option>)}
+                    {maintainerId && !assignableMembers.some((member) => member.userId === maintainerId) && (
+                      <option value={maintainerId}>
+                        {maintainer ? `${maintainer.username}（当前无本篇编辑权限）` : '当前维护人（名称暂不可用）'}
+                      </option>
+                    )}
+                    {assignableMembers.map((member) => <option key={member.userId} value={member.userId}>{member.username}</option>)}
                   </select>
                 </label>
                 <Button

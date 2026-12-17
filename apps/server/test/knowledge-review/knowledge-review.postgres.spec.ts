@@ -120,7 +120,7 @@ describeWithDatabase("Knowledge review PostgreSQL integration", () => {
   }
 
   test("old reviewAt and locks never imply verified; a real snapshot is required", async () => {
-    const { doc, owner, editor } = await fixture();
+    const { doc, owner, editor, reader } = await fixture();
     await db.document.update({
       where: { id: doc.id },
       data: { isLocked: true },
@@ -129,7 +129,11 @@ describeWithDatabase("Knowledge review PostgreSQL integration", () => {
       knowledgeReview: { status: "UNVERIFIED" },
       canAssignMaintainer: true,
       canRecordReview: false,
+      assignableMaintainerIds: expect.arrayContaining([owner.id, editor.id]),
     });
+    expect(
+      (await service.get(doc.id, owner.id)).assignableMaintainerIds,
+    ).not.toContain(reader.id);
     await service.assignMaintainer(doc.id, owner.id, editor.id);
     await expect(
       service.record(doc.id, editor.id, { decision: "STILL_VALID" }),

@@ -80,7 +80,7 @@ export function computeKnowledgeHealth(
   };
 }
 
-const AUDIT_ACTION_VERBS: Record<string, string> = {
+const AUDIT_ACTION_VERBS: Partial<Record<AuditAction, string>> = {
   [AuditAction.DOC_CREATE]: '创建了知识页',
   [AuditAction.DOC_TITLE_UPDATE]: '更新了页面标题',
   [AuditAction.DOC_META_UPDATE]: '更新了页面元信息',
@@ -90,6 +90,7 @@ const AUDIT_ACTION_VERBS: Record<string, string> = {
   [AuditAction.DOC_FORCE_UNLOCK]: '强制解锁了',
   [AuditAction.DOC_TRASH]: '移入回收站',
   [AuditAction.DOC_RESTORE]: '从回收站恢复了',
+  [AuditAction.DOC_PURGE]: '永久删除了',
   [AuditAction.VERSION_CREATE]: '保存了版本快照',
   [AuditAction.VERSION_RESTORE]: '恢复了历史版本',
   [AuditAction.ACL_CHANGE]: '调整了页面权限',
@@ -101,16 +102,20 @@ const AUDIT_ACTION_VERBS: Record<string, string> = {
   [AuditAction.MEMBER_ROLE_UPDATE]: '调整了成员角色',
   [AuditAction.MEMBER_REMOVE]: '移出了空间成员',
   [AuditAction.WORKSPACE_CREATE]: '初始化了团队空间',
+  [AuditAction.WORKSPACE_DELETE]: '删除了团队空间',
   [AuditAction.WORKSPACE_OWNER_TRANSFER]: '转移了空间所有权',
+  [AuditAction.TRASH_EMPTY]: '清空了回收站',
   [AuditAction.TEMPLATE_CREATE]: '创建了空间模板',
   [AuditAction.TEMPLATE_UPDATE]: '更新了空间模板',
   [AuditAction.TEMPLATE_DELETE]: '删除了空间模板',
+  [AuditAction.KNOWLEDGE_MAINTAINER_CHANGE]: '指派了知识维护人',
+  [AuditAction.KNOWLEDGE_REVIEW_RECORD]: '记录了知识核验',
 };
 
 /** 将服务端审计记录映射为门户侧栏可读的团队协作动态条目。 */
 export function formatTeamActivityEntry(log: AuditLogDto): FormattedTeamActivity {
   const actorName = log.username || '团队成员';
-  const verb = AUDIT_ACTION_VERBS[log.action] || '执行了协作操作';
+  const verb = AUDIT_ACTION_VERBS[log.action as AuditAction] || '执行了协作操作';
   const rawDetailsTitle =
     log.details && typeof log.details.documentTitle === 'string' ? log.details.documentTitle : '';
   const targetTitle = log.docTitle || rawDetailsTitle || '';

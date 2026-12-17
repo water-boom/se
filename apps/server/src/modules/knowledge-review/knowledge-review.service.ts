@@ -19,6 +19,7 @@ import {
 import { lockDocumentsForUpdate } from "../../common";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
+  listAssignableMaintainerIds,
   loadReviewAccess,
   ReviewAccess,
   ReviewDocument,
@@ -360,21 +361,27 @@ export class KnowledgeReviewService {
     matchedSnapshotId?: string,
   ): Promise<KnowledgeReviewResponse> {
     const now = new Date();
+    const canAssignMaintainer = canAssign(doc, access, userId);
     const canRecordReview = canReview(doc, access, userId);
-    const [review, reviewableSnapshotId] = await Promise.all([
-      latestKnowledgeReviews(tx, [doc.id], now).then((reviews) =>
-        reviews.get(doc.id),
-      ),
-      canRecordReview
-        ? (matchedSnapshotId ??
-          findReviewSnapshot(tx, doc.id).then((s) => s?.id))
-        : undefined,
-    ]);
+    const [review, reviewableSnapshotId, assignableMaintainerIds] =
+      await Promise.all([
+        latestKnowledgeReviews(tx, [doc.id], now).then((reviews) =>
+          reviews.get(doc.id),
+        ),
+        canRecordReview
+          ? (matchedSnapshotId ??
+            findReviewSnapshot(tx, doc.id).then((s) => s?.id))
+          : undefined,
+        canAssignMaintainer
+          ? listAssignableMaintainerIds(tx, doc)
+          : undefined,
+      ]);
     return {
       knowledgeReview: computeSummary(doc, access, review, now),
-      canAssignMaintainer: canAssign(doc, access, userId),
+      canAssignMaintainer,
       canRecordReview,
       ...(reviewableSnapshotId ? { reviewableSnapshotId } : {}),
+      ...(assignableMaintainerIds ? { assignableMaintainerIds } : {}),
     };
   }
 

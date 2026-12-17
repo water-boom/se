@@ -41,6 +41,7 @@ import { getTopLevelBlockRanges } from './blockReorder';
 import { EditorHeader, type LockReviewPreset } from './EditorHeader';
 import { FormattingToolbar } from './FormattingToolbar';
 import { InlineCommentThreadCard } from './InlineCommentPopover';
+import { DocumentQASection } from './DocumentQASection';
 import { buildSlashCommands, flattenSlashCommands } from './slashCommands';
 import { useTheme } from '../../stores/themeStore';
 import { CoverPlateArt, COVER_PLATE_OPTIONS } from './coverPlates';
@@ -744,7 +745,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         };
         const marker = authority instanceof ArrayBuffer ? new Uint8Array(authority) :
           authority instanceof Uint8Array ? authority : undefined;
-        readyForWrites = inspect(stable, marker) !== 'separate';
+        const stableOutcome = inspect(stable, marker);
+        readyForWrites = stableOutcome !== 'separate';
         if (legacy) {
           const old = new Y.Doc();
           try {
@@ -755,7 +757,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           }
         }
         if (readyForWrites) {
-          if (!marker) await Promise.race([adapter.set(LOCAL_AUTHORITY_KEY, Uint8Array.from(authoritativeVector).buffer), deadline]);
+          if (!marker || stableOutcome === 'covered') {
+            await Promise.race([adapter.set(LOCAL_AUTHORITY_KEY, Uint8Array.from(authoritativeVector).buffer), deadline]);
+          }
           if (stopped || accessBlocked) return;
           recordLocalEdit = (_update, origin, _doc, transaction) => {
             if (accessBlocked || (!transaction.local && origin !== LOCAL_DRAFT_REPLAY)) return;
@@ -1743,8 +1747,8 @@ ${trimmed}`;
     );
   };
 
-  const handleAddInlineReply = async (parentCommentId: string) => {
-    const trimmed = activeReplyText.trim();
+  const handleAddInlineReply = async (parentCommentId: string, overrideContent?: string) => {
+    const trimmed = (overrideContent ?? activeReplyText).trim();
     if (!trimmed) return;
     const existing = docComments.find(
       (c) => c.id === parentCommentId || c.anchorMarkId === parentCommentId,
@@ -1761,11 +1765,39 @@ ${trimmed}`;
             : { ...c, replies: [...existingReplies, reply] };
         }),
       );
-      setActiveReplyText('');
+      if (overrideContent === undefined) {
+        setActiveReplyText('');
+      }
     } catch (err) {
-      toast.error(`回复批注失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+      toast.error(`回复讨论失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+      if (overrideContent !== undefined) throw err;
     }
   };
+
+  const handleCreateDocComment = async (content: string) => {
+    const trimmed = content.trim();
+    if (!trimmed) return;
+    const created = await kbStore.addComment(docId, trimmed);
+    setDocComments((prev) => (prev.some((c) => c.id === created.id) ? prev : [...prev, created]));
+  };
+
+  const scrollToCommentAnchor = useCallback(
+    (anchorMarkId: string): boolean => {
+      if (!editor || !anchorMarkId) return false;
+      const marks = Array.from(editor.view.dom.querySelectorAll<HTMLElement>('mark[data-comment-id]'));
+      const targetEl = marks.find((el) => el.getAttribute('data-comment-id') === anchorMarkId);
+      if (!targetEl) return false;
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      marks.forEach((el) => el.classList.remove('nt-comment-flash'));
+      void targetEl.offsetWidth;
+      targetEl.classList.add('nt-comment-flash');
+      setTimeout(() => {
+        targetEl.classList.remove('nt-comment-flash');
+      }, 1700);
+      return true;
+    },
+    [editor],
+  );
 
   const handleDeleteInlineComment = async (commentId: string, anchorMarkId?: string | null) => {
     const existing = docComments.find((c) => c.id === commentId || c.anchorMarkId === commentId);
@@ -2258,6 +2290,22 @@ ${trimmed}`;
                   </button>
                 )}
               </nav>
+            )}
+
+            {(canComment || docComments.length > 0) && (
+              <DocumentQASection
+                docId={docId}
+                comments={docComments}
+                effectivePermission={effectivePerm}
+                currentUserId={myUserId}
+                isLocked={isLocked}
+                canComment={canComment}
+                onCreateComment={handleCreateDocComment}
+                onAddReply={(parentId, content) => handleAddInlineReply(parentId, content)}
+                onToggleResolve={handleToggleResolveInline}
+                onDeleteComment={handleDeleteInlineComment}
+                onJumpToAnchor={scrollToCommentAnchor}
+              />
             )}
           </div>
         </div>

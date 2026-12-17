@@ -343,6 +343,7 @@ export interface TrashItemDto {
   rank: string;
   title: string;
   isDeleted: boolean;
+  effectivePermission?: DocPermission;
   createdAt: string;
   updatedAt: string;
 }

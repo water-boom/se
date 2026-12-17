@@ -12,6 +12,8 @@ const badgeVariants = cva(
         accent: 'border-accent-border bg-accent-soft text-accent',
         ready: 'border-status-ready/30 bg-status-ready/10 text-status-ready',
         wip: 'border-status-wip/30 bg-status-wip/10 text-status-wip',
+        warning: 'border-status-warning/30 bg-status-warning/10 text-status-warning',
+        info: 'border-status-info/30 bg-status-info/10 text-status-info',
         danger: 'border-status-danger/30 bg-status-danger/10 text-status-danger',
       },
     },

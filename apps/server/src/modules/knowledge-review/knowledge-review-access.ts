@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import {
   DocPermission,
+  isAtLeastEdit,
   parseTreePathIds,
   resolveDocumentAccess,
 } from "@syncnote/shared";
@@ -139,3 +140,58 @@ export async function loadReviewAccess(
 }
 
 export type ReviewAccess = Awaited<ReturnType<typeof loadReviewAccess>>;
+
+/** Resolve all workspace members eligible to maintain this document (EDIT+ via shared policy). */
+export async function listAssignableMaintainerIds(
+  tx: Prisma.TransactionClient,
+  doc: ReviewDocument,
+): Promise<string[]> {
+  const pathIds = parseTreePathIds(doc.treePath, doc.id);
+  const [ancestors, members, acls] = await Promise.all([
+    tx.document.findMany({
+      where: {
+        id: { in: pathIds },
+        workspaceId: doc.workspaceId,
+        isRestricted: true,
+      },
+      select: {
+        id: true,
+        workspaceId: true,
+        treePath: true,
+        isDeleted: true,
+        isRestricted: true,
+        createdBy: true,
+      },
+    }),
+    tx.workspaceMember.findMany({
+      where: { workspaceId: doc.workspaceId },
+      select: { userId: true, role: true },
+    }),
+    tx.documentAcl.findMany({
+      where: { docId: { in: pathIds } },
+      select: { docId: true, userId: true, permission: true },
+    }),
+  ]);
+  const aclsByUser = new Map<
+    string,
+    Array<{ docId: string; userId: string; permission: string }>
+  >();
+  for (const acl of acls) {
+    const list = aclsByUser.get(acl.userId) ?? [];
+    list.push(acl);
+    aclsByUser.set(acl.userId, list);
+  }
+  return members
+    .filter((member) => {
+      const { permission } = resolveDocumentAccess({
+        doc,
+        userId: member.userId,
+        workspaceMember: member,
+        ancestors,
+        aclEntries: aclsByUser.get(member.userId) ?? [],
+      });
+      return isAtLeastEdit(permission);
+    })
+    .map((member) => member.userId)
+    .sort();
+}

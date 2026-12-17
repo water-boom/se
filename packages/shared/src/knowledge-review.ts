@@ -19,6 +19,7 @@ export interface KnowledgeReviewResponse {
   canAssignMaintainer: boolean;
   canRecordReview: boolean;
   reviewableSnapshotId?: string;
+  assignableMaintainerIds?: string[];
 }
 
 export interface KnowledgeReviewQueryResponse {

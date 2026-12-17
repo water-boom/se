@@ -210,4 +210,28 @@ describe('Collab AST-only room continuity', () => {
     expect(update).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
   });
+
+  it('derives an identical seed across locked replicas so cross-instance sync does not duplicate blocks', async () => {
+    const { open, row, seed, update } = fixture();
+    row.isLocked = true;
+    const replicaA = open();
+    const replicaB = open();
+    const [docA, docB] = await Promise.all([replicaA.loadDocument('d'), replicaB.loadDocument('d')]);
+    expect(Buffer.from(Y.encodeStateAsUpdate(docA))).toEqual(Buffer.from(Y.encodeStateAsUpdate(docB)));
+
+    // Simulate @hocuspocus/extension-redis exchanging sync steps between locked rooms.
+    Y.applyUpdate(docA, Y.encodeStateAsUpdate(docB));
+    Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
+    expect(yDocToProseMirrorAstAndMd(docA).ast).toEqual(ast);
+    expect(seed).not.toHaveBeenCalled();
+
+    row.isLocked = false;
+    const block = docA.getXmlFragment('default').get(0) as Y.XmlElement;
+    (block.get(0) as Y.XmlText).insert(0, '已解锁：');
+    replicaA.recordAcceptedState(docA);
+    await replicaA.saveDocument('d', docA);
+    expect(update).toHaveBeenCalledOnce();
+    expect(yDocToProseMirrorAstAndMd(docA).ast.content).toHaveLength(8);
+    expect(yDocToProseMirrorAstAndMd(docA).md).toMatch(/^已解锁：同文/);
+  });
 });

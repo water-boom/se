@@ -5,11 +5,14 @@ import { astToMarkdown, sanitizeImageAttrsForPersistence } from '@syncnote/share
 export { astToMarkdown, sanitizeImageAttrsForPersistence };
 
 /** Reconstruct legacy documents that predate persisted Yjs state. */
-export function proseMirrorAstToYDoc(ast: any): Y.Doc {
+export function proseMirrorAstToYDoc(ast: any, options?: { clientId?: number }): Y.Doc {
   if (!ast || ast.type !== 'doc' || !Array.isArray(ast.content)) {
     throw new Error('Invalid stored document AST');
   }
   const ydoc = new Y.Doc();
+  if (options?.clientId !== undefined) {
+    ydoc.clientID = options.clientId;
+  }
   const fragment = ydoc.getXmlFragment('default');
 
   const appendChildren = (parent: Y.XmlFragment | Y.XmlElement, children: any[]) => {

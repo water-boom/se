@@ -57,69 +57,77 @@ input:not(.nt-bare-input):focus-visible,
   outline-offset: 2px;
 }
 
-/* Index System: pale blue-gray binding, white paper, cobalt actions. */
+/* Atelier Paper (Light): warm paper, ink, terracotta accent; separate control edge for inputs. */
 :root {
   color-scheme: light;
 
-  --nt-canvas: #FFFFFF;
-  --nt-canvas-rgb: 255 255 255;
-  --nt-sidebar: #F3F5F9;
-  --nt-sidebar-rgb: 243 245 249;
+  --nt-canvas: #FAF9F6;
+  --nt-canvas-rgb: 250 249 246;
+  --nt-sidebar: #F3F1EC;
+  --nt-sidebar-rgb: 243 241 236;
   --nt-surface: #FFFFFF;
   --nt-surface-rgb: 255 255 255;
-  --nt-subtle-bg: #EDF1F7;
-  --nt-subtle-bg-rgb: 237 241 247;
+  --nt-subtle-bg: #EFECE6;
+  --nt-subtle-bg-rgb: 239 236 230;
 
-  --nt-ink: #182237;
-  --nt-ink-rgb: 24 34 55;
-  --nt-muted: #43536D;
-  --nt-muted-rgb: 67 83 109;
-  --nt-subtle: #5D6B80;
-  --nt-subtle-rgb: 93 107 128;
+  --nt-ink: #191918;
+  --nt-ink-rgb: 25 25 24;
+  --nt-muted: #5C5B57;
+  --nt-muted-rgb: 92 91 87;
+  /* Tuned for WCAG AA (>= 4.5:1) small-text contrast on all light surfaces including subtle-bg. */
+  --nt-subtle: #686660;
+  --nt-subtle-rgb: 104 102 96;
 
-  /* Hairlines are decorative; the separate control edge identifies inputs. */
-  --nt-line: #DFE5EF;
-  --nt-line-strong: #C6D0DF;
-  --nt-control: #74849E;
-  --nt-focus: #3156C8;
+  /* Hairlines are decorative; the separate control edge identifies inputs (>= 3:1). */
+  --nt-line: rgba(25, 25, 24, 0.085);
+  --nt-line-strong: rgba(25, 25, 24, 0.15);
+  --nt-control: #85827A;
+  --nt-focus: #B8422C;
 
-  --nt-accent: #3156C8;
-  --nt-accent-rgb: 49 86 200;
-  --nt-accent-deep: #2546AE;
-  --nt-accent-deep-rgb: 37 70 174;
-  --nt-accent-btn: #3156C8;
-  --nt-accent-btn-rgb: 49 86 200;
-  --nt-accent-btn-hover: #2546AE;
-  --nt-accent-btn-hover-rgb: 37 70 174;
-  --nt-accent-soft: #EAF0FF;
-  --nt-accent-border: #A9BCF3;
+  --nt-accent: #B8422C;
+  --nt-accent-rgb: 184 66 44;
+  --nt-accent-deep: #9E3622;
+  --nt-accent-deep-rgb: 158 54 34;
+  --nt-accent-btn: #B8422C;
+  --nt-accent-btn-rgb: 184 66 44;
+  --nt-accent-btn-hover: #9E3622;
+  --nt-accent-btn-hover-rgb: 158 54 34;
+  --nt-accent-soft: rgba(184, 66, 44, 0.08);
+  --nt-accent-border: rgba(184, 66, 44, 0.28);
 
-  --nt-hover: #EEF2F8;
-  --nt-active: #E3EAF5;
+  --nt-hover: rgba(25, 25, 24, 0.045);
+  --nt-active: rgba(25, 25, 24, 0.075);
 
-  --nt-topbar: rgb(255 255 255 / 0.94);
-  --nt-popover: #FFFFFF;
-  --nt-scrim: rgba(20, 29, 47, 0.48);
+  --nt-topbar: rgba(250, 249, 246, 0.88);
+  --nt-popover: rgba(255, 255, 255, 0.97);
+  --nt-scrim: rgba(25, 25, 24, 0.45);
 
-  --nt-code-bg: #F2F5FA;
-  --nt-code-head: #E8EEF7;
-  --nt-inline-code-bg: #EDF1FA;
-  --nt-inline-code-ink: #26459E;
-  --nt-mark-bg: #E0E9FF;
-  --nt-callout-bg: #F2F5FB;
-  --nt-status-ready: #196445;
-  --nt-status-ready-rgb: 25 100 69;
-  --nt-status-wip: #8A4B14;
-  --nt-status-wip-rgb: 138 75 20;
-  --nt-status-danger: #AF3442;
-  --nt-status-danger-rgb: 175 52 66;
+  --nt-code-bg: #F4F2ED;
+  --nt-code-head: #ECE9E2;
+  --nt-inline-code-bg: rgba(25, 25, 24, 0.055);
+  --nt-inline-code-ink: #8E3120;
+  --nt-mark-bg: rgba(184, 66, 44, 0.13);
+  --nt-callout-bg: #F5F2EB;
+  --nt-status-ready: #2F6F4E;
+  --nt-status-ready-rgb: 47 111 78;
+  --nt-status-wip: #8F5404;
+  --nt-status-wip-rgb: 143 84 4;
+  --nt-status-danger: #B92B2B;
+  --nt-status-danger-rgb: 185 43 43;
+  --nt-status-danger-btn: #B92B2B;
+  --nt-status-danger-btn-rgb: 185 43 43;
+  --nt-status-warning: #8F5404;
+  --nt-status-warning-rgb: 143 84 4;
+  --nt-status-info: #2B5B84;
+  --nt-status-info-rgb: 43 91 132;
 
-  --nt-shadow-ambient: 0 1px 2px rgba(24, 34, 55, 0.035);
-  --nt-shadow-float: 0 4px 12px rgba(24, 34, 55, 0.06), 0 18px 34px -12px rgba(24, 34, 55, 0.18);
-  --nt-shadow: 0 8px 22px rgba(24, 34, 55, 0.10), 0 28px 62px -14px rgba(24, 34, 55, 0.22);
+  --nt-shadow-ambient: 0 1px 2px rgba(25, 25, 24, 0.04), 0 4px 12px -4px rgba(25, 25, 24, 0.05);
+  --nt-shadow-float: 0 2px 6px rgba(25, 25, 24, 0.05), 0 14px 36px -10px rgba(25, 25, 24, 0.14), 0 0 0 1px rgba(25, 25, 24, 0.06);
+  --nt-shadow: 0 6px 16px rgba(25, 25, 24, 0.07), 0 24px 56px -16px rgba(25, 25, 24, 0.16), 0 0 0 1px rgba(25, 25, 24, 0.06);
 
-  --nt-font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  --nt-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --nt-font-ui: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --nt-font-serif: "Newsreader", "Noto Serif SC", "Source Han Serif SC", Georgia, "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  --nt-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Compatibility aliases (marker red is an authored color, not branding). */
   --sn-ink: var(--nt-ink);
@@ -151,75 +159,81 @@ input:not(.nt-bare-input):focus-visible,
   --notion-border: var(--nt-line);
   --notion-blue: var(--nt-accent);
 
-  --scrollbar-thumb: rgba(24, 34, 55, 0.22);
+  --scrollbar-thumb: rgba(25, 25, 24, 0.16);
   --scrollbar-track: transparent;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   accent-color: var(--nt-accent-btn);
 }
 
-/* Print retains light paper and dark ink even when the screen theme is dark. */
+/* Smoked Charcoal (Dark): print retains light paper and dark ink even when screen is dark. */
 @media screen {
   :root[data-theme="dark"] {
     color-scheme: dark;
 
-    --nt-canvas: #111722;
-    --nt-canvas-rgb: 17 23 34;
-    --nt-sidebar: #192130;
-    --nt-sidebar-rgb: 25 33 48;
-    --nt-surface: #1C2536;
-    --nt-surface-rgb: 28 37 54;
-    --nt-subtle-bg: #202A3B;
-    --nt-subtle-bg-rgb: 32 42 59;
+    --nt-canvas: #131312;
+    --nt-canvas-rgb: 19 19 18;
+    --nt-sidebar: #1A1A18;
+    --nt-sidebar-rgb: 26 26 24;
+    --nt-surface: #22221F;
+    --nt-surface-rgb: 34 34 31;
+    --nt-subtle-bg: #2A2926;
+    --nt-subtle-bg-rgb: 42 41 38;
 
-    --nt-ink: #E8EDF7;
-    --nt-ink-rgb: 232 237 247;
-    --nt-muted: #BDC8DA;
-    --nt-muted-rgb: 189 200 218;
-    --nt-subtle: #A8B5CA;
-    --nt-subtle-rgb: 168 181 202;
+    --nt-ink: #F2EFE9;
+    --nt-ink-rgb: 242 239 233;
+    --nt-muted: #B2AFA6;
+    --nt-muted-rgb: 178 175 166;
+    --nt-subtle: #949188;
+    --nt-subtle-rgb: 148 145 136;
 
-    --nt-line: #2C394E;
-    --nt-line-strong: #3C4B63;
-    --nt-control: #71829E;
-    --nt-focus: #ADC1FF;
+    --nt-line: rgba(242, 239, 233, 0.095);
+    --nt-line-strong: rgba(242, 239, 233, 0.17);
+    --nt-control: #7D7A72;
+    --nt-focus: #E57357;
 
-    --nt-accent: #A5BAFF;
-    --nt-accent-rgb: 165 186 255;
-    --nt-accent-deep: #C1CFFF;
-    --nt-accent-deep-rgb: 193 207 255;
-    --nt-accent-btn: #405FC8;
-    --nt-accent-btn-rgb: 64 95 200;
-    --nt-accent-btn-hover: #4A68C9;
-    --nt-accent-btn-hover-rgb: 74 104 201;
-    --nt-accent-soft: #232F51;
-    --nt-accent-border: #5069A7;
+    --nt-accent: #E57357;
+    --nt-accent-rgb: 229 115 87;
+    --nt-accent-deep: #F0856A;
+    --nt-accent-deep-rgb: 240 133 106;
+    --nt-accent-btn: #B8422C;
+    --nt-accent-btn-rgb: 184 66 44;
+    --nt-accent-btn-hover: #A43824;
+    --nt-accent-btn-hover-rgb: 164 56 36;
+    --nt-accent-soft: rgba(222, 107, 79, 0.14);
+    --nt-accent-border: rgba(222, 107, 79, 0.36);
 
-    --nt-hover: #232D40;
-    --nt-active: #2A3650;
+    --nt-hover: rgba(242, 239, 233, 0.055);
+    --nt-active: rgba(242, 239, 233, 0.095);
 
-    --nt-topbar: rgb(17 23 34 / 0.94);
-    --nt-popover: #202A3B;
-    --nt-scrim: rgba(6, 10, 18, 0.72);
+    --nt-topbar: rgba(19, 19, 18, 0.88);
+    --nt-popover: rgba(31, 31, 28, 0.97);
+    --nt-scrim: rgba(10, 10, 9, 0.72);
 
-    --nt-code-bg: #151E2E;
-    --nt-code-head: #202A3F;
-    --nt-inline-code-bg: #242F48;
-    --nt-inline-code-ink: #BACBFF;
-    --nt-mark-bg: #2D4270;
-    --nt-callout-bg: #1A263B;
-    --nt-status-ready: #8BD5AE;
-    --nt-status-ready-rgb: 139 213 174;
-    --nt-status-wip: #F1BE81;
-    --nt-status-wip-rgb: 241 190 129;
-    --nt-status-danger: #FFADB8;
-    --nt-status-danger-rgb: 255 173 184;
+    --nt-code-bg: #181816;
+    --nt-code-head: #201F1C;
+    --nt-inline-code-bg: rgba(242, 239, 233, 0.085);
+    --nt-inline-code-ink: #EB9A84;
+    --nt-mark-bg: rgba(222, 107, 79, 0.24);
+    --nt-callout-bg: #1B1B18;
+    --nt-status-ready: #68A886;
+    --nt-status-ready-rgb: 104 168 134;
+    --nt-status-wip: #D9A441;
+    --nt-status-wip-rgb: 217 164 65;
+    --nt-status-danger: #E87171;
+    --nt-status-danger-rgb: 232 113 113;
+    --nt-status-danger-btn: #B92B2B;
+    --nt-status-danger-btn-rgb: 185 43 43;
+    --nt-status-warning: #D9A441;
+    --nt-status-warning-rgb: 217 164 65;
+    --nt-status-info: #6BA3D6;
+    --nt-status-info-rgb: 107 163 214;
 
-    --nt-shadow-ambient: 0 1px 2px rgba(0, 0, 0, 0.22);
-    --nt-shadow-float: 0 6px 16px rgba(0, 0, 0, 0.34), 0 18px 38px -10px rgba(0, 0, 0, 0.58);
-    --nt-shadow: 0 8px 22px rgba(0, 0, 0, 0.38), 0 30px 64px -14px rgba(0, 0, 0, 0.64);
+    --nt-shadow-ambient: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --nt-shadow-float: 0 4px 12px rgba(0, 0, 0, 0.44), 0 18px 40px -10px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(242, 239, 233, 0.1);
+    --nt-shadow: 0 8px 24px rgba(0, 0, 0, 0.52), 0 32px 72px -16px rgba(0, 0, 0, 0.82), 0 0 0 1px rgba(242, 239, 233, 0.11);
 
-    --scrollbar-thumb: rgba(232, 237, 247, 0.23);
+    --scrollbar-thumb: rgba(242, 239, 233, 0.18);
   }
 }
 
@@ -263,9 +277,9 @@ input:not(.nt-bare-input):focus-visible,
   }
 }
 
-/* Older internally authored surfaces use this name for the headline role. */
+/* Editorial serif role for document titles & primary headings. */
 .font-serif-editorial {
-  font-family: var(--nt-font-ui);
+  font-family: var(--nt-font-serif);
 }
 
 .font-mono-tabular {
@@ -276,6 +290,7 @@ input:not(.nt-bare-input):focus-visible,
 /* Shared control primitives */
 .nt-popover {
   background: var(--nt-popover);
+  backdrop-filter: blur(16px);
   border: 1px solid var(--nt-line-strong);
   border-radius: 10px;
   box-shadow: var(--nt-shadow-float);
@@ -389,8 +404,8 @@ input:not(.nt-bare-input):focus-visible,
 
 /* Tree Selected Hairline Accent */
 .nt-tree-row.is-selected {
-  background: var(--nt-accent-soft);
-  color: var(--nt-accent);
+  background: var(--nt-active);
+  color: var(--nt-ink);
   font-weight: 500;
 }
 .nt-tree-row.is-selected::before {
@@ -419,15 +434,15 @@ input:not(.nt-bare-input):focus-visible,
   min-height: 220px;
   outline: none !important;
   color: var(--nt-ink);
-  font-size: 16px;
-  line-height: 1.8;
+  font-size: 15.5px;
+  line-height: 1.82;
 }
 .ProseMirror:focus {
   outline: none !important;
 }
 
 .ProseMirror h1 {
-  font-family: var(--nt-font-ui);
+  font-family: var(--nt-font-serif);
   font-size: 1.85rem;
   font-weight: 600;
   color: var(--nt-ink);
@@ -440,7 +455,7 @@ input:not(.nt-bare-input):focus-visible,
 }
 
 .ProseMirror h2 {
-  font-family: var(--nt-font-ui);
+  font-family: var(--nt-font-serif);
   font-size: 1.4rem;
   font-weight: 600;
   color: var(--nt-ink);
@@ -468,8 +483,8 @@ input:not(.nt-bare-input):focus-visible,
   margin-top: 0.45rem;
   margin-bottom: 0.45rem;
   color: var(--nt-ink);
-  font-size: 16px;
-  line-height: 1.8;
+  font-size: 15.5px;
+  line-height: 1.82;
   text-wrap: pretty;
 }
 
@@ -1190,4 +1205,32 @@ input:not(.nt-bare-input):focus-visible,
   border: 1px solid var(--nt-line);
   border-radius: 6px;
   background: var(--nt-surface);
+}
+
+/* Comment Anchor Jump Highlight Animation */
+@keyframes nt-comment-flash-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(var(--nt-accent-rgb), 0.36);
+    background-color: var(--nt-accent-soft);
+  }
+  45% {
+    box-shadow: 0 0 0 4px rgba(var(--nt-accent-rgb), 0.16);
+    background-color: var(--nt-accent-soft);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(var(--nt-accent-rgb), 0);
+    background-color: transparent;
+  }
+}
+
+.nt-comment-flash {
+  animation: nt-comment-flash-pulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nt-comment-flash {
+    animation: none;
+    outline: 2px solid var(--nt-accent-border);
+    outline-offset: 2px;
+  }
 }

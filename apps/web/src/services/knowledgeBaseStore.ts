@@ -601,6 +601,10 @@ export class KnowledgeBaseStore {
     if (docId && this.effectivePermissions[docId]) {
       return this.effectivePermissions[docId];
     }
+    const trashed = docId ? this.trash.find((item) => item.id === docId) : undefined;
+    if (trashed?.effectivePermission) {
+      return trashed.effectivePermission;
+    }
     const role = this.getActiveWorkspace()?.role;
     if (role === UserRole.OWNER) return DocPermission.OWNER;
     if (role === UserRole.ADMIN) return DocPermission.ADMIN;
@@ -1395,7 +1399,7 @@ export class KnowledgeBaseStore {
         permission: entry.permission,
       }));
     } catch (err) {
-      if (err instanceof ApiRequestError && err.status === 403) {
+      if (err instanceof ApiRequestError || !this.canUseOfflineFallback(err)) {
         throw err;
       }
     }
@@ -1518,6 +1522,9 @@ export class KnowledgeBaseStore {
       parentId: item.parentId,
       treePath: item.treePath,
       deletedAt: item.updatedAt,
+      effectivePermission: item.effectivePermission
+        ? normalizeDocPermission(item.effectivePermission)
+        : undefined,
     }));
     this.notify();
     return this.trash;

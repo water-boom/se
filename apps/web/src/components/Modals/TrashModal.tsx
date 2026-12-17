@@ -67,7 +67,7 @@ function WorkspaceTrash({ workspace, onClose, onRestored }: TrashModalProps & {
   const change = async (operation: 'restore' | 'purge' | 'empty', item?: TrashItem) => {
     if (busy || loading || !online || kbStore.getActiveWorkspace()?.id !== workspaceId) return;
     const actions = trashActions(kbStore.getActiveWorkspace()?.role,
-      item ? kbStore.getDocEffectivePermission(item.id) : DocPermission.NONE);
+      item ? (item.effectivePermission ?? kbStore.getDocEffectivePermission(item.id)) : DocPermission.NONE);
     if (!actions[operation] || (operation !== 'empty' && (!item || item.workspaceId !== workspaceId))) return;
     setError('');
     setNotice('');
@@ -131,7 +131,7 @@ function WorkspaceTrash({ workspace, onClose, onRestored }: TrashModalProps & {
                     value={query} onChange={(event) => setQuery(event.target.value)} />
                 </div>
               </div>
-              {items.some((item) => trashActions(workspace?.role, kbStore.getDocEffectivePermission(item.id)).restore) && (
+              {items.some((item) => trashActions(workspace?.role, item.effectivePermission ?? kbStore.getDocEffectivePermission(item.id)).restore) && (
                 <p className="mt-3 text-xs leading-relaxed text-ink-muted">恢复包含下级页面。若原上级已删除，文档将移至空间根目录。</p>
               )}
               {!filtered.length && (
@@ -141,7 +141,7 @@ function WorkspaceTrash({ workspace, onClose, onRestored }: TrashModalProps & {
               )}
               <ul className="mt-3 divide-y divide-line">
                 {filtered.map((item) => {
-                  const actions = trashActions(workspace?.role, kbStore.getDocEffectivePermission(item.id));
+                  const actions = trashActions(workspace?.role, item.effectivePermission ?? kbStore.getDocEffectivePermission(item.id));
                   const parent = item.parentId ? itemNames.get(item.parentId) || kbStore.findDoc(item.parentId)?.title : null;
                   const title = item.title || '无标题文稿';
                   const date = new Date(item.deletedAt);

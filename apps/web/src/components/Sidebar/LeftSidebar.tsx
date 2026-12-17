@@ -8,6 +8,7 @@ import {
   Users,
   ChevronDown,
   Check,
+  FolderOpen,
   FolderPlus,
   PanelLeftClose,
   LayoutDashboard,
@@ -48,6 +49,7 @@ export interface LeftSidebarProps {
   allWorkspaces: WorkspaceSummary[];
   wsDropdownOpen: boolean;
   selectedDocId: string;
+  activeView?: "dashboard" | "editor" | "files";
   isCreatingDoc: boolean;
   creationUnavailable?: string;
   canSwitchWorkspaces?: boolean;
@@ -65,6 +67,7 @@ export interface LeftSidebarProps {
   onOpenNewWorkspace: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
   onNavigateHome: () => void;
+  onOpenFiles?: () => void;
   onOpenSearch: () => void;
   onOpenTopology?: () => void;
   onToggleFocusMode: () => void;
@@ -135,6 +138,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   activeWorkspace,
   allWorkspaces,
   selectedDocId,
+  activeView,
   isCreatingDoc,
   creationUnavailable,
   canSwitchWorkspaces = true,
@@ -150,6 +154,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onOpenNewWorkspace,
   onOpenSettings,
   onNavigateHome,
+  onOpenFiles,
   onOpenSearch,
   onOpenTopology,
   onSelectTagFilter,
@@ -580,16 +585,31 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               <button
                 type="button"
                 onClick={onNavigateHome}
-                aria-current={!selectedDocId ? "page" : undefined}
-                className={cn(railLink, !selectedDocId && railActive)}
+                aria-current={!selectedDocId && activeView !== "files" ? "page" : undefined}
+                className={cn(railLink, !selectedDocId && activeView !== "files" && railActive)}
               >
                 <LayoutDashboard
                   size={15}
-                  className={!selectedDocId ? "text-accent" : "text-ink-muted"}
+                  className={!selectedDocId && activeView !== "files" ? "text-accent" : "text-ink-muted"}
                   aria-hidden="true"
                 />
                 知识库门户
               </button>
+              {onOpenFiles && (
+                <button
+                  type="button"
+                  onClick={() => openFromRail(onOpenFiles)}
+                  aria-current={activeView === "files" ? "page" : undefined}
+                  className={cn(railLink, activeView === "files" && railActive)}
+                >
+                  <FolderOpen
+                    size={15}
+                    className={activeView === "files" ? "text-accent" : "text-ink-muted"}
+                    aria-hidden="true"
+                  />
+                  共享资料库
+                </button>
+              )}
               {onOpenTopology && (
                 <button
                   type="button"

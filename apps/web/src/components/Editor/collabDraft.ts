@@ -12,8 +12,11 @@ export function classifyDraft(authority: Y.Doc, stored: Y.Doc, anchor?: Uint8Arr
 
   if (anchor) {
     const source = Y.decodeStateVector(anchor);
-    return [...source].every(([client, clock]) => (server.sv.get(client) ?? 0) >= clock)
-      ? 'compatible' : 'separate';
+    if ([...source].every(([client, clock]) => (server.sv.get(client) ?? 0) >= clock)) {
+      return 'compatible';
+    }
+    // Fall through to structural attachment check rather than immediately quarantining,
+    // so valid edits attached to current server structs survive an anchor client rotation.
   }
 
   const storedState = Y.snapshot(stored).sv;

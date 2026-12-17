@@ -76,4 +76,18 @@ describe('isolated collaboration draft compatibility', () => {
     expect(classifyDraft(server, draft)).toBe('separate');
     expect(server.getXmlFragment('default').length).toBe(1);
   });
+
+  it('keeps structurally attached edits compatible even when a stale anchor references an old client', () => {
+    const server = room();
+    const draft = copy(server);
+    const body = draft.getXmlFragment('default');
+    const first = body.get(0) as Y.XmlElement;
+    (first.get(0) as Y.XmlText).insert(0, '离线补充：');
+
+    const staleAnchorDoc = new Y.Doc();
+    staleAnchorDoc.getText('legacy').insert(0, 'old-seed');
+    const staleAnchor = Y.encodeStateVector(staleAnchorDoc);
+
+    expect(classifyDraft(server, draft, staleAnchor)).toBe('compatible');
+  });
 });

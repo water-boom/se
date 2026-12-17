@@ -27,7 +27,7 @@ export function parseWorkspaceRoute(search: string): WorkspaceRoute | null {
   const params = new URLSearchParams(search);
   const workspaceId = params.get('workspaceId');
   const view = params.get('view');
-  const docId = view === 'dashboard' ? null : params.get('docId');
+  const docId = view === 'dashboard' || view === 'files' ? null : params.get('docId');
   if (
     (workspaceId !== null && !ROUTE_ID.test(workspaceId)) ||
     (docId !== null && !ROUTE_ID.test(docId))
@@ -46,7 +46,9 @@ export function buildWorkspacePath(
   if (workspaceId) params.set('workspaceId', workspaceId);
   if (docId) params.set('docId', docId);
   new URLSearchParams(preservedSearch).forEach((value, key) => {
-    if (key !== 'workspaceId' && key !== 'docId') params.append(key, value);
+    if (key !== 'workspaceId' && key !== 'docId' && !(docId && key === 'view')) {
+      params.append(key, value);
+    }
   });
   const query = params.toString();
   return query ? `/?${query}` : '/';

@@ -16,6 +16,7 @@ import { SettingsModal, parseSettingsTab, type SettingsTab } from './components/
 import { AppStatus } from './components/Layout/AppStatus';
 import { canRestoreFocus, useNarrowLayout } from './components/Layout/workspaceChrome';
 import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
+import { WorkspaceFilesView } from './components/Files/WorkspaceFilesView';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { projectDirectoryTagMatches } from './components/Tree/DirectoryTree';
 import { kbStore, type ExtendedDocNode, type CreateDocOptions } from './services/knowledgeBaseStore';
@@ -65,6 +66,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
   const [treeData, setTreeData] = useState<ExtendedDocNode[]>([]);
   const [selectedDocId, setSelectedDocId] = useState('');
+  const [isFilesView, setIsFilesView] = useState(false);
   const [navigationStatus, setNavigationStatus] =
     useState<'loading' | 'ready' | 'unavailable' | 'retryable'>('loading');
 
@@ -229,10 +231,12 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     if (typeof document === 'undefined') return;
     if (selectedDocId && selectedNode) {
       document.title = `${selectedNode.title || '无标题文稿'} · Noter`;
+    } else if (isFilesView) {
+      document.title = '共享资料库 · Noter';
     } else {
       document.title = '工作台概览 · Noter';
     }
-  }, [selectedDocId, selectedNode?.title]);
+  }, [selectedDocId, selectedNode?.title, isFilesView]);
 
   const openWorkspaceAddress = async (
     editNewDoc = false,
@@ -291,6 +295,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     writeWorkspacePath(canonicalPath + window.location.hash, 'replace');
     lastRouteRef.current = canonicalPath;
     setSelectedDocId(result.docId || '');
+    setIsFilesView(!result.docId && new URLSearchParams(search).get('view') === 'files');
     setAutoEditDocId(editNewDoc ? result.docId || '' : '');
     if (intent && intent.docId === result.docId && (!intent.workspaceId || intent.workspaceId === result.workspaceId)) {
       setSearchMatchStatus('locating');
@@ -351,9 +356,14 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     docId?: string | null,
     editNewDoc = false,
     mode: 'push' | 'replace' = 'push',
-    options?: { searchResult?: SearchResultIntent; discussion?: boolean },
+    options?: { searchResult?: SearchResultIntent; discussion?: boolean; view?: 'files' },
   ) => {
-    const path = buildWorkspacePath(workspaceId, docId, options?.discussion ? 'modal=comments' : '');
+    const query = options?.discussion
+      ? 'modal=comments'
+      : options?.view === 'files'
+        ? 'view=files'
+        : '';
+    const path = buildWorkspacePath(workspaceId, docId, query);
     writeWorkspacePath(path, mode);
     void openWorkspaceAddress(editNewDoc, false, true, options?.searchResult);
   };
@@ -361,6 +371,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const navigateToDoc = (id: string) => {
     if (
       navigationStatus === 'ready' && id === selectedDocId &&
+      !( !id && isFilesView ) &&
       !new URLSearchParams(window.location.search).has('modal')
     ) {
       setMobileSidebarOpen(false);
@@ -368,6 +379,12 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     }
     const workspaceId = kbStore.findDoc(id)?.workspaceId || kbStore.getActiveWorkspace()?.id || null;
     navigateToWorkspace(workspaceId, id);
+  };
+
+  const navigateToFiles = () => {
+    const workspaceId = kbStore.getActiveWorkspace()?.id || null;
+    setIsFocusMode(false);
+    navigateToWorkspace(workspaceId, null, false, 'push', { view: 'files' });
   };
 
   const handleSelectWorkspace = (workspaceId: string) => navigateToWorkspace(workspaceId);
@@ -620,7 +637,13 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       }
       if (format === 'html') {
         const bodyHtml = markdownToHtml(md);
-        const docHtml = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${baseName}</title></head><body><h1>${baseName}</h1>${bodyHtml}</body></html>`;
+        const safeTitle = baseName
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+        const docHtml = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${safeTitle}</title></head><body><h1>${safeTitle}</h1>${bodyHtml}</body></html>`;
         const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -757,6 +780,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         allWorkspaces={allWorkspaces}
         wsDropdownOpen={wsDropdownOpen}
         selectedDocId={selectedDocId}
+        activeView={selectedDocId ? 'editor' : isFilesView ? 'files' : 'dashboard'}
         isCreatingDoc={isCreatingDoc}
         creationUnavailable={creationUnavailable}
         canSwitchWorkspaces={canSwitchWorkspaces}
@@ -781,6 +805,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           setIsFocusMode(false);
           navigateToDoc('');
         }}
+        onOpenFiles={navigateToFiles}
         onOpenSearch={() => openOverlay({kind: 'search'})}
         onOpenTopology={() => openOverlay({kind: 'topology'})}
         onToggleFocusMode={toggleFocus}
@@ -824,7 +849,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-canvas outline-none"
       >
         {storeError && navigationStatus === 'ready' && (
-          <div role="status" className="flex shrink-0 items-center gap-2 border-b border-rose-500/20 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-700 dark:text-rose-300">
+          <div role="status" className="flex shrink-0 items-center gap-2 border-b border-status-danger/25 bg-status-danger/10 px-3 py-1.5 text-xs text-status-danger">
             <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
             <span className="min-w-0 flex-1 break-words">同步异常：{storeError}</span>
             <Button variant="ghost" size="icon" aria-label="关闭同步提示" onClick={() => kbStore.clearError()}>
@@ -907,6 +932,15 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             onNavigateHome={() => navigateToDoc('')}
             onOpenTemplates={(parentId = null) => openOverlay({kind: 'templates', parentId})}
             onOpenTopology={() => openOverlay({kind: 'topology'})}
+          />
+        ) : isFilesView ? (
+          <WorkspaceFilesView
+            workspace={activeWorkspace}
+            isSidebarOpen={isSidebarOpen}
+            onToggleSidebar={toggleSidebar}
+            onNavigateHome={() => navigateToDoc('')}
+            onSelectDoc={navigateToDoc}
+            onOpenStorageSettings={() => openOverlay({ kind: 'settings', tab: 'storage' })}
           />
         ) : (
           <WorkspaceDashboard
