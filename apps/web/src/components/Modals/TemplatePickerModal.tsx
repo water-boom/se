@@ -11,7 +11,7 @@ import { kbStore } from '../../services/knowledgeBaseStore';
 import { buildWorkspacePath } from '../../services/workspaceNavigation';
 import { buildContentExtensions } from '../Editor/extensions';
 import { DocEmblemIcon } from '../Editor/emblems';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input } from '../ui';
+import { Button, ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogTitle, Input } from '../ui';
 
 const mdParser = new MarkdownIt({ html: false, breaks: true });
 const OFFLINE_TEMPLATES_STORAGE_KEY = 'noter_offline_templates';
@@ -71,7 +71,7 @@ export function WorkspaceTemplateOriginLink({
     <a
       href={buildWorkspacePath(workspaceId, source.id)}
       title="打开来源知识页的当前内容；模板可独立修改"
-      className="inline-flex w-fit max-w-full items-start gap-1.5 rounded-md text-[13px] font-medium text-accent underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      className="nt-focus inline-flex w-fit max-w-full items-start gap-1.5 rounded-md text-[13px] font-medium text-accent underline-offset-2 hover:underline"
     >
       <span className="min-w-0 break-words">来源知识页：{source.title || '未命名知识页'}</span>
       <ArrowUpRight size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -159,7 +159,7 @@ function TemplateOption({
         onClick={onSelect}
         disabled={disabled}
         className={cn(
-          'flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-md border px-2 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
+          'nt-focus flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-md border px-2 py-1.5 text-left transition-colors',
           selected
             ? 'border-accent-border bg-accent-soft text-accent'
             : 'border-transparent text-ink hover:bg-hover',
@@ -221,13 +221,11 @@ export function TemplatePickerModal({
   const submitRef = useRef(false);
   const deleteRef = useRef(false);
   const currentScope = useRef(scopeKey);
-  const deleteHeadingRef = useRef<HTMLParagraphElement>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   currentScope.current = scopeKey;
 
   const titleInputId = useId();
   const fileInputId = useId();
-  const deletePromptId = useId();
   const catalogKey = JSON.stringify([scopeKey, attempt, online]);
   const matchingCatalog = loaded?.scope === catalogKey ? loaded : undefined;
   const customTemplates =
@@ -299,10 +297,6 @@ export function TemplatePickerModal({
       active = false;
     };
   }, [isOpen, online, resolvedWorkspaceId, catalogKey, initialCustomTemplates]);
-
-  useEffect(() => {
-    if (deleteTarget) deleteHeadingRef.current?.focus();
-  }, [deleteTarget]);
 
   const busy = isCreating || preparing || deleting;
   const missingSelection = selectedId.startsWith('custom:') && !selectedCustomTemplate;
@@ -395,8 +389,9 @@ export function TemplatePickerModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="flex max-h-[min(770px,calc(100dvh-2rem))] w-[calc(100vw-1rem)] max-w-[820px] flex-col overflow-hidden rounded-lg bg-surface p-0">
+    <>
+      <Dialog open={isOpen} onOpenChange={(open) => !open && !busy && onClose()}>
+        <DialogContent className="flex max-h-[min(770px,calc(100dvh-2rem))] w-[calc(100vw-1rem)] max-w-[820px] flex-col overflow-hidden rounded-xl bg-surface p-0">
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-start gap-2.5">
             <span
@@ -549,7 +544,7 @@ export function TemplatePickerModal({
                       setMdFile(event.target.files?.[0] || null);
                       setError('');
                     }}
-                    className="block w-full min-w-0 rounded-md border border-line bg-canvas p-2 text-xs text-ink-muted focus-visible:outline focus-visible:outline-accent file:mr-2 file:rounded-md file:border file:border-line-strong file:bg-surface file:px-2.5 file:py-1.5 file:text-xs file:text-ink"
+                    className="nt-focus block w-full min-w-0 rounded-md border border-line bg-canvas p-2 text-xs text-ink-muted file:mr-2 file:rounded-md file:border file:border-line-strong file:bg-surface file:px-2.5 file:py-1.5 file:text-xs file:text-ink"
                   />
                 </section>
               ) : (
@@ -615,41 +610,6 @@ export function TemplatePickerModal({
                 <p className="mt-4 text-xs text-ink-muted">当前空间仅允许你阅读，不能创建新页面。</p>
               )}
 
-              {deleteTarget && (
-                <section
-                  aria-labelledby={deletePromptId}
-                  className="mt-3 rounded-md border border-line-strong bg-canvas p-2.5"
-                >
-                  <p
-                    id={deletePromptId}
-                    ref={deleteHeadingRef}
-                    tabIndex={-1}
-                    className="break-words text-[13px] font-medium text-ink focus:outline-none"
-                  >
-                    删除模板「{deleteTarget.title}」？
-                  </p>
-                  <p className="mt-1 text-xs text-ink-muted">已经创建的页面不受影响。</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        setDeleteTarget(null);
-                        deleteTriggerRef.current?.focus();
-                      }}
-                      disabled={deleting}
-                    >
-                      保留模板
-                    </Button>
-                    <Button
-                      variant="destructive-outline"
-                      onClick={() => void handleDelete()}
-                      disabled={deleting}
-                    >
-                      {deleting ? '正在删除…' : '确认删除'}
-                    </Button>
-                  </div>
-                </section>
-              )}
               {error && (
                 <p
                   role="alert"
@@ -684,5 +644,26 @@ export function TemplatePickerModal({
         </form>
       </DialogContent>
     </Dialog>
+    {deleteTarget && (
+      <ConfirmDialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !deleteRef.current) {
+            setDeleteTarget(null);
+            window.requestAnimationFrame(() => {
+              if (deleteTriggerRef.current?.isConnected) {
+                deleteTriggerRef.current.focus();
+              }
+            });
+          }
+        }}
+        title={`删除模板「${deleteTarget.title}」？`}
+        description="已经创建的页面不受影响。"
+        confirmText="确认删除"
+        cancelText="保留模板"
+        onConfirm={handleDelete}
+      />
+    )}
+    </>
   );
 }

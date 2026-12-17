@@ -111,7 +111,7 @@ export function PortalDiscussionQueue({
   return (
     <section id={panelId} aria-labelledby={headingId} className="nt-portal-discussion-queue">
       <div className="nt-portal-discussion-head">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-[200px]">
           <h3 id={headingId}>
             <MessageSquareText size={15} aria-hidden="true" /> 待解决讨论
           </h3>
@@ -121,6 +121,7 @@ export function PortalDiscussionQueue({
           <Button
             variant="ghost"
             size="sm"
+            className="noter-print-hide shrink-0"
             onClick={() =>
               start(
                 sortedDocs.map((doc) => doc.id),
@@ -147,41 +148,44 @@ export function PortalDiscussionQueue({
       </p>
       {online && unresolved.length > 0 && (
         <ul className="nt-portal-discussion-list">
-          {unresolved.map(({ doc, item }) => (
-            <li key={doc.id}>
-              <div className="min-w-0">
-                <div className="nt-portal-discussion-title">
-                  <strong>{doc.title || '未命名知识页'}</strong>
-                  <span>{item.unresolved} 条待解决</span>
+          {unresolved.map(({ doc, item }) => {
+            const docTitle = doc.title?.trim() || '未命名知识页';
+            return (
+              <li key={doc.id}>
+                <div className="min-w-0 flex-1 basis-[200px]">
+                  <div className="nt-portal-discussion-title">
+                    <strong>{docTitle}</strong>
+                    <span>{item.unresolved} 条待解决</span>
+                  </div>
+                  {item.preview && (
+                    <>
+                      <p className="nt-portal-discussion-excerpt">{item.preview.excerpt}</p>
+                      <p className="nt-portal-discussion-meta">
+                        {item.preview.author}
+                        {formatIndexDate(item.preview.startedAt) && (
+                          <time dateTime={item.preview.startedAt} title="最近一条待解决讨论的发起日期">
+                            {formatIndexDate(item.preview.startedAt)}
+                          </time>
+                        )}
+                        <span>
+                          {item.preview.replyCount ? `${item.preview.replyCount} 条回复` : '尚无回复'}
+                        </span>
+                      </p>
+                    </>
+                  )}
                 </div>
-                {item.preview && (
-                  <>
-                    <p className="nt-portal-discussion-excerpt">{item.preview.excerpt}</p>
-                    <p className="nt-portal-discussion-meta">
-                      {item.preview.author}
-                      {formatIndexDate(item.preview.startedAt) && (
-                        <time dateTime={item.preview.startedAt} title="最近一条待解决讨论的发起日期">
-                          {formatIndexDate(item.preview.startedAt)}
-                        </time>
-                      )}
-                      <span>
-                        {item.preview.replyCount ? `${item.preview.replyCount} 条回复` : '尚无回复'}
-                      </span>
-                    </p>
-                  </>
-                )}
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                aria-label={`打开讨论：${doc.title || '未命名知识页'}`}
-                onClick={() => onOpenDocDiscussion(doc.id)}
-              >
-                打开讨论
-              </Button>
-            </li>
-          ))}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="noter-print-hide shrink-0"
+                  aria-label={`打开讨论：${docTitle}`}
+                  onClick={() => onOpenDocDiscussion(doc.id)}
+                >
+                  打开讨论
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       )}
       {online && !busy && sortedDocs.length > 0 && unresolved.length === 0 && (
@@ -194,7 +198,7 @@ export function PortalDiscussionQueue({
         </p>
       )}
       {online && ((notRead.length > 0 && !busy) || failed.length > 0) && (
-        <div className="nt-portal-discussion-actions">
+        <div className="nt-portal-discussion-actions noter-print-hide">
           {notRead.length > 0 && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => start(notRead)}>
               继续检查 {Math.min(PORTAL_DISCUSSION_BATCH_SIZE, notRead.length)} 篇

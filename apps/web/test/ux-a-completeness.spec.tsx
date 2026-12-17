@@ -371,7 +371,7 @@ describe('Wave UX-A: Functional Completeness, Demo Seed & Responsive UX', () => 
       </TooltipProvider>,
     );
 
-    expect(sidebarHtml).toContain('bg-black/40');
+    expect(sidebarHtml).toContain('bg-[var(--nt-scrim)]');
     expect(sidebarHtml).toContain('fixed inset-y-0 left-0');
     expect(sidebarHtml).toContain('title="Noter 知识工坊"');
     expect(sidebarHtml).not.toContain('Noter · Noter');

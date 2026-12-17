@@ -186,7 +186,7 @@ function WorkspaceReference({
           )}
         </dl>
         {onOpenSettings && (
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="noter-print-hide mt-2 flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => onOpenSettings('storage')}>
               <HardDrive size={14} aria-hidden="true" /> {manager ? '空间附件与存储配额' : '浏览资料'}
             </Button>
@@ -362,7 +362,7 @@ function WorkspacePortal({
 
   return (
     <div className="nt-portal flex h-full min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink">
-      <header className="nt-portal-topbar">
+      <header className="nt-portal-topbar noter-print-hide">
         <div className="flex min-w-0 items-center gap-2.5">
           {!isSidebarOpen && onToggleSidebar && (
             <Button
@@ -472,7 +472,7 @@ function WorkspacePortal({
             </div>
           </div>
 
-          <div className="nt-portal-actions">
+          <div className="nt-portal-actions noter-print-hide">
             {onOpenSearch && (
               <button
                 type="button"
@@ -567,7 +567,7 @@ function WorkspacePortal({
             </div>
 
             {showAside && (
-              <aside className="nt-portal-aside" aria-label="空间便捷入口">
+              <aside className="nt-portal-aside noter-print-hide" aria-label="空间便捷入口">
                 {visibleTemplates.length > 0 && (
                   <section className="nt-portal-aside-block" aria-label="团队标准模板">
                     <h2>

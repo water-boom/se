@@ -36,6 +36,7 @@ import {
   DialogDescription,
   DialogTitle,
   Badge,
+  Input,
   Kbd,
 } from "../ui";
 import { formatApiErrorMessage } from "../../lib/errorMessage";
@@ -539,7 +540,7 @@ const SearchContent: React.FC<
     if (trail.length <= 1) return "空间根目录";
     return trail
       .slice(0, -1)
-      .map((item) => item.title || "无标题章节")
+      .map((item) => item.title || "未命名知识页")
       .join(" › ");
   };
 
@@ -583,7 +584,7 @@ const SearchContent: React.FC<
           )}
         />
         {doc.createdBy && authorOptions.has(doc.createdBy) && (
-          <span className="max-w-[14rem] truncate">
+          <span className="max-w-[min(14rem,100%)] truncate">
             作者：{authorOptions.get(doc.createdBy)}
           </span>
         )}
@@ -611,7 +612,7 @@ const SearchContent: React.FC<
 
   return (
     <DialogContent
-      className="flex max-h-[min(620px,86dvh)] w-[calc(100vw-1rem)] max-w-[680px] flex-col overflow-hidden rounded-lg p-0 sm:w-[calc(100vw-2rem)]"
+      className="flex max-h-[min(620px,86dvh)] w-[calc(100vw-1rem)] max-w-[680px] flex-col overflow-hidden rounded-xl bg-surface p-0 sm:w-[calc(100vw-2rem)]"
       onOpenAutoFocus={(event) => {
         triggerRef.current =
           document.activeElement instanceof HTMLElement
@@ -718,7 +719,7 @@ const SearchContent: React.FC<
                       : undefined
                 }
                 onClick={() => changeScope(value)}
-                className={`min-h-9 rounded-md px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-50 ${scope === value ? "bg-accent-soft text-accent" : "text-ink-muted hover:bg-hover hover:text-ink"}`}
+                className={`nt-focus min-h-9 rounded-md px-2.5 text-xs font-medium disabled:opacity-50 ${scope === value ? "bg-accent-soft text-accent" : "text-ink-muted hover:bg-hover hover:text-ink"}`}
               >
                 {label}
               </button>
@@ -728,7 +729,7 @@ const SearchContent: React.FC<
             type="button"
             aria-pressed={onlyLocked}
             onClick={() => patchForm({ onlyLocked: !onlyLocked })}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+            className={`nt-focus inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs ${
               onlyLocked
                 ? "border-accent-border bg-accent-soft text-accent"
                 : "border-line bg-surface text-ink-muted"
@@ -767,7 +768,7 @@ const SearchContent: React.FC<
                   作者（页面创建者）
                   <select
                     aria-label="作者（页面创建者）"
-                    className="nt-input h-9 w-full rounded px-2 text-xs"
+                    className="nt-input h-9 w-full min-w-0 rounded-md px-2.5 text-xs text-ink"
                     value={authorId}
                     onChange={(event) =>
                       patchForm({ authorId: event.target.value })
@@ -790,7 +791,7 @@ const SearchContent: React.FC<
                   更新时间范围
                   <select
                     aria-label="更新时间范围"
-                    className="nt-input h-9 w-full rounded px-2 text-xs"
+                    className="nt-input h-9 w-full min-w-0 rounded-md px-2.5 text-xs text-ink"
                     value={updatedRange}
                     onChange={(event) =>
                       patchForm({
@@ -815,9 +816,9 @@ const SearchContent: React.FC<
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <label className="grid min-w-0 gap-1 text-ink-muted">
                     起始日期
-                    <input
+                    <Input
                       type="date"
-                      className="nt-input h-9 w-full min-w-0 rounded px-2 text-xs"
+                      className="h-9 min-w-0 max-w-full"
                       value={startDate}
                       aria-invalid={Boolean(dateWindow.error)}
                       onChange={(event) =>
@@ -827,9 +828,9 @@ const SearchContent: React.FC<
                   </label>
                   <label className="grid min-w-0 gap-1 text-ink-muted">
                     结束日期
-                    <input
+                    <Input
                       type="date"
-                      className="nt-input h-9 w-full min-w-0 rounded px-2 text-xs"
+                      className="h-9 min-w-0 max-w-full"
                       value={endDate}
                       aria-invalid={Boolean(dateWindow.error)}
                       onChange={(event) =>
@@ -847,7 +848,7 @@ const SearchContent: React.FC<
                   标签
                   <select
                     aria-label="标签"
-                    className="nt-input h-9 w-full rounded px-2 text-xs"
+                    className="nt-input h-9 w-full min-w-0 rounded-md px-2.5 text-xs text-ink"
                     value={selectedTagId}
                     onChange={(event) =>
                       patchForm({ selectedTagId: event.target.value })
@@ -866,7 +867,7 @@ const SearchContent: React.FC<
           </details>
 
           {dateWindow.error && (
-            <p role="alert" className="mx-4 my-2 text-xs text-ink">
+            <p role="alert" className="mx-3 my-2 text-xs text-status-danger sm:mx-4">
               {dateWindow.error}
             </p>
           )}
@@ -941,9 +942,9 @@ const SearchContent: React.FC<
                             size={14}
                             className="mt-0.5 shrink-0 text-ink-subtle group-data-[selected=true]:text-accent"
                           />
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="truncate font-medium text-ink">
-                              {doc.title || "无标题知识页"}
+                              {doc.title || "未命名知识页"}
                             </div>
                             {renderDocMetaPills(doc)}
                           </div>
@@ -1068,7 +1069,7 @@ const SearchContent: React.FC<
                     type="button"
                     onClick={() => changeScope("all")}
                     onKeyDown={stopCommandKeys}
-                    className="min-h-9 rounded-md border border-accent-border bg-accent-soft px-3 text-xs font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    className="nt-focus min-h-9 rounded-md border border-accent-border bg-accent-soft px-3 text-xs font-medium text-accent"
                   >
                     扩展到全部空间
                   </button>
@@ -1115,7 +1116,7 @@ const SearchContent: React.FC<
                         />
                         <div className="min-w-0 flex-1">
                           <div className="break-words text-sm font-medium leading-snug text-ink">
-                            {doc.title || "无标题知识页"}
+                            {doc.title || "未命名知识页"}
                           </div>
                           {cleanSnippet && (
                             <div className="mt-1 line-clamp-2 break-words text-xs leading-relaxed text-ink-muted">
@@ -1138,7 +1139,7 @@ const SearchContent: React.FC<
         </div>
 
         {/* Quiet Monospace Footer */}
-        <div className="flex shrink-0 items-center justify-between border-t border-line bg-sidebar px-4 py-2 text-xs text-ink-muted">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-sidebar px-3 py-2 text-xs text-ink-muted sm:px-4">
           <div className="flex items-center gap-2 sm:gap-3">
             <span className="flex items-center gap-1">
               <Kbd>↑</Kbd>

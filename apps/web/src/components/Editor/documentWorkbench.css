@@ -140,11 +140,9 @@
   padding: clamp(23px, 4.1cqi, 52px) var(--noter-doc-gutter) 56px;
 }
 .noter-editor-canvas[data-wide="true"] { --noter-doc-content-width: 1016px; }
-.noter-editor-canvas .ProseMirror { font-size: 16px; line-height: 1.8; overflow-wrap: anywhere; }
 .noter-editor-canvas .noter-reader-content .ProseMirror { min-height: 0; }
-.noter-editor-canvas .ProseMirror pre { overflow-wrap: normal; }
 .noter-editor-canvas .ProseMirror > :first-child { margin-block-start: 0; }
-.noter-editor-canvas .ProseMirror h2 { scroll-margin-block-start: 20px; }
+.noter-editor-canvas .ProseMirror :is(h1, h2, h3) { scroll-margin-block-start: 20px; }
 .noter-doc-heading { min-width: 0; margin-block-end: clamp(22px, 3.1cqi, 34px); }
 .noter-doc-provenance {
   display: flex;

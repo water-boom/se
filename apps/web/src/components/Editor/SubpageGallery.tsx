@@ -54,7 +54,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
     setIsCreating(true);
     let createdId: string | undefined;
     try {
-      const created = await kbStore.createDoc(docId, '新建下级章节');
+      const created = await kbStore.createDoc(docId, '新建子页面');
       if (inFlight.current !== request) return;
       createdId = created?.id;
       if (!createdId) setCreateError('未确认创建结果，请刷新目录后重试。');
@@ -73,7 +73,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
   };
 
   const createFeedback = allowSubpageCreate && createError && (
-    <p role="alert" className="mt-2 text-xs text-rose-700 dark:text-rose-300">{createError}</p>
+    <p role="alert" className="mt-2 text-xs text-status-danger">{createError}</p>
   );
   const createLabel = (normal: string) => isCreating ? '创建中…' : createError ? '重试新建子章节' : normal;
 
@@ -88,7 +88,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
       if (hours < 24) return `${hours} 小时前`;
       const days = Math.floor(hours / 24);
       if (days < 7) return `${days} 天前`;
-      return new Date(timeStr).toLocaleDateString();
+      return new Date(timeStr).toLocaleDateString('zh-CN');
     } catch {
       return '刚刚';
     }
@@ -108,7 +108,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
               type="button"
               onClick={onOpenTemplates}
               disabled={isCreating}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-hover hover:text-ink"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
             >
               <LayoutTemplate size={12.5} />
               <span>从模板新建子章节</span>
@@ -118,7 +118,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
             type="button"
             onClick={handleCreateSubpage}
             disabled={isCreating}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-hover hover:text-ink"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
           >
             <Plus size={12.5} />
             <span>{createLabel('新建下级子章节')}</span>
@@ -145,7 +145,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
                 type="button"
                 onClick={onOpenTemplates}
                 disabled={isCreating}
-                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-muted transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
               >
                 <LayoutTemplate size={12.5} />
                 <span>模板新建</span>
@@ -155,7 +155,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
               type="button"
               onClick={handleCreateSubpage}
               disabled={isCreating}
-              className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-muted transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
             >
               <Plus size={12.5} />
               <span>新建子章节</span>
@@ -171,7 +171,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
             key={child.id}
             type="button"
             onClick={() => onSelectDoc?.(child.id)}
-            className="group flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-left transition-all hover:border-accent-border hover:bg-hover"
+            className="group flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-left transition-all hover:border-accent-border hover:bg-hover [@media(pointer:coarse)]:min-h-10"
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <DocEmblemIcon
@@ -185,7 +185,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
                     {child.title || '无标题子章节'}
                   </span>
                   {child.isLocked && (
-                    <Badge variant="accent" className="gap-0.5 px-1.5 py-0 text-[9.5px]">
+                    <Badge variant="neutral" className="gap-0.5 px-1.5 py-0 text-[9.5px]">
                       <Lock size={9} />
                       <span>定稿</span>
                     </Badge>

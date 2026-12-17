@@ -106,7 +106,7 @@ const roleLabel: Record<UserRole, string> = {
 };
 
 const railLink =
-  "relative flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/45";
+  "relative flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-ink-muted transition-colors hover:bg-hover hover:text-ink";
 const railActive =
   "bg-active font-medium text-ink before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent";
 
@@ -385,7 +385,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           tabIndex={-1}
           className={cn(
             "sn-sidebar-backdrop",
-            isMobileDrawerOpen && "fixed inset-0 z-40 block bg-black/40",
+            isMobileDrawerOpen && "fixed inset-0 z-40 block bg-[var(--nt-scrim)]",
           )}
           aria-label="关闭侧边栏"
           onClick={onCloseSidebar}
@@ -453,7 +453,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     type="button"
                     aria-label="Noter 空间切换"
                     title={workspaceDisplayName}
-                    className="flex min-h-12 min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/45"
+                    className="flex min-h-12 min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-hover"
                   >
                     <span
                       className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-line-strong bg-canvas text-ink"
@@ -722,7 +722,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           type="button"
                           title={activeTag?.name}
                           className={cn(
-                            "inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45",
+                            "inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors",
                             activeTag
                               ? "bg-accent-soft text-accent"
                               : "text-ink-muted hover:bg-hover hover:text-ink",
@@ -798,7 +798,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         type="button"
                         onClick={() => onSelectTagFilter("")}
                         aria-label="清除标签筛选"
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-hover hover:text-ink"
                       >
                         <X size={13} aria-hidden="true" />
                       </button>

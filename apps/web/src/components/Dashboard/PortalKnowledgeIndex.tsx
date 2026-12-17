@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { MouseEvent } from 'react';
 import type { UserRole } from '@syncnote/shared';
 import {
@@ -18,7 +18,7 @@ import { DocEmblemIcon } from '../Editor/emblems';
 import { KnowledgeReviewBadge } from '../KnowledgeReview/KnowledgeReviewBadge';
 import { describeReviewReason } from '../KnowledgeReview/knowledgeReviewStatus';
 import { useKnowledgeReviewIndex } from '../KnowledgeReview/useKnowledgeReviewIndex';
-import { Button } from '../ui';
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui';
 import { PortalDiscussionQueue } from './PortalDiscussionQueue';
 import type { KnowledgeHealthSummary } from './dashboardInsights';
 import {
@@ -30,6 +30,65 @@ import {
   type PortalStatus,
   type PortalView,
 } from './portalIndex';
+
+const ALL_FILTER_VALUE = '__all__';
+const PORTAL_STATE_STORAGE_PREFIX = 'noter:portal-index:';
+
+interface StoredPortalIndexState {
+  userId?: string;
+  discussionsOpen: boolean;
+  filtersOpen: boolean;
+  view: PortalView;
+  status: PortalStatus;
+  tagId: string;
+}
+
+const VALID_VIEWS = new Set<string>(PORTAL_VIEWS.map((item) => item.value));
+const VALID_STATUSES = new Set<string>(['', ...PORTAL_STATUS_FILTERS.map((item) => item.value)]);
+
+function readStoredPortalState(workspaceId?: string, userId?: string): StoredPortalIndexState {
+  const fallback: StoredPortalIndexState = {
+    discussionsOpen: false,
+    filtersOpen: false,
+    view: 'all',
+    status: '',
+    tagId: '',
+  };
+  if (!workspaceId || typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.sessionStorage.getItem(`${PORTAL_STATE_STORAGE_PREFIX}${workspaceId}`);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<StoredPortalIndexState> | null;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    if (parsed.userId && userId && parsed.userId !== userId) return fallback;
+    return {
+      discussionsOpen: Boolean(parsed.discussionsOpen),
+      filtersOpen: Boolean(parsed.filtersOpen),
+      view: typeof parsed.view === 'string' && VALID_VIEWS.has(parsed.view) ? (parsed.view as PortalView) : 'all',
+      status:
+        typeof parsed.status === 'string' && VALID_STATUSES.has(parsed.status)
+          ? (parsed.status as PortalStatus)
+          : '',
+      tagId: typeof parsed.tagId === 'string' ? parsed.tagId : '',
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredPortalState(
+  workspaceId: string | undefined,
+  userId: string | undefined,
+  state: Omit<StoredPortalIndexState, 'userId'>,
+) {
+  if (!workspaceId || typeof window === 'undefined') return;
+  try {
+    const payload: StoredPortalIndexState = { ...state, ...(userId ? { userId } : {}) };
+    window.sessionStorage.setItem(`${PORTAL_STATE_STORAGE_PREFIX}${workspaceId}`, JSON.stringify(payload));
+  } catch {
+    // 隐私模式或存储受限时静默降级，不阻断门户交互
+  }
+}
 
 export function PortalDocumentLink({
   doc,
@@ -89,13 +148,24 @@ export function PortalKnowledgeIndex({
   onOpenSearch,
   onCreate,
 }: PortalKnowledgeIndexProps) {
-  const [view, setView] = useState<PortalView>('all');
-  const [status, setStatus] = useState<PortalStatus>('');
-  const [tagId, setTagId] = useState('');
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [discussionsOpen, setDiscussionsOpen] = useState(false);
+  const initialStored = useMemo(() => readStoredPortalState(workspaceId, userId), [workspaceId, userId]);
+  const [view, setView] = useState<PortalView>(initialStored.view);
+  const [status, setStatus] = useState<PortalStatus>(initialStored.status);
+  const [tagId, setTagId] = useState(initialStored.tagId);
+  const [filtersOpen, setFiltersOpen] = useState(initialStored.filtersOpen);
+  const [discussionsOpen, setDiscussionsOpen] = useState(initialStored.discussionsOpen);
   const [limit, setLimit] = useState(PORTAL_PAGE_SIZE);
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+
+  useEffect(() => {
+    writeStoredPortalState(workspaceId, userId, {
+      discussionsOpen,
+      filtersOpen,
+      view,
+      status,
+      tagId,
+    });
+  }, [workspaceId, userId, discussionsOpen, filtersOpen, view, status, tagId]);
   const headingId = useId();
   const filtersId = useId();
   const discussionsId = useId();
@@ -166,7 +236,7 @@ export function PortalKnowledgeIndex({
               type="button"
               variant={discussionsOpen ? 'subtle' : 'ghost'}
               size="sm"
-              className="nt-portal-discussion-trigger px-2 text-[12px]"
+              className="nt-portal-discussion-trigger noter-print-hide px-2 text-[12px]"
               aria-expanded={discussionsOpen}
               aria-controls={discussionsId}
               onClick={() => setDiscussionsOpen((open) => !open)}
@@ -180,7 +250,7 @@ export function PortalKnowledgeIndex({
               size="sm"
               aria-expanded={filtersOpen}
               aria-controls={filtersId}
-              className="px-2 text-[12px]"
+              className="noter-print-hide px-2 text-[12px]"
               onClick={() => setFiltersOpen((open) => !open)}
             >
               <SlidersHorizontal size={13} aria-hidden="true" />
@@ -196,7 +266,7 @@ export function PortalKnowledgeIndex({
         </div>
       </div>
 
-      <div className="nt-portal-index-tabs" role="group" aria-label="知识目录视图">
+      <div className="nt-portal-index-tabs noter-print-hide" role="group" aria-label="知识目录视图">
         {PORTAL_VIEWS.map(({ value, label }) => (
           <button
             type="button"
@@ -228,49 +298,63 @@ export function PortalKnowledgeIndex({
       )}
 
       {docs.length > 0 && (
-        <div id={filtersId} hidden={!filtersOpen} className="nt-portal-filters">
+        <div id={filtersId} hidden={!filtersOpen} className="nt-portal-filters noter-print-hide">
           <div className="nt-portal-filter-field">
             <label htmlFor={statusInputId}>状态</label>
-            <select
-              id={statusInputId}
-              aria-label="筛选知识状态"
-              value={status}
-              onChange={(event) => {
-                setStatus(event.target.value as PortalStatus);
+            <Select
+              value={status || ALL_FILTER_VALUE}
+              onValueChange={(next) => {
+                setStatus((next === ALL_FILTER_VALUE ? '' : next) as PortalStatus);
                 setLimit(PORTAL_PAGE_SIZE);
               }}
             >
-              <option value="">不限</option>
-              {PORTAL_STATUS_FILTERS.filter(
-                ({ value }) =>
-                  !((view === 'verified' || view === 'needsReview') && value === 'unverified') &&
-                  !(view === 'needsReview' && value === 'stale'),
-              ).map(({ value, label }) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                id={statusInputId}
+                aria-label="筛选知识状态"
+                className="h-8 w-auto min-w-[104px] max-w-[160px] text-xs"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_FILTER_VALUE}>不限</SelectItem>
+                {PORTAL_STATUS_FILTERS.filter(
+                  ({ value }) =>
+                    !((view === 'verified' || view === 'needsReview') && value === 'unverified') &&
+                    !(view === 'needsReview' && value === 'stale'),
+                ).map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           {taggedOptions.length > 0 && (
             <div className="nt-portal-filter-field">
               <label htmlFor={tagInputId}>标签</label>
-              <select
-                id={tagInputId}
-                aria-label="筛选目录标签"
-                value={activeTagId}
-                onChange={(event) => {
-                  setTagId(event.target.value);
+              <Select
+                value={activeTagId || ALL_FILTER_VALUE}
+                onValueChange={(next) => {
+                  setTagId(next === ALL_FILTER_VALUE ? '' : next);
                   setLimit(PORTAL_PAGE_SIZE);
                 }}
               >
-                <option value="">全部</option>
-                {taggedOptions.map((tag) => (
-                  <option key={tag.id} value={tag.id}>
-                    {tag.name}（{tagCounts.get(tag.id)}）
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id={tagInputId}
+                  aria-label="筛选目录标签"
+                  className="h-8 w-auto min-w-[104px] max-w-[180px] text-xs"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_FILTER_VALUE}>全部</SelectItem>
+                  {taggedOptions.map((tag) => (
+                    <SelectItem key={tag.id} value={tag.id}>
+                      {tag.name}（{tagCounts.get(tag.id)}）
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
           {filtered && (
@@ -352,15 +436,6 @@ export function PortalKnowledgeIndex({
                           维护：{maintainer}
                         </span>
                       )}
-                      {dateText && (
-                        <time
-                          className="nt-portal-index-date-compact"
-                          dateTime={doc.updatedAt}
-                          title={`更新于 ${formatIndexDate(doc.updatedAt, true)}`}
-                        >
-                          {dateText}
-                        </time>
-                      )}
                     </span>
                   </span>
                   <span className="nt-portal-index-row-status">
@@ -383,6 +458,15 @@ export function PortalKnowledgeIndex({
                         复审 {formatIndexDate(dueAt, true)}
                       </time>
                     )}
+                    {dateText && (
+                      <time
+                        className="nt-portal-index-date-compact"
+                        dateTime={doc.updatedAt}
+                        title={`更新于 ${formatIndexDate(doc.updatedAt, true)}`}
+                      >
+                        {dateText}
+                      </time>
+                    )}
                   </span>
                   {dateText && (
                     <time
@@ -394,7 +478,7 @@ export function PortalKnowledgeIndex({
                     </time>
                   )}
                 </PortalDocumentLink>
-                <div className="nt-portal-index-row-actions">
+                <div className="nt-portal-index-row-actions noter-print-hide">
                   {onOpenDocDiscussion && (
                     <Button
                       type="button"
@@ -481,7 +565,7 @@ export function PortalKnowledgeIndex({
       )}
 
       {visible.length > limit && (
-        <div className="nt-portal-index-more">
+        <div className="nt-portal-index-more noter-print-hide">
           <span>
             已显示 {limit} / {visible.length} 篇
           </span>

@@ -1,6 +1,8 @@
-import React, { useId } from 'react';
+import React, { useCallback, useEffect, useId, useRef } from 'react';
 import { MessageSquare, X, Send, CheckCircle2, Trash2 } from 'lucide-react';
 import { CommentDto } from '@syncnote/shared';
+import { Avatar, Badge, Button, Input, Textarea } from '../ui';
+import { cn } from '../../lib/utils';
 
 export interface InlineCommentCreatorProps {
   creatorRef: React.RefObject<HTMLDivElement>;
@@ -20,76 +22,104 @@ export const InlineCommentCreator: React.FC<InlineCommentCreatorProps> = ({
   onChangeText,
   onSubmit,
   onClose,
-}) => (
-  <div
-    ref={creatorRef}
-    onClick={(e) => e.stopPropagation()}
-    style={{
-      position: 'fixed',
-      top: `${position.top}px`,
-      left: `${position.left}px`,
-      zIndex: 60,
-    }}
-    className="nt-popover p-3 w-80 animate-in fade-in zoom-in-95 duration-150 select-none text-xs"
-  >
-    <div className="flex items-center justify-between mb-2">
-      <div className="flex items-center gap-1.5 font-semibold text-[var(--nt-ink)]">
-        <MessageSquare size={13} className="text-amber-500" />
-        <span>添加划词批注</span>
-      </div>
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label="关闭划词批注"
-        className="text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] p-0.5 rounded"
-      >
-        <X size={13} />
-      </button>
-    </div>
-    {selectedText && (
-      <div className="text-[11px] text-[var(--nt-muted)] bg-[var(--nt-surface)] px-2.5 py-1.5 rounded-md truncate border-l-2 border-amber-500 mb-2 italic">
-        “{selectedText}”
-      </div>
-    )}
-    <textarea
-      autoFocus
-      rows={3}
-      value={text}
-      onChange={(e) => onChangeText(e.target.value)}
+}) => {
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, []);
+
+  const handleCloseWithFocusReturn = useCallback(() => {
+    const prev = previousFocusRef.current;
+    onClose();
+    requestAnimationFrame(() => {
+      if (prev?.isConnected) prev.focus({ preventScroll: true });
+    });
+  }, [onClose]);
+
+  return (
+    <div
+      ref={creatorRef}
+      role="dialog"
+      aria-label="添加划词批注"
+      tabIndex={-1}
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          onSubmit();
+        if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+          e.stopPropagation();
+          handleCloseWithFocusReturn();
         }
-        if (e.key === 'Escape') onClose();
       }}
-      placeholder="写下你的批注与意见 (Ctrl+Enter 发送)..."
-      className="nt-input w-full text-xs p-2 resize-none mb-2"
-    />
-    <div className="flex items-center justify-between">
-      <span className="text-[10px] text-[var(--nt-subtle)]">Ctrl+Enter 发送</span>
-      <div className="flex items-center gap-1.5">
-        <button
+      onClick={(e) => e.stopPropagation()}
+      style={{
+        position: 'fixed',
+        top: `${position.top}px`,
+        left: `${position.left}px`,
+        zIndex: 60,
+      }}
+      className="nt-popover w-80 max-w-[calc(100vw-1.5rem)] p-3 animate-in fade-in zoom-in-95 duration-150 select-none text-xs"
+    >
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-1.5 font-semibold text-ink">
+          <MessageSquare size={13} className="text-status-wip" />
+          <span>添加划词批注</span>
+        </div>
+        <Button
           type="button"
-          onClick={onClose}
-          className="px-2.5 py-1 rounded text-xs text-[var(--nt-muted)] hover:bg-[var(--nt-hover)]"
+          variant="ghost"
+          size="icon-sm"
+          onClick={handleCloseWithFocusReturn}
+          aria-label="关闭划词批注"
         >
-          取消
-        </button>
-        <button
-          type="button"
-          onClick={onSubmit}
-          disabled={!text.trim()}
-          className="flex items-center gap-1 px-3 py-1 rounded text-xs font-medium bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-40"
-        >
-          <Send size={11} />
-          <span>发送批注</span>
-        </button>
+          <X size={13} />
+        </Button>
+      </div>
+      {selectedText && (
+        <div className="mb-2 truncate rounded-md border-l-2 border-status-wip bg-surface px-2.5 py-1.5 text-[11px] italic text-ink-muted">
+          “{selectedText}”
+        </div>
+      )}
+      <Textarea
+        autoFocus
+        uiSize="sm"
+        rows={3}
+        value={text}
+        onChange={(e) => onChangeText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            onSubmit();
+          }
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            handleCloseWithFocusReturn();
+          }
+        }}
+        placeholder="写下你的批注与意见 (Ctrl+Enter 发送)..."
+        className="mb-2 resize-none"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[10px] text-ink-subtle">Ctrl+Enter 发送</span>
+        <div className="flex items-center gap-1.5">
+          <Button type="button" variant="ghost" size="sm" onClick={handleCloseWithFocusReturn}>
+            取消
+          </Button>
+          <Button
+            type="button"
+            variant="accent"
+            size="sm"
+            onClick={onSubmit}
+            disabled={!text.trim()}
+          >
+            <Send size={11} />
+            <span>发送批注</span>
+          </Button>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 export interface InlineCommentThreadCardProps {
   cardRef: React.RefObject<HTMLDivElement>;
@@ -123,163 +153,206 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
   onClose,
 }) => {
   const replyInputId = useId();
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const allowReply = canComment ?? !isEditorReadOnly;
   const allowResolve = canResolve ?? !isEditorReadOnly;
   const allowDelete = canDelete ?? !isEditorReadOnly;
 
+  useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const card = cardRef.current;
+    if (card && !card.contains(document.activeElement)) {
+      card.focus({ preventScroll: true });
+    }
+  }, [cardRef]);
+
+  const handleCloseWithFocusReturn = useCallback(() => {
+    const prev = previousFocusRef.current;
+    onClose();
+    requestAnimationFrame(() => {
+      if (prev?.isConnected) prev.focus({ preventScroll: true });
+    });
+  }, [onClose]);
+
+  const authorLabel = comment?.authorName || comment?.guestName || '匿名作者';
+
   return (
-  <div
-    ref={cardRef}
-    role="dialog"
-    aria-label="划词批注详情"
-    tabIndex={-1}
-    onKeyDown={(e) => {
-      if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-        e.stopPropagation();
-        onClose();
-      }
-    }}
-    onClick={(e) => e.stopPropagation()}
-    style={{
-      position: 'fixed',
-      top: `${position.top}px`,
-      left: `${position.left}px`,
-      zIndex: 60,
-    }}
-    className="nt-popover p-3.5 w-[336px] max-w-[90vw] animate-in fade-in zoom-in-95 duration-150 text-xs"
-  >
-    {!comment ? (
-      <div className="text-[var(--nt-subtle)] py-2 text-center">
-        <span>批注已移除或暂未同步</span>
-        <button type="button" onClick={onClose} className="ml-2 text-[var(--nt-accent)] hover:underline">
-          关闭
-        </button>
-      </div>
-    ) : (
-      <div className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold text-[10px]">
-              {(comment.authorName || comment.guestName || 'U').slice(0, 1).toUpperCase()}
-            </div>
-            <div className="font-semibold text-[var(--nt-ink)] text-xs">
-              {comment.authorName || comment.guestName || '匿名作者'}
-            </div>
-            <span className="text-[10px] text-[var(--nt-subtle)]">
-              {comment.createdAt
-                ? new Date(comment.createdAt).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })
-                : ''}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            {comment.isResolved && (
-              <span className="text-[10px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded font-medium flex items-center gap-0.5">
-                <CheckCircle2 size={10} />
-                已解决
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="关闭批注详情"
-              className="text-[var(--nt-subtle)] hover:text-[var(--nt-ink)] p-0.5 rounded"
-            >
-              <X size={13} />
-            </button>
-          </div>
-        </div>
-        <div className="text-xs text-[var(--nt-ink)] leading-relaxed whitespace-pre-wrap pl-7">
-          {comment.content}
-        </div>
-        {comment.replies && comment.replies.length > 0 && (
-          <div className="pl-7 space-y-2 pt-1 border-t border-[var(--nt-line)]">
-            {comment.replies.map((reply) => (
-              <div key={reply.id} className="bg-[var(--nt-surface)] p-2 rounded-md">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-medium text-[var(--nt-ink)] text-[11px]">
-                    {reply.authorName || reply.guestName || '协同成员'}
-                  </span>
-                  <span className="text-[9px] text-[var(--nt-subtle)]">
-                    {reply.createdAt
-                      ? new Date(reply.createdAt).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : ''}
-                  </span>
-                </div>
-                <div className="text-[11px] text-[var(--nt-muted)] whitespace-pre-wrap">
-                  {reply.content}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        {allowReply && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (replyText.trim()) onAddReply(comment.id);
-            }}
-            className="pl-7 pt-1 flex items-center gap-1.5"
+    <div
+      ref={cardRef}
+      role="dialog"
+      aria-label="划词批注详情"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+          e.stopPropagation();
+          handleCloseWithFocusReturn();
+        }
+      }}
+      onClick={(e) => e.stopPropagation()}
+      style={{
+        position: 'fixed',
+        top: `${position.top}px`,
+        left: `${position.left}px`,
+        zIndex: 60,
+      }}
+      className="nt-popover w-[336px] max-w-[calc(100vw-1.5rem)] p-3.5 animate-in fade-in zoom-in-95 duration-150 text-xs"
+    >
+      {!comment ? (
+        <div className="py-2 text-center text-ink-subtle">
+          <span>批注已移除或暂未同步</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleCloseWithFocusReturn}
+            className="ml-2 text-accent"
           >
-            <label htmlFor={replyInputId} className="sr-only">
-              回复批注
-            </label>
-            <input
-              id={replyInputId}
-              type="text"
-              value={replyText}
-              onChange={(e) => onChangeReplyText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              }}
-              placeholder="回复批注..."
-              className="nt-input flex-1 text-xs px-2 py-1"
-            />
-            <button
-              type="submit"
-              aria-label="发送回复"
-              disabled={!replyText.trim()}
-              className="p-1.5 bg-[var(--nt-accent-btn)] hover:bg-[var(--nt-accent-btn-hover)] text-white rounded transition-colors disabled:opacity-30"
-            >
-              <Send size={11} />
-            </button>
-          </form>
-        )}
-        {(allowResolve || allowDelete) && (
-          <div className="flex items-center justify-between pt-1 border-t border-[var(--nt-line)] pl-7 text-[11px]">
-            {allowResolve ? (
-              <button
+            关闭
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Avatar
+                size="xs"
+                src={comment.authorAvatar}
+                name={authorLabel}
+                fallback="访"
+                className="border-status-wip/30 bg-status-wip/15 text-status-wip"
+              />
+              <div className="truncate text-xs font-semibold text-ink">{authorLabel}</div>
+              <span className="font-mono-tabular shrink-0 text-[10px] text-ink-subtle">
+                {comment.createdAt
+                  ? new Date(comment.createdAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : ''}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {comment.isResolved && (
+                <Badge variant="ready" className="gap-0.5 px-1.5 py-0 text-[10px]">
+                  <CheckCircle2 size={10} />
+                  <span>已解决</span>
+                </Badge>
+              )}
+              <Button
                 type="button"
-                onClick={() => onToggleResolve(comment.id)}
-                className={`flex items-center gap-1 hover:underline ${
-                  comment.isResolved ? 'text-[var(--nt-muted)]' : 'text-emerald-600 font-medium'
-                }`}
+                variant="ghost"
+                size="icon-sm"
+                onClick={handleCloseWithFocusReturn}
+                aria-label="关闭批注详情"
               >
-                <CheckCircle2 size={12} />
-                <span>{comment.isResolved ? '重新打开' : '标记已解决'}</span>
-              </button>
-            ) : (
-              <span />
-            )}
-            {allowDelete && (
-              <button
-                type="button"
-                onClick={() => onDelete(comment.id, comment.anchorMarkId)}
-                className="text-rose-500 hover:text-rose-600 flex items-center gap-0.5 hover:underline"
-              >
-                <Trash2 size={11} />
-                <span>删除</span>
-              </button>
-            )}
+                <X size={13} />
+              </Button>
+            </div>
           </div>
-        )}
-      </div>
-    )}
-  </div>
+
+          <div className="whitespace-pre-wrap pl-7 text-xs leading-relaxed text-ink">
+            {comment.content}
+          </div>
+
+          {comment.replies && comment.replies.length > 0 && (
+            <div className="space-y-2 border-t border-line pl-7 pt-1.5">
+              {comment.replies.map((reply) => (
+                <div key={reply.id} className="rounded-md bg-surface p-2">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="truncate text-[11px] font-medium text-ink">
+                      {reply.authorName || reply.guestName || '协同成员'}
+                    </span>
+                    <span className="font-mono-tabular shrink-0 text-[9px] text-ink-subtle">
+                      {reply.createdAt
+                        ? new Date(reply.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="whitespace-pre-wrap text-[11px] text-ink-muted">
+                    {reply.content}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {allowReply && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (replyText.trim()) onAddReply(comment.id);
+              }}
+              className="flex items-center gap-1.5 pl-7 pt-1"
+            >
+              <label htmlFor={replyInputId} className="sr-only">
+                回复批注
+              </label>
+              <Input
+                id={replyInputId}
+                uiSize="sm"
+                type="text"
+                value={replyText}
+                onChange={(e) => onChangeReplyText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                }}
+                placeholder="回复批注..."
+                className="flex-1"
+              />
+              <Button
+                type="submit"
+                variant="accent"
+                size="icon"
+                aria-label="发送回复"
+                disabled={!replyText.trim()}
+                className="[@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
+              >
+                <Send size={11} />
+              </Button>
+            </form>
+          )}
+
+          {(allowResolve || allowDelete) && (
+            <div className="flex items-center justify-between border-t border-line pl-7 pt-1.5 text-[11px]">
+              {allowResolve ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onToggleResolve(comment.id)}
+                  className={cn(
+                    'h-6 px-1.5 text-[11px] [@media(pointer:coarse)]:min-h-10',
+                    comment.isResolved
+                      ? 'text-ink-muted'
+                      : 'font-medium text-status-ready hover:text-status-ready',
+                  )}
+                >
+                  <CheckCircle2 size={12} />
+                  <span>{comment.isResolved ? '重新打开' : '标记已解决'}</span>
+                </Button>
+              ) : (
+                <span />
+              )}
+              {allowDelete && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onDelete(comment.id, comment.anchorMarkId)}
+                  className="h-6 px-1.5 text-[11px] text-status-danger hover:bg-status-danger/10 hover:text-status-danger [@media(pointer:coarse)]:min-h-10"
+                >
+                  <Trash2 size={11} />
+                  <span>删除</span>
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 };

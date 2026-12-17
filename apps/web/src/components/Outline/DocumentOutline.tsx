@@ -37,6 +37,7 @@ import { toast } from 'sonner';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { DocEmblemIcon } from '../Editor/emblems';
+import { scrollToCommentAnchorElement, splitQuoteAndBody } from '../Editor/commentHelpers';
 import {
   Button,
   Badge,
@@ -162,6 +163,8 @@ export interface DocumentOutlineProps {
   pendingQuote?: string;
   onClearPendingQuote?: () => void;
   onCreateCommentWithMark?: (content: string) => Promise<void>;
+  onToggleResolveComment?: (commentId: string) => Promise<void> | void;
+  onDeleteComment?: (commentId: string, anchorMarkId?: string | null) => Promise<void> | void;
   onCreateSubpage?: () => void | Promise<void>;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
@@ -225,6 +228,8 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   pendingQuote,
   onClearPendingQuote,
   onCreateCommentWithMark,
+  onToggleResolveComment,
+  onDeleteComment,
   onSelectDoc,
   onCreateSubpage,
   onNavigateHome,
@@ -629,7 +634,21 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     if (!docId || commentBusy) return;
     setCommentBusy(true);
     try {
-      await kbStore.toggleResolveComment(docId, commentId);
+      if (onToggleResolveComment) {
+        await onToggleResolveComment(commentId);
+        setComments([...kbStore.getComments(docId)]);
+        return;
+      }
+      const existing = comments.find((c) => c.id === commentId || c.anchorMarkId === commentId);
+      const targetId = existing?.id || commentId;
+      const nextResolved = !(existing?.isResolved ?? false);
+      await kbStore.toggleResolveComment(docId, targetId);
+      if (canEdit && !isLocked && editor && !editor.isDestroyed && (existing?.anchorMarkId || commentId)) {
+        (editor.commands as any)?.resolveCommentById?.(
+          existing?.anchorMarkId || commentId,
+          nextResolved,
+        );
+      }
       setComments([...kbStore.getComments(docId)]);
     } catch (err) {
       toast.error(`更新批注状态失败：${formatApiErrorMessage(err, '请稍后重试')}`);
@@ -638,11 +657,22 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     }
   };
 
-  const handleDeleteComment = async (commentId: string) => {
+  const handleDeleteComment = async (commentId: string, anchorMarkId?: string | null) => {
     if (!docId || commentBusy) return;
     setCommentBusy(true);
     try {
-      await kbStore.deleteComment(docId, commentId);
+      if (onDeleteComment) {
+        await onDeleteComment(commentId, anchorMarkId);
+        setComments([...kbStore.getComments(docId)]);
+        return;
+      }
+      const existing = comments.find((c) => c.id === commentId || c.anchorMarkId === commentId);
+      const targetId = existing?.id || commentId;
+      await kbStore.deleteComment(docId, targetId);
+      const targetMarkId = anchorMarkId || existing?.anchorMarkId || commentId;
+      if (canEdit && !isLocked && editor && !editor.isDestroyed && targetMarkId) {
+        (editor.commands as any)?.removeCommentById?.(targetMarkId);
+      }
       setComments([...kbStore.getComments(docId)]);
       toast.success('已删除批注');
     } catch (err) {
@@ -708,21 +738,26 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   };
 
   const jumpToDiscussionMark = (anchorId: string) => {
-    if (!editor || editor.isDestroyed) return;
-    const mark = Array.from(editor.view.dom.querySelectorAll<HTMLElement>('mark[data-comment-id]'))
-      .find((element) => element.getAttribute('data-comment-id') === anchorId);
-    if (!mark) {
-      toast.info('此处引用在当前正文中已不存在。讨论记录仍保留。');
-      return;
-    }
-    mark.tabIndex = -1;
     if (contextOverlay && onClose) {
-      preferredReturnFocus.current = { element: mark, reveal: () => mark.scrollIntoView({ block: 'center' }) };
+      const mark = scrollToCommentAnchorElement(editor, anchorId, { scroll: false });
+      if (!mark) {
+        toast.info('此处引用在当前正文中已不存在。讨论记录仍保留。');
+        return;
+      }
+      mark.tabIndex = -1;
+      preferredReturnFocus.current = {
+        element: mark,
+        reveal: () => {
+          scrollToCommentAnchorElement(editor, anchorId);
+        },
+      };
       onClose();
       return;
     }
-    mark.focus({ preventScroll: true });
-    mark.scrollIntoView({ block: 'center' });
+    const mark = scrollToCommentAnchorElement(editor, anchorId, { focus: true });
+    if (!mark) {
+      toast.info('此处引用在当前正文中已不存在。讨论记录仍保留。');
+    }
   };
 
   const progress = readingProgress !== null && (
@@ -1014,7 +1049,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                           type="button"
                           aria-current={isActive ? 'location' : undefined}
                           onClick={() => handleHeadingClick(heading, true)}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 [@media(pointer:coarse)]:min-h-11"
+                          className="nt-focus flex min-w-0 flex-1 items-center gap-1.5 rounded py-1.5 text-left [@media(pointer:coarse)]:min-h-11"
                         >
                           <span
                             className={cn(
@@ -1091,6 +1126,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   const isAuthor = Boolean(currentUserId && c.authorId && c.authorId === currentUserId);
                   const allowResolve = canResolveComment(effectivePerm, isAuthor, false);
                   const allowDelete = isAtLeastEdit(effectivePerm) || isAuthor;
+                  const { quote, body } = splitQuoteAndBody(c.content);
 
                   return (
                     <article key={c.id} className="noter-doc-discussion-thread">
@@ -1117,8 +1153,13 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                           </button>
                         )}
                       </div>
+                      {quote && (
+                        <blockquote className="mt-2 border-l-2 border-accent pl-2.5 text-[11.5px] italic text-ink-muted">
+                          “{quote}”
+                        </blockquote>
+                      )}
                       <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink">
-                        {c.content}
+                        {body}
                       </p>
 
                       {c.replies && c.replies.length > 0 && (
@@ -1173,8 +1214,8 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                             <button
                               type="button"
                               disabled={commentBusy}
-                              onClick={() => void handleDeleteComment(c.id)}
-                              className="inline-flex items-center rounded p-1 text-ink-subtle transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                              onClick={() => void handleDeleteComment(c.id, c.anchorMarkId)}
+                              className="inline-flex items-center rounded p-1 text-ink-subtle transition-colors hover:bg-[rgb(var(--nt-status-danger-rgb)/0.1)] hover:text-status-danger"
                               title="删除批注"
                               aria-label="删除批注"
                             >
@@ -1576,7 +1617,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <dt className="text-ink-subtle">预计阅读</dt>
-                    <dd className="font-mono-tabular text-ink">{estimatedReadTime} min</dd>
+                    <dd className="font-mono-tabular text-ink">{estimatedReadTime} 分钟</dd>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <dt className="text-ink-subtle">正文状态</dt>

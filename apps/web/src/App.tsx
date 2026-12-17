@@ -9,17 +9,25 @@ import { isDemoEnabled } from './config/demo';
 import { formatApiErrorMessage } from './lib/errorMessage';
 import { apiClient, ApiRequestError } from './services/apiClient';
 import { kbStore } from './services/knowledgeBaseStore';
+import { buildAppPath, resolveAppBasePath } from './services/workspaceNavigation';
+
+export { buildAppPath, resolveAppBasePath };
 
 const WorkspaceApp = lazy(() => import('./WorkspaceApp'));
 const PublicSharePage = lazy(() => import('./components/Layout/PublicShareSurface'));
 
+const SHARE_ROUTE_PATTERN = /^(.*?)\/share(?:\/(.*))?$/;
+
 /** undefined is the workspace route; null is an incomplete share link. */
 export function readShareToken(pathname: string): string | null | undefined {
-  if (pathname !== '/share' && !pathname.startsWith('/share/')) return undefined;
-  const match = pathname.match(/^\/share\/([^/]+)\/?$/);
-  if (!match) return null;
+  const match = pathname.match(SHARE_ROUTE_PATTERN);
+  if (!match) return undefined;
+  const rest = match[2];
+  if (!rest) return null;
+  const segmentMatch = rest.match(/^([^/]+)\/?$/);
+  if (!segmentMatch) return null;
   try {
-    const token = decodeURIComponent(match[1]);
+    const token = decodeURIComponent(segmentMatch[1]);
     return token && /^[A-Za-z0-9_.~-]+$/.test(token) ? token : null;
   } catch {
     return null;
@@ -49,7 +57,7 @@ export default function App() {
             context="公开共享"
             title="共享链接不完整或不可用"
             description="请重新复制完整链接，或向分享者索取新的链接。"
-            actions={<a href="/" className="nt-focus rounded-md bg-accent-btn px-3 py-2 text-xs font-medium text-white">返回工作台</a>}
+            actions={<a href={resolveAppBasePath()} className="nt-focus rounded-md bg-accent-btn px-3 py-2 text-xs font-medium text-white">返回工作台</a>}
           />
         </main>
       ) : (

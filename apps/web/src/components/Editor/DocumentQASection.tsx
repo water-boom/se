@@ -17,6 +17,7 @@ import {
   isAtLeastEdit,
 } from '@syncnote/shared';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
+import { splitQuoteAndBody } from './commentHelpers';
 import {
   Avatar,
   Badge,
@@ -58,12 +59,6 @@ function formatQATime(iso?: string | null): string {
   } catch {
     return '刚刚';
   }
-}
-
-function splitQuoteAndBody(content: string): { quote: string | null; body: string } {
-  const match = content.match(/^>\s*(.+?)(?:\r?\n\r?\n|\r?\n)([\s\S]*)$/);
-  if (!match) return { quote: null, body: content };
-  return { quote: match[1].trim(), body: match[2].trim() };
 }
 
 export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
@@ -257,7 +252,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                         variant="ghost"
                         size="sm"
                         onClick={() => onJumpToAnchor(item.anchorMarkId!)}
-                        className="h-6 px-2 text-[11px] text-accent hover:text-accent"
+                        className="h-6 px-2 text-[11px] text-accent hover:text-accent [@media(pointer:coarse)]:min-h-10"
                         title="定位并高亮正文划词位置"
                       >
                         <MapPin size={11} />
@@ -325,7 +320,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                           setReplyingToId((prev) => (prev === item.id ? null : item.id));
                           setReplyDraft('');
                         }}
-                        className="h-6 px-2 text-[11px]"
+                        className="h-6 px-2 text-[11px] [@media(pointer:coarse)]:min-h-10"
                       >
                         <MessageSquare size={11} />
                         <span>{isReplying ? '收起回复' : '回复'}</span>
@@ -338,7 +333,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                         size="sm"
                         disabled={isBusy}
                         onClick={() => void handleResolveClick(item.id)}
-                        className="h-6 px-2 text-[11px] text-accent hover:text-accent"
+                        className="h-6 px-2 text-[11px] text-accent hover:text-accent [@media(pointer:coarse)]:min-h-10"
                       >
                         {item.isResolved ? <RotateCcw size={11} /> : <Check size={11} />}
                         <span>{item.isResolved ? '重新打开' : '标记已解决'}</span>
@@ -352,7 +347,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                         disabled={isBusy}
                         onClick={() => void handleDeleteClick(item.id, item.anchorMarkId)}
                         aria-label="删除问答讨论"
-                        className="h-6 px-2 text-[11px] text-ink-subtle hover:bg-status-danger/10 hover:text-status-danger"
+                        className="h-6 px-2 text-[11px] text-ink-subtle hover:bg-status-danger/10 hover:text-status-danger [@media(pointer:coarse)]:min-h-10"
                       >
                         <Trash2 size={11} />
                         <span>删除</span>
@@ -385,6 +380,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                       variant="accent"
                       size="sm"
                       disabled={!replyDraft.trim() || isBusy}
+                      className="[@media(pointer:coarse)]:min-h-10"
                     >
                       <Send size={11} />
                       <span>发送</span>
@@ -424,7 +420,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
             placeholder="对文档内容有疑问、补充建议或待办结论？在此写下讨论（Ctrl+Enter 发送）…"
             className="resize-none"
           />
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-ink-subtle">
               支持 Ctrl+Enter 快捷发表 · 划词批注会自动同步到此讨论区
             </span>
@@ -433,6 +429,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
               variant="accent"
               size="sm"
               disabled={!draft.trim() || submitting}
+              className="[@media(pointer:coarse)]:min-h-10"
             >
               <Send size={12} />
               <span>{submitting ? '发送中…' : '发表讨论'}</span>

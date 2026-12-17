@@ -185,6 +185,8 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                       <button
                         key={em.id}
                         type="button"
+                        aria-label={`选择徽章 ${em.label}`}
+                        aria-pressed={active}
                         onClick={() => {
                           onSelectEmoji(em.value);
                           setEmblemOpen(false);
@@ -207,19 +209,29 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                     印记符号
                   </div>
                   <div className="grid grid-cols-6 gap-1">
-                    {SYMBOL_OPTIONS.map((sym) => (
-                      <button
-                        key={sym}
-                        type="button"
-                        onClick={() => {
-                          onSelectEmoji(sym);
-                          setEmblemOpen(false);
-                        }}
-                        className="font-serif-editorial flex h-7 items-center justify-center rounded-[5px] text-sm text-ink transition-colors hover:bg-hover"
-                      >
-                        {sym}
-                      </button>
-                    ))}
+                    {SYMBOL_OPTIONS.map((sym) => {
+                      const active = docEmoji === sym;
+                      return (
+                        <button
+                          key={sym}
+                          type="button"
+                          aria-label={`选择符号 ${sym}`}
+                          aria-pressed={active}
+                          onClick={() => {
+                            onSelectEmoji(sym);
+                            setEmblemOpen(false);
+                          }}
+                          className={cn(
+                            'font-serif-editorial flex h-7 items-center justify-center rounded-[5px] text-sm transition-colors',
+                            active
+                              ? 'bg-accent-soft font-medium text-accent'
+                              : 'text-ink hover:bg-hover',
+                          )}
+                        >
+                          {sym}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </PopoverContent>
@@ -252,22 +264,30 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                 选择版画封面
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {COVER_PLATE_OPTIONS.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectCover(c.value);
-                      setCoverOpen(false);
-                    }}
-                    style={{ background: c.previewBg }}
-                    className="flex h-12 items-end rounded-md border border-line-strong p-1.5 transition-colors hover:border-accent"
-                  >
-                    <span className="rounded-[4px] border border-line bg-[var(--nt-popover)] px-1.5 py-0.5 text-[10.5px] font-medium text-ink">
-                      {c.name}
-                    </span>
-                  </button>
-                ))}
+                {COVER_PLATE_OPTIONS.map((c) => {
+                  const active = coverGradient === c.value;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-label={`选择封面 ${c.name}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        onSelectCover(c.value);
+                        setCoverOpen(false);
+                      }}
+                      style={{ background: c.previewBg }}
+                      className={cn(
+                        'flex h-12 items-end rounded-md border p-1.5 transition-colors hover:border-accent',
+                        active ? 'border-accent ring-1 ring-accent' : 'border-line-strong',
+                      )}
+                    >
+                      <span className="rounded-[4px] border border-line bg-[var(--nt-popover)] px-1.5 py-0.5 text-[10.5px] font-medium text-ink">
+                        {c.name}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </PopoverContent>
           </Popover>
@@ -470,12 +490,10 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
           <div className="flex flex-wrap items-center gap-1.5">
             {reviewDateStr ? (
               <Badge
-                variant="neutral"
+                variant={isReviewOverdue ? 'wip' : 'neutral'}
                 className={cn(
                   'gap-1 py-0.5 text-[11px]',
-                  isReviewOverdue
-                    ? 'border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                    : 'border border-line bg-subtle text-ink-muted',
+                  !isReviewOverdue && 'border border-line bg-subtle text-ink-muted',
                 )}
               >
                 {isReviewOverdue && <AlertCircle size={10} />}

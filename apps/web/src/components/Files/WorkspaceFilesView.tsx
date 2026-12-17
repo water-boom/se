@@ -35,7 +35,7 @@ export const WorkspaceFilesView: React.FC<WorkspaceFilesViewProps> = ({
       className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-canvas"
     >
       {/* Top Header Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4">
+      <header className="noter-print-hide flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas px-3 py-1.5 sm:gap-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
           {!isSidebarOpen && (
             <Tooltip>
@@ -65,7 +65,7 @@ export const WorkspaceFilesView: React.FC<WorkspaceFilesViewProps> = ({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {canAdmin && onOpenStorageSettings && (
             <Button variant="ghost" size="sm" onClick={onOpenStorageSettings}>
               <Settings size={13} />

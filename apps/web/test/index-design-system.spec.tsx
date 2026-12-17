@@ -5,7 +5,21 @@ import { AuthScreen } from '../src/components/AuthScreen';
 import { DocEmblemIcon } from '../src/components/Editor/emblems';
 import { KnowledgeReviewBadge } from '../src/components/KnowledgeReview/KnowledgeReviewBadge';
 
-const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+function loadCssWithImports(entryUrl: URL, seen = new Set<string>()): string {
+  const key = entryUrl.href;
+  if (seen.has(key)) return '';
+  seen.add(key);
+  const raw = readFileSync(entryUrl, 'utf8');
+  return raw.replace(
+    /^\s*@import\s+(?:url\(\s*)?['"]([^'"]+)['"]\s*\)?[^;]*;\s*$/gm,
+    (full, spec: string) => {
+      if (!spec.startsWith('.')) return full;
+      return loadCssWithImports(new URL(spec, entryUrl), seen);
+    },
+  );
+}
+
+const css = loadCssWithImports(new URL('../src/index.css', import.meta.url));
 const palette = {
   light: css.match(/:root\s*\{([^}]+)\}/)?.[1] ?? '',
   dark: css.match(/:root\[data-theme="dark"\]\s*\{([^}]+)\}/)?.[1] ?? '',

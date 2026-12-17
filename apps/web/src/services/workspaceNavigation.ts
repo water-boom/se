@@ -22,6 +22,57 @@ interface WorkspaceRouteAccess {
 }
 
 const ROUTE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const SHARE_PREFIX_PATTERN = /^(.*?)\/share(?:\/.*)?$/;
+
+function normalizeBasePath(raw?: string): string {
+  if (!raw) return '/';
+  const withoutQueryOrHash = raw.split(/[?#]/)[0];
+  if (
+    !withoutQueryOrHash ||
+    withoutQueryOrHash === '/' ||
+    withoutQueryOrHash === './' ||
+    withoutQueryOrHash === '.'
+  ) {
+    return '/';
+  }
+  const withoutIndex = withoutQueryOrHash.replace(/\/index\.html$/i, '');
+  if (!withoutIndex || withoutIndex === '/') return '/';
+  const trimmed = withoutIndex.replace(/^\/+|\/+$/g, '');
+  return trimmed ? `/${trimmed}/` : '/';
+}
+
+function stripShareRouteSuffix(pathname: string): string {
+  const pathOnly = pathname.split(/[?#]/)[0];
+  const match = pathOnly.match(SHARE_PREFIX_PATTERN);
+  return match ? (match[1] || '/') : pathOnly;
+}
+
+function readEnvBaseUrl(): string {
+  const env = (import.meta as ImportMeta & { env?: Record<string, unknown> }).env;
+  const fromImportMeta = normalizeBasePath(typeof env?.BASE_URL === 'string' ? env.BASE_URL : '/');
+  if (fromImportMeta !== '/') return fromImportMeta;
+  const procEnv = (globalThis as { process?: { env?: Record<string, unknown> } }).process?.env;
+  return normalizeBasePath(typeof procEnv?.BASE_URL === 'string' ? procEnv.BASE_URL : '/');
+}
+
+/** 解析应用挂载基路径（兼容反向代理子路径与 Vite BASE_URL），始终以 `/` 开头与结尾。 */
+export function resolveAppBasePath(currentLocation?: string): string {
+  if (currentLocation !== undefined) {
+    return normalizeBasePath(stripShareRouteSuffix(currentLocation));
+  }
+  if (typeof window !== 'undefined' && window.location?.pathname) {
+    const fromPathname = normalizeBasePath(stripShareRouteSuffix(window.location.pathname));
+    if (fromPathname !== '/') return fromPathname;
+  }
+  return readEnvBaseUrl();
+}
+
+/** 基于当前应用基路径拼接站内相对路径（如 `share/<token>`）。 */
+export function buildAppPath(relativePath = '', currentLocation?: string): string {
+  const base = resolveAppBasePath(currentLocation);
+  const cleanRelative = relativePath.replace(/^\/+/, '');
+  return cleanRelative ? `${base}${cleanRelative}` : base;
+}
 
 export function parseWorkspaceRoute(search: string): WorkspaceRoute | null {
   const params = new URLSearchParams(search);
@@ -41,17 +92,33 @@ export function buildWorkspacePath(
   workspaceId: string | null | undefined,
   docId?: string | null,
   preservedSearch = '',
+  currentLocation?: string,
 ): string {
+  let searchPart = preservedSearch;
+  let derivedLocation = currentLocation;
+
+  if (preservedSearch.startsWith('/')) {
+    const qIndex = preservedSearch.indexOf('?');
+    if (qIndex >= 0) {
+      if (derivedLocation === undefined) derivedLocation = preservedSearch.slice(0, qIndex) || '/';
+      searchPart = preservedSearch.slice(qIndex);
+    } else {
+      if (derivedLocation === undefined) derivedLocation = preservedSearch;
+      searchPart = '';
+    }
+  }
+
   const params = new URLSearchParams();
   if (workspaceId) params.set('workspaceId', workspaceId);
   if (docId) params.set('docId', docId);
-  new URLSearchParams(preservedSearch).forEach((value, key) => {
+  new URLSearchParams(searchPart).forEach((value, key) => {
     if (key !== 'workspaceId' && key !== 'docId' && !(docId && key === 'view')) {
       params.append(key, value);
     }
   });
   const query = params.toString();
-  return query ? `/?${query}` : '/';
+  const base = resolveAppBasePath(derivedLocation);
+  return query ? `${base}?${query}` : base;
 }
 
 export function writeWorkspacePath(

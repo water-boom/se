@@ -1,3 +1,7 @@
+.nt-public {
+  --nt-reader-header-height: 53px;
+}
+
 .nt-reader-layout {
   display: grid;
   margin-inline: auto;
@@ -9,9 +13,9 @@
 
 .nt-reader-page {
   width: min(100%, calc(720px + 2 * var(--reader-gutter)));
-  --reader-gutter: clamp(18px, 4vw, 54px);
+  --reader-gutter: clamp(16px, 4vw, 54px);
   margin-inline: auto;
-  padding: clamp(23px, 4vw, 48px) var(--reader-gutter) 72px;
+  padding: clamp(20px, 4vw, 48px) var(--reader-gutter) 64px;
 }
 
 .nt-reader-page article {
@@ -37,16 +41,16 @@
 .nt-reader-step:disabled { opacity: .5; }
 .nt-reader-navigation, .nt-reader-margins {
   position: sticky;
-  top: 53px;
+  top: var(--nt-reader-header-height, 53px);
   display: none;
   flex-direction: column;
-  max-height: calc(100dvh - 53px);
-  padding: 32px 16px;
+  max-height: calc(100dvh - var(--nt-reader-header-height, 53px));
+  padding: 28px 16px;
 }
 .nt-reader-navigation {
   background: var(--nt-sidebar);
   border-right: 1px solid var(--nt-line);
-  height: calc(100dvh - 53px);
+  height: calc(100dvh - var(--nt-reader-header-height, 53px));
 }
 .nt-reader-margins { padding-inline: 6px 26px; }
 .nt-reader-outline {

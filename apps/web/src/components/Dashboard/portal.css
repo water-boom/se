@@ -172,11 +172,10 @@
 .nt-portal-search:focus-visible,
 .nt-portal-index-tab:focus-visible,
 .nt-portal-index-link:focus-visible,
-.nt-portal-filter-field select:focus-visible,
 .nt-portal-reference summary:focus-visible,
 .nt-portal-aside-item:focus-visible,
 .nt-portal-text-link:focus-visible {
-  outline: 2px solid var(--nt-accent);
+  outline: 2px solid var(--nt-focus);
   outline-offset: 2px;
 }
 
@@ -198,18 +197,6 @@
   gap: 6px;
   color: var(--nt-muted);
   font-size: 12px;
-}
-
-.nt-portal-filter-field select {
-  min-width: 0;
-  max-width: 160px;
-  min-height: 30px;
-  color: var(--nt-ink);
-  font-family: inherit;
-  border: 1px solid var(--nt-line);
-  border-radius: 6px;
-  background: var(--nt-surface);
-  padding: 3px 5px 3px 7px;
 }
 
 .nt-portal-index-list {
@@ -331,6 +318,8 @@
 
 .nt-portal-index-date-compact {
   display: none;
+  font-size: 11px;
+  color: var(--nt-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -445,6 +434,7 @@
 .nt-portal-discussion-head,
 .nt-portal-discussion-list li {
   justify-content: space-between;
+  flex-wrap: wrap;
 }
 
 .nt-portal-discussion-head h3 {
@@ -745,13 +735,10 @@
   .nt-portal-index-maintainer {
     padding-inline-start: 4px;
   }
-  .nt-portal-index-date-compact {
-    display: none;
-  }
   .nt-portal-index-link {
     grid-template-columns: 24px minmax(0, 1fr);
     gap: 3px 7px;
-    padding: 8px 4px 8px 6px;
+    padding: 8px 4px 8px 10px;
   }
   .nt-portal-page-icon {
     grid-row: span 2;
@@ -785,6 +772,21 @@
   .nt-portal-topbar {
     padding-inline: 10px;
     gap: 5px;
+  }
+}
+
+@media (pointer: coarse) {
+  .nt-portal-index-tab,
+  .nt-portal-index-tools button,
+  .nt-portal-filters button,
+  .nt-portal-index-row-actions button,
+  .nt-portal-discussion-queue button,
+  .nt-portal-reference summary,
+  .nt-portal-aside-item {
+    min-height: 44px;
+  }
+  .nt-portal .nt-portal-index-star {
+    min-width: 44px;
   }
 }
 

@@ -40,7 +40,7 @@ function WorkspaceTrash({ workspace, onClose, onRestored }: TrashModalProps & {
   const canEmpty = online && trashActions(workspace?.role, DocPermission.NONE).empty;
   const text = query.trim().toLocaleLowerCase();
   const filtered = useMemo(() => text
-    ? items.filter(({ title }) => (title || '无标题文稿').toLocaleLowerCase().includes(text))
+    ? items.filter(({ title }) => (title || '未命名知识页').toLocaleLowerCase().includes(text))
     : items, [items, text]);
   const itemNames = useMemo(() => new Map(items.map((item) => [item.id, item.title])), [items]);
 
@@ -93,7 +93,7 @@ function WorkspaceTrash({ workspace, onClose, onRestored }: TrashModalProps & {
     <>
       <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
         <DialogContent aria-describedby={undefined}
-          className="flex max-h-[88dvh] max-w-xl flex-col overflow-hidden rounded-lg bg-surface p-0 text-[13px]">
+          className="flex max-h-[88dvh] max-w-xl flex-col overflow-hidden rounded-xl bg-surface p-0 text-[13px]">
           <header className="flex shrink-0 items-start justify-between gap-2 border-b border-line px-4 py-4 sm:px-6">
             <div className="min-w-0 border-l-2 border-accent pl-3">
               <DialogTitle className="text-base font-semibold text-ink">回收站</DialogTitle>
@@ -143,7 +143,7 @@ function WorkspaceTrash({ workspace, onClose, onRestored }: TrashModalProps & {
                 {filtered.map((item) => {
                   const actions = trashActions(workspace?.role, item.effectivePermission ?? kbStore.getDocEffectivePermission(item.id));
                   const parent = item.parentId ? itemNames.get(item.parentId) || kbStore.findDoc(item.parentId)?.title : null;
-                  const title = item.title || '无标题文稿';
+                  const title = item.title || '未命名知识页';
                   const date = new Date(item.deletedAt);
                   return (
                     <li key={item.id} className="flex items-center gap-2 py-3">
@@ -188,7 +188,7 @@ function WorkspaceTrash({ workspace, onClose, onRestored }: TrashModalProps & {
           title={confirmation === 'all' ? '清空整个空间的回收站？' : '永久删除文档及其子页？'}
           description={confirmation === 'all'
             ? '这会永久删除《' + workspace?.name + '》回收站内的全部文档，包括列表中不可见的受限文档。此操作无法撤销。'
-            : '《' + (confirmation.title || '无标题文稿') + '》及其所有下级页面将永久删除。此操作无法撤销。'}
+            : '《' + (confirmation.title || '未命名知识页') + '》及其所有下级页面将永久删除。此操作无法撤销。'}
           confirmText={confirmation === 'all' ? '确认清空' : '永久删除'}
           onConfirm={() => confirmation === 'all' ? change('empty') : change('purge', confirmation)} />
       )}

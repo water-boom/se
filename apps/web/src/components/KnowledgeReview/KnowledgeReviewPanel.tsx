@@ -1,6 +1,14 @@
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Button } from '../ui';
+import {
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+} from '../ui';
 import { apiClient, ApiRequestError } from '../../services/apiClient';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
@@ -23,6 +31,7 @@ interface KnowledgeReviewPanelProps {
 export function KnowledgeReviewPanel({ docId, workspaceId, isReading, contentChanging, contentConnecting = false,
   canSaveSnapshot = false, isLocked = false, canUnlock = false, freshnessKey }: KnowledgeReviewPanelProps) {
   const labelId = useId();
+  const maintainerSelectId = useId();
   const enabled = Boolean(docId && apiClient.getToken() && !kbStore.getIsDemoMode());
   const canRead = enabled && !contentChanging && !contentConnecting;
   const [attempt, setAttempt] = useState(0);
@@ -146,11 +155,18 @@ export function KnowledgeReviewPanel({ docId, workspaceId, isReading, contentCha
       {!isReading && !contentChanging && <p className="text-ink-muted">切回阅读模式查看此版核验结果。</p>}
       {request?.error && (
         <div className="flex flex-wrap items-center gap-2">
-          <span role="alert" className="text-ink-muted">核验状态未读取：{request.error}</span>
+          <span role="alert" className="text-status-danger">核验状态未读取：{request.error}</span>
           <Button size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>重新读取</Button>
         </div>
       )}
-      {canRead && feedback && <p role={feedback.error ? 'alert' : 'status'} className="text-ink-muted">{feedback.message}</p>}
+      {canRead && feedback && (
+        <p
+          role={feedback.error ? 'alert' : 'status'}
+          className={feedback.error ? 'text-status-danger' : 'text-ink-muted'}
+        >
+          {feedback.message}
+        </p>
+      )}
       {(canAssignMaintainer || (canRecordReview && isReading)) && (
         <details open={managementOpen} onToggle={(event) => setManagementOpen(event.currentTarget.open)}
           className="noter-review-details">
@@ -161,23 +177,37 @@ export function KnowledgeReviewPanel({ docId, workspaceId, isReading, contentCha
             )}
             {canAssignMaintainer && (
               <div className="flex flex-wrap items-end gap-2">
-                <label className="flex min-w-0 max-w-full flex-col gap-1 text-ink-muted">
-                  指派维护人
-                  <select
-                    aria-label="指派维护人"
-                    className="nt-input h-9 max-w-full rounded px-2 text-xs"
-                    value={requestedMaintainerId}
-                    onChange={(event) => setDraftMaintainer(event.target.value)}
+                <div className="flex min-w-0 max-w-full flex-col gap-1 text-ink-muted">
+                  <label htmlFor={maintainerSelectId}>指派维护人</label>
+                  <Select
+                    disabled={pending}
+                    value={requestedMaintainerId || '__unassigned__'}
+                    onValueChange={(value) =>
+                      setDraftMaintainer(value === '__unassigned__' ? '' : value)
+                    }
                   >
-                    <option value="">未指派</option>
-                    {maintainerId && !assignableMembers.some((member) => member.userId === maintainerId) && (
-                      <option value={maintainerId}>
-                        {maintainer ? `${maintainer.username}（当前无本篇编辑权限）` : '当前维护人（名称暂不可用）'}
-                      </option>
-                    )}
-                    {assignableMembers.map((member) => <option key={member.userId} value={member.userId}>{member.username}</option>)}
-                  </select>
-                </label>
+                    <SelectTrigger
+                      id={maintainerSelectId}
+                      aria-label="指派维护人"
+                      className="h-9 min-w-[160px] max-w-full text-xs"
+                    >
+                      <SelectValue placeholder="未指派" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__unassigned__">未指派</SelectItem>
+                      {maintainerId && !assignableMembers.some((member) => member.userId === maintainerId) && (
+                        <SelectItem value={maintainerId}>
+                          {maintainer ? `${maintainer.username}（当前无本篇编辑权限）` : '当前维护人（名称暂不可用）'}
+                        </SelectItem>
+                      )}
+                      {assignableMembers.map((member) => (
+                        <SelectItem key={member.userId} value={member.userId}>
+                          {member.username}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <Button
                   size="sm"
                   variant="outline"
@@ -195,8 +225,13 @@ export function KnowledgeReviewPanel({ docId, workspaceId, isReading, contentCha
               <div className="space-y-1.5">
                 <label className="block space-y-1 text-ink-muted">
                   <span>复审说明（可选）</span>
-                  <textarea className="nt-input block w-full rounded p-2 text-xs" rows={2} maxLength={255} value={note}
-                    onChange={(event) => setNote(event.target.value)} />
+                  <Textarea
+                    uiSize="sm"
+                    rows={2}
+                    maxLength={255}
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                  />
                 </label>
                 {!response?.reviewableSnapshotId ? (
                   <div className="space-y-2">

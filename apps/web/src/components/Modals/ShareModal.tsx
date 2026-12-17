@@ -14,6 +14,7 @@ import {
 import { AclItemDto, SharePermission, WorkspaceMemberDto, canManageDocumentAcls, isAtLeastEdit } from '@syncnote/shared';
 import { kbStore, DocShareItem } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
+import { buildAppPath } from '../../services/workspaceNavigation';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import {
@@ -37,9 +38,11 @@ import {
   TabsContent,
 } from '../ui';
 
-export function buildShareUrl(token: string, origin?: string): string {
-  const resolvedOrigin = origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
-  return `${resolvedOrigin}/share/${token}`;
+export function buildShareUrl(token: string, origin?: string, basePath?: string): string {
+  const resolvedOrigin = (
+    origin ?? (typeof window !== 'undefined' ? window.location.origin : '')
+  ).replace(/\/+$/, '');
+  return `${resolvedOrigin}${buildAppPath(`share/${encodeURIComponent(token)}`, basePath)}`;
 }
 
 export function buildShareSnippet(
@@ -51,8 +54,9 @@ export function buildShareSnippet(
     includeChildren?: boolean;
   },
   origin?: string,
+  basePath?: string,
 ): string {
-  const url = buildShareUrl(share.shareToken, origin);
+  const url = buildShareUrl(share.shareToken, origin, basePath);
   const modeLabel = share.includeChildren ? '目录级帮助中心外链分享' : '团队文档外链分享';
   const permLabel = share.permission === SharePermission.COMMENT ? '阅读与评论' : '仅阅读';
   const exportLabel = share.allowExport ? '允许导出' : '禁止导出';
@@ -78,6 +82,42 @@ export const ShareModal: React.FC<ShareModalProps> = (props) =>
 
 type AccessEntry = Pick<AclItemDto, 'userId' | 'permission'>;
 type Confirmation = { type: 'revoke'; link: DocShareItem } | { type: 'boundary'; restricted: boolean };
+
+export interface AclDraftSelection {
+  memberId: string;
+  grant: 'READ' | 'EDIT';
+}
+
+/** 提交文档 ACL 变更；仅在明确要求清空草稿且持久化成功后才重置待选成员。 */
+export async function saveDocumentAclDraft(params: {
+  docId: string;
+  nextRestricted: boolean;
+  nextList: AccessEntry[];
+  clearDraftOnSuccess?: boolean;
+  currentDraft: AclDraftSelection;
+  saveAcls: (
+    docId: string,
+    isRestricted: boolean,
+    whitelist: Array<{ userId: string; permission: 'READ' | 'EDIT' }>,
+  ) => Promise<{ isRestricted: boolean; whitelist: AclItemDto[] }>;
+}): Promise<{
+  restricted: boolean;
+  whitelist: AclItemDto[];
+  memberId: string;
+  grant: 'READ' | 'EDIT';
+}> {
+  const updated = await params.saveAcls(
+    params.docId,
+    params.nextRestricted,
+    params.nextList.map(({ userId, permission }) => ({ userId, permission })),
+  );
+  return {
+    restricted: updated.isRestricted,
+    whitelist: updated.whitelist,
+    memberId: params.clearDraftOnSuccess ? '' : params.currentDraft.memberId,
+    grant: params.clearDraftOnSuccess ? 'READ' : params.currentDraft.grant,
+  };
+}
 
 export function shareIsExpired(expiresAt: string | null, now = Date.now()): boolean {
   if (!expiresAt) return false;
@@ -171,16 +211,28 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
     }
   };
 
-  const savePermissions = async (nextRestricted: boolean, nextList: AccessEntry[]) => {
+  const savePermissions = async (
+    nextRestricted: boolean,
+    nextList: AccessEntry[],
+    clearDraftOnSuccess = false,
+  ) => {
     if (!mayEditAcl) return;
     await mutate(async () => {
-      const updated = await kbStore.setDocumentAcls(docId, nextRestricted,
-        nextList.map(({ userId, permission }) => ({ userId, permission })));
-      setRestricted(updated.isRestricted);
-      setWhitelist(updated.whitelist);
-      if (updated.isRestricted) setLinks([]);
-      setMemberId('');
-      setGrant('READ');
+      const nextState = await saveDocumentAclDraft({
+        docId,
+        nextRestricted,
+        nextList,
+        clearDraftOnSuccess,
+        currentDraft: { memberId, grant },
+        saveAcls: (id, flag, list) => kbStore.setDocumentAcls(id, flag, list),
+      });
+      setRestricted(nextState.restricted);
+      setWhitelist(nextState.whitelist);
+      if (nextState.restricted) setLinks([]);
+      if (clearDraftOnSuccess) {
+        setMemberId(nextState.memberId);
+        setGrant(nextState.grant);
+      }
       setNotice('团队访问权限已更新。');
       onRestrictionChanged?.();
     });
@@ -246,7 +298,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
   return (
     <>
       <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-        <DialogContent className="flex max-h-[min(90dvh,780px)] max-w-xl flex-col overflow-hidden rounded-lg bg-surface p-0" aria-describedby={undefined}>
+        <DialogContent className="flex max-h-[min(90dvh,780px)] max-w-xl flex-col overflow-hidden rounded-xl bg-surface p-0" aria-describedby={undefined}>
           <header className="flex shrink-0 items-start justify-between gap-3 px-4 pt-5 sm:px-6">
             <div className="min-w-0 border-l-2 border-accent pl-3">
               <DialogTitle className="text-base font-semibold">分享与访问权限</DialogTitle>
@@ -397,7 +449,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                                     <Button variant="ghost" size="sm" className="h-9" disabled={busy} onClick={() => void copy(link, true)}>
                                       <FileText size={14} aria-hidden="true" />{copied === 'snippet:' + link.id ? '已复制文案' : '复制分享文案'}
                                     </Button>
-                                    <a href={'/share/' + encodeURIComponent(link.shareToken)} target="_blank" rel="noopener noreferrer"
+                                    <a href={buildAppPath(`share/${encodeURIComponent(link.shareToken)}`)} target="_blank" rel="noopener noreferrer"
                                       className="inline-flex h-9 items-center gap-1 rounded-md px-2 text-xs font-medium text-accent hover:bg-accent-soft">
                                       <ExternalLink size={13} aria-hidden="true" />新窗口预览
                                     </a>
@@ -461,7 +513,14 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                             </SelectContent>
                           </Select>
                           <Button variant="outline" className="h-10" disabled={!memberId || busy}
-                            onClick={() => void savePermissions(restricted, [...whitelist, { userId: memberId, permission: grant }])}>
+                            onClick={() => {
+                              if (!memberId) return;
+                              void savePermissions(
+                                restricted,
+                                [...whitelist, { userId: memberId, permission: grant }],
+                                true,
+                              );
+                            }}>
                             <UserPlus size={15} aria-hidden="true" />授权
                           </Button>
                         </div>
