@@ -34,6 +34,7 @@ import { EditorHeader } from './EditorHeader';
 import { FormattingToolbar } from './FormattingToolbar';
 import { InlineCommentThreadCard } from './InlineCommentPopover';
 import { DocumentQASection } from './DocumentQASection';
+import { splitDocumentAndAnchoredComments } from './commentHelpers';
 import { SaveTemplateDialog } from './SaveTemplateDialog';
 import { CodeBlockCopyOverlay } from './CodeBlockCopyOverlay';
 import { DocumentAccessFallback } from './DocumentAccessFallback';
@@ -99,9 +100,8 @@ export interface CollabEditorProps {
   onToggleFavorite?: () => void;
   onTitleChange?: (newTitle: string) => boolean | void | Promise<boolean | void>;
   onOpenShare?: () => void;
-  onOpenVersions?: (versionId?: string | null, showDiff?: boolean) => void;
+  onOpenVersions?: (versionId?: string | null, showDiff?: boolean, create?: boolean) => void;
   onOpenComments?: () => void;
-  onOpenAudit?: () => void;
   onOpenAttachments?: () => void;
   onAttachmentsUploaded?: (hasStandaloneFiles: boolean) => void;
   onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
@@ -144,7 +144,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onOpenShare,
   onOpenVersions,
   onOpenComments,
-  onOpenAudit,
   onOpenAttachments,
   onAttachmentsUploaded,
   onExport,
@@ -181,7 +180,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   const canSaveSnapshotRef = useRef(false);
   const isEditorReadOnlyRef = useRef(false);
-  const { resolved: resolvedTheme, toggle: toggleTheme } = useTheme();
+  const { resolved: resolvedTheme } = useTheme();
 
   const collab = useCollabConnection({
     docId,
@@ -383,6 +382,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       setActiveInspector('comments');
     },
   });
+
+  const { documentComments, anchoredComments } = splitDocumentAndAnchoredComments(
+    comments.docComments,
+  );
 
   const saveTemplate = useSaveAsTemplate({
     docId,
@@ -625,7 +628,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         showFormattingBar={meta.showFormattingBar}
         isOutlineOpen={activeInspector === 'outline' && !isFocusMode}
         commentsOpen={activeInspector === 'comments' && !isFocusMode}
-        commentCount={comments.docComments.filter((c) => !c.parentId && !c.isResolved).length}
+        commentCount={anchoredComments.filter((c) => !c.isResolved).length}
         readFirstEnabled={readFirstEnabled}
         onReadFirstPreferenceChange={
           !forceReadOnly && isAtLeastEdit(effectivePerm)
@@ -679,19 +682,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         }
         onOpenShare={onOpenShare}
         onToggleFavorite={onToggleFavorite}
-        onOpenVersions={onOpenVersions ? () => onOpenVersions() : undefined}
         onToggleFormattingBar={meta.toggleFormattingBar}
         onToggleFullWidth={meta.toggleFullWidth}
         onToggleFocusMode={onToggleFocusMode}
-        onToggleTheme={toggleTheme}
         onToggleOutline={toggleOutline}
         onOpenComments={canComment ? toggleDiscussion : undefined}
-        onDiscussSelection={
-          canComment && !isEditorReadOnly ? comments.openSelectionDiscussion : undefined
-        }
         onExport={onExport}
-        onOpenAudit={onOpenAudit}
-        onOpenAttachments={onOpenAttachments}
+        onOpenAttachments={kbStore.getIsDemoMode() ? undefined : onOpenAttachments}
         onTriggerImportMarkdown={attachments.triggerImportMarkdown}
       />
 
@@ -866,7 +863,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               canViewHistory={canViewHistory}
               onOpenAttachments={onOpenAttachments}
               onOpenVersions={onOpenVersions ? () => onOpenVersions() : undefined}
-              onOpenAudit={onOpenAudit}
               onUpdateReviewAt={(nextReviewAt) => {
                 meta.setDocReviewAt(nextReviewAt);
                 kbStore.updateDocMeta(docId, { reviewAt: nextReviewAt });
@@ -995,10 +991,10 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               </nav>
             )}
 
-            {(canComment || comments.docComments.length > 0) && (
+            {(canComment || documentComments.length > 0) && (
               <DocumentQASection
                 docId={docId}
-                comments={comments.docComments}
+                comments={documentComments}
                 effectivePermission={effectivePerm}
                 currentUserId={myUserId}
                 isLocked={isLocked}
@@ -1007,7 +1003,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 onAddReply={(parentId, content) => comments.handleAddInlineReply(parentId, content)}
                 onToggleResolve={comments.handleToggleResolveInline}
                 onDeleteComment={comments.handleDeleteInlineComment}
-                onJumpToAnchor={comments.scrollToCommentAnchor}
               />
             )}
           </div>
@@ -1039,11 +1034,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           onSelectDoc={onSelectDoc}
           onCreateSubpage={canCreateSubpages ? onCreateSubpage : undefined}
           onNavigateHome={onNavigateHome}
-          onOpenVersionSheet={(verId, showDiff) => onOpenVersions?.(verId, showDiff)}
+          onOpenVersionSheet={(verId, showDiff, create) =>
+            onOpenVersions?.(verId, showDiff, create)
+          }
           showPageOutline={false}
           onOpen={toggleOutline}
           onClose={() => {
             setActiveInspector(null);
+            comments.setSelectedCommentRange(null);
             onDismissRequestedInspectorTab?.();
           }}
           scrollContainerRef={canvasScrollRef}

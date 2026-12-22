@@ -41,7 +41,7 @@ export function parseWorkspaceModalIntent(
   if (!resolvedDocId) return null;
   if (modal === 'comments') return { target: 'drawer', drawer: 'comments' };
   if (modal === 'version' || modal === 'versions') return { target: 'drawer', drawer: 'versions' };
-  if (modal === 'audit') return { target: 'drawer', drawer: 'audit' };
+  if (modal === 'audit') return { target: 'drawer', drawer: 'history' };
   if (modal === 'attachments') return { target: 'drawer', drawer: 'attachments' };
   if (modal === 'share') return { target: 'overlay', overlay: { kind: 'share' } };
 

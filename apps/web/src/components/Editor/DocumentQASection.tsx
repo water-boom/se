@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Send,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -17,6 +18,7 @@ import {
   isAtLeastEdit,
 } from '@syncnote/shared';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
+import { cn } from '../../lib/utils';
 import { splitQuoteAndBody } from './commentHelpers';
 import {
   Avatar,
@@ -43,6 +45,12 @@ export interface DocumentQASectionProps {
   onToggleResolve: (commentId: string) => Promise<void>;
   onDeleteComment: (commentId: string, anchorMarkId?: string | null) => Promise<void>;
   onJumpToAnchor?: (anchorMarkId: string) => boolean | void;
+  embedded?: boolean;
+  canCreate?: boolean;
+  loading?: boolean;
+  syncError?: boolean;
+  pendingQuote?: string;
+  onClearPendingQuote?: () => void;
 }
 
 function formatQATime(iso?: string | null): string {
@@ -72,6 +80,12 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
   onToggleResolve,
   onDeleteComment,
   onJumpToAnchor,
+  embedded = false,
+  canCreate = true,
+  loading = false,
+  syncError = false,
+  pendingQuote,
+  onClearPendingQuote,
 }) => {
   const [filter, setFilter] = useState<QAFilterMode>('all');
   const [draft, setDraft] = useState('');
@@ -104,7 +118,9 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
       setDraft('');
       if (filter === 'resolved') setFilter('all');
     } catch (err) {
-      toast.error(`发表讨论失败：${formatApiErrorMessage(err, '请稍后重试')}`);
+      toast.error(
+        `${pendingQuote ? '发表批注失败' : '发表讨论失败'}：${formatApiErrorMessage(err, '请稍后重试')}`,
+      );
     } finally {
       setSubmitting(false);
     }
@@ -148,18 +164,33 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
 
   return (
     <section
-      aria-label="文档问答与讨论区"
+      aria-label={embedded ? '本页批注区' : '文档问答与讨论区'}
       data-testid="document-qa-section"
-      className="mt-10 border-t border-line pt-7 print:hidden"
+      className={cn(
+        'print:hidden',
+        embedded ? 'min-w-0' : 'mt-10 border-t border-line pt-7',
+      )}
     >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <MessageSquareText size={16} className="text-accent" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-ink">文档问答与讨论</h2>
-          <Badge variant="subtle" className="font-mono-tabular">
-            {counts.all} 条讨论 · {counts.open} 待解决
-          </Badge>
-        </div>
+      <div
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-2',
+          embedded ? 'mb-3' : 'mb-4 gap-3',
+        )}
+      >
+        {!embedded && (
+          <div className="flex items-center gap-2">
+            <MessageSquareText size={16} className="text-accent" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-ink">文档问答与讨论</h2>
+            <Badge variant="subtle" className="font-mono-tabular">
+              {counts.all} 条讨论 · {counts.open} 待解决
+            </Badge>
+          </div>
+        )}
+        {embedded && (
+          <span className="font-mono-tabular text-[11px] text-ink-muted">
+            {counts.all} 条批注 · {counts.open} 待处理
+          </span>
+        )}
 
         <SegmentedControl<QAFilterMode>
           size="sm"
@@ -180,26 +211,42 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
           icon={<Lock size={13} />}
           className="mb-4"
         >
-          文稿已定稿锁定，正文禁止写入；您仍可在此发表提问、回复及标注解决状态。
+        {embedded
+          ? '文稿已定稿锁定，正文禁止写入；您仍可在此回复批注及标注解决状态。'
+          : '文稿已定稿锁定，正文禁止写入；您仍可在此发表提问、回复及标注解决状态。'}
         </Banner>
       )}
 
-      {filteredComments.length === 0 ? (
+      {loading && comments.length === 0 ? (
+        <p role="status" className="py-8 text-center text-xs text-ink-muted">
+          {embedded ? '正在读取本页批注…' : '正在读取本页讨论…'}
+        </p>
+      ) : syncError && comments.length === 0 ? null : filteredComments.length === 0 ? (
         <div className="mb-5 rounded-lg border border-dashed border-line bg-surface/50">
           <EmptyState
             compact
             icon={<MessageSquare size={16} />}
             title={
-              filter === 'open'
-                ? '暂无待解决的问答或批注'
-                : filter === 'resolved'
-                  ? '暂无已解决的讨论记录'
-                  : '还没有人发起讨论'
+              embedded
+                ? filter === 'open'
+                  ? '暂无待处理批注'
+                  : filter === 'resolved'
+                    ? '暂无已解决批注'
+                    : '还没有页内批注'
+                : filter === 'open'
+                  ? '暂无待解决讨论'
+                  : filter === 'resolved'
+                    ? '暂无已解决讨论'
+                    : '还没有人发起讨论'
             }
             description={
-              canComment
-                ? '可在下方提出疑问、补充审阅建议，或在正文中划词发起锚点批注。'
-                : '当前访问权限仅支持查阅现有讨论内容。'
+              embedded
+                ? canComment
+                  ? '当前还没有页内划词批注。'
+                  : '当前访问权限仅支持查阅现有批注。'
+                : canComment
+                  ? '可在下方提出疑问、补充审阅建议或记录讨论结论。'
+                  : '当前访问权限仅支持查阅现有讨论内容。'
             }
           />
         </div>
@@ -336,7 +383,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                         className="h-6 px-2 text-[11px] text-accent hover:text-accent [@media(pointer:coarse)]:min-h-10"
                       >
                         {item.isResolved ? <RotateCcw size={11} /> : <Check size={11} />}
-                        <span>{item.isResolved ? '重新打开' : '标记已解决'}</span>
+                        <span>{item.isResolved ? '重新打开' : '标记解决'}</span>
                       </Button>
                     )}
                     {allowDelete && (
@@ -346,7 +393,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                         size="sm"
                         disabled={isBusy}
                         onClick={() => void handleDeleteClick(item.id, item.anchorMarkId)}
-                        aria-label="删除问答讨论"
+                        aria-label="删除批注"
                         className="h-6 px-2 text-[11px] text-ink-subtle hover:bg-status-danger/10 hover:text-status-danger [@media(pointer:coarse)]:min-h-10"
                       >
                         <Trash2 size={11} />
@@ -362,7 +409,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                     className="mt-2.5 flex items-center gap-2 border-t border-line pt-2.5"
                   >
                     <label htmlFor={`${replyInputBaseId}-${item.id}`} className="sr-only">
-                      回复讨论
+                      {embedded ? '回复批注' : '回复讨论'}
                     </label>
                     <Input
                       id={`${replyInputBaseId}-${item.id}`}
@@ -393,13 +440,44 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
         </div>
       )}
 
-      {canComment && (
+      {embedded && canComment && !pendingQuote && (
+        <p className="rounded-lg border border-dashed border-line bg-surface/60 px-3 py-2.5 text-[11px] leading-relaxed text-ink-subtle">
+          在正文划选文字并点击「批注」，即可添加锚点批注。
+        </p>
+      )}
+
+      {embedded && canComment && pendingQuote && !canCreate && (
+        <p role="status" className="rounded-lg border border-dashed border-line bg-surface/60 px-3 py-2.5 text-[11px] leading-relaxed text-ink-subtle">
+          当前文档不可编辑或已定稿锁定，无法添加锚点批注。
+        </p>
+      )}
+
+      {canComment && (!embedded || (pendingQuote && canCreate)) && (
         <form
           onSubmit={handleCreateSubmit}
-          className="space-y-2.5 rounded-lg border border-line bg-surface p-3.5 shadow-ambient"
+          className={cn(
+            'space-y-2.5 rounded-lg border border-line bg-surface',
+            embedded ? 'p-2.5' : 'p-3.5 shadow-ambient',
+          )}
         >
+          {pendingQuote && (
+            <div className="flex items-start justify-between gap-2 border-l-2 border-accent pl-2.5 font-serif-editorial text-[11.5px] italic text-ink-muted">
+              <span className="line-clamp-2">“{pendingQuote}”</span>
+              {onClearPendingQuote && (
+                <button
+                  type="button"
+                  onClick={onClearPendingQuote}
+                  className="shrink-0 text-ink-subtle hover:text-ink"
+                  title="取消引用"
+                  aria-label="取消引用"
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          )}
           <label htmlFor={composerId} className="block text-xs font-medium text-ink">
-            发起文末提问或讨论
+            {embedded ? '添加批注' : '发起文末提问或讨论'}
           </label>
           <Textarea
             id={composerId}
@@ -417,12 +495,18 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                 void handleCreateSubmit();
               }
             }}
-            placeholder="对文档内容有疑问、补充建议或待办结论？在此写下讨论（Ctrl+Enter 发送）…"
+            placeholder={
+              embedded
+                ? '填写批注内容…'
+                : '对文档内容有疑问、补充建议或待办结论？在此写下讨论（Ctrl+Enter 发送）…'
+            }
             className="resize-none"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-ink-subtle">
-              支持 Ctrl+Enter 快捷发表 · 划词批注会自动同步到此讨论区
+              {embedded
+                ? '将标注到所选正文'
+                : '支持 Ctrl+Enter 快捷发表 · 仅发布到本页讨论区'}
             </span>
             <Button
               type="submit"
@@ -432,7 +516,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
               className="[@media(pointer:coarse)]:min-h-10"
             >
               <Send size={12} />
-              <span>{submitting ? '发送中…' : '发表讨论'}</span>
+              <span>{submitting ? '发送中…' : pendingQuote ? '发布批注' : '发布讨论'}</span>
             </Button>
           </div>
         </form>

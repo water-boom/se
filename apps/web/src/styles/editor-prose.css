@@ -139,12 +139,43 @@
   text-wrap: pretty;
 }
 
-.ProseMirror mark {
-  background-color: var(--nt-mark-bg);
+.ProseMirror mark:not(.syncnote-comment-mark) {
+  background-color: var(--nt-highlight-clay);
   color: var(--nt-ink);
   border-radius: 3px;
   padding: 0 3px;
 }
+
+.ProseMirror mark:not(.syncnote-comment-mark)[data-color="clay"] {
+  background-color: var(--nt-highlight-clay);
+}
+
+.ProseMirror mark:not(.syncnote-comment-mark)[data-color="amber"] {
+  background-color: var(--nt-highlight-amber);
+}
+
+.ProseMirror mark:not(.syncnote-comment-mark)[data-color="sage"] {
+  background-color: var(--nt-highlight-sage);
+}
+
+.ProseMirror mark:not(.syncnote-comment-mark)[data-color="mist"] {
+  background-color: var(--nt-highlight-mist);
+}
+
+/* Highlight picker swatches share the same theme-adaptive palette */
+.nt-highlight-swatch {
+  display: inline-block;
+  inline-size: 14px;
+  block-size: 14px;
+  flex: none;
+  border-radius: 4px;
+  border: 1px solid var(--nt-line-strong);
+}
+
+.nt-highlight-swatch[data-highlight-color="clay"] { background-color: var(--nt-highlight-clay); }
+.nt-highlight-swatch[data-highlight-color="amber"] { background-color: var(--nt-highlight-amber); }
+.nt-highlight-swatch[data-highlight-color="sage"] { background-color: var(--nt-highlight-sage); }
+.nt-highlight-swatch[data-highlight-color="mist"] { background-color: var(--nt-highlight-mist); }
 
 .ProseMirror ul {
   list-style-type: disc;
@@ -401,23 +432,65 @@
   margin: 1.5rem 0;
 }
 
-/* Inline Comment Highlights */
+/* Inline Comment / Anchored Annotation Highlights */
+:where(.ProseMirror) mark.syncnote-comment-mark,
 .syncnote-comment-mark {
-  background-color: rgb(var(--nt-status-wip-rgb) / 0.18);
-  border-bottom: 2px solid rgb(var(--nt-status-wip-rgb) / 0.85);
+  position: relative;
+  background-color: var(--nt-comment-wash);
+  border-bottom: 1.5px solid var(--nt-comment-line);
   border-radius: 2px;
+  box-shadow: none;
+  color: inherit;
   cursor: pointer;
-  transition: background-color 0.15s ease-in-out;
-  padding: 0 1px;
+  padding: 0 2px;
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease-in-out,
+    border-color 0.15s ease-in-out,
+    box-shadow 0.15s ease-in-out,
+    opacity 0.15s ease-in-out;
 }
+
+.syncnote-comment-mark::after {
+  content: '';
+  display: inline-block;
+  inline-size: 5px;
+  block-size: 5px;
+  margin-inline-start: 3px;
+  border-radius: 999px;
+  background-color: var(--nt-comment-dot);
+  box-shadow: 0 0 0 2px var(--nt-comment-dot-ring);
+  line-height: 0;
+  pointer-events: none;
+  vertical-align: super;
+}
+
 .syncnote-comment-mark:hover,
 .syncnote-comment-mark.active {
-  background-color: rgb(var(--nt-status-wip-rgb) / 0.34);
+  background-color: var(--nt-comment-wash-strong);
+  border-bottom-color: var(--nt-comment-line);
 }
+
+.syncnote-comment-mark.active {
+  box-shadow: 0 0 0 2px var(--nt-comment-dot-ring);
+}
+
 .syncnote-comment-mark.resolved {
-  background-color: rgb(var(--nt-subtle-rgb) / 0.14);
-  border-bottom: 1px dashed rgb(var(--nt-subtle-rgb) / 0.7);
+  background-color: var(--nt-comment-resolved-wash);
+  border-bottom: 1.5px dashed var(--nt-comment-resolved-line);
   opacity: 0.75;
+}
+
+.syncnote-comment-mark.resolved::after {
+  background-color: var(--nt-comment-resolved-line);
+  box-shadow: none;
+}
+
+.syncnote-comment-mark.resolved:hover,
+.syncnote-comment-mark.resolved.active {
+  background-color: var(--nt-comment-resolved-wash);
+  border-bottom-color: var(--nt-comment-resolved-line);
+  opacity: 1;
 }
 
 /* Collaborative Caret */

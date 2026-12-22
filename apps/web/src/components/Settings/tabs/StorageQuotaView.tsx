@@ -348,6 +348,21 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
     return 'bg-[var(--nt-accent)]';
   };
 
+  // Demo mode is a fully local offline experience: avoid fake zero stats and dead upload controls.
+  if (kbStore.getIsDemoMode()) {
+    return (
+      <div className="min-w-0 space-y-5">
+        <div className="rounded-xl border border-dashed border-line bg-surface px-5 py-10 text-center">
+          <HardDrive size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-ink-subtle" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-ink">本地离线体验模式</h3>
+          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-ink-muted">
+            当前为本地离线体验模式，空间存储与共享资料需启动后端服务后查看
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-w-0 space-y-5">
       {/* Header */}
@@ -526,7 +541,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
                 <HardDrive size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-[var(--nt-subtle)]" />
                 <p className="font-medium text-[var(--nt-ink)]">本地离线体验模式</p>
                 <p className="mt-1 text-[var(--nt-subtle)]">
-                  当前为本地离线体验模式，启动后端服务后即可查看真实空间存储与操作审计流水
+                  当前为本地离线体验模式，启动后端服务后即可查看真实空间存储与共享资料清单
                 </p>
               </>
             ) : (

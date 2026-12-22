@@ -2,31 +2,20 @@ import React from 'react';
 import { CheckboxItem as MenuCheckboxItem, ItemIndicator as MenuItemIndicator } from '@radix-ui/react-dropdown-menu';
 import {
   Check,
-  ChevronRight,
-  Clock,
   Copy,
   CopyPlus,
   Download,
-  Focus,
-  History,
   LayoutTemplate,
-  ListTree,
   Lock,
   Maximize2,
-  MessageSquare,
   Minimize2,
-  Moon,
   MoreHorizontal,
-  Paperclip,
   Pilcrow,
   Printer,
-  Search,
   Star,
-  Sun,
   Unlock,
   Upload,
 } from 'lucide-react';
-import { BreadcrumbItem } from '../../../services/knowledgeBaseStore';
 import {
   Button,
   DropdownMenu,
@@ -39,11 +28,8 @@ import {
 
 export interface EditorMoreMenuProps {
   moreButtonRef: React.RefObject<HTMLButtonElement>;
-  ancestorPages: BreadcrumbItem[];
-  isFocusMode: boolean;
   isFullWidth: boolean;
   showFormattingBar: boolean;
-  resolvedTheme: 'light' | 'dark';
   isLocked: boolean;
   canUnlock: boolean;
   canViewHistory: boolean;
@@ -52,15 +38,8 @@ export interface EditorMoreMenuProps {
   readFirstEnabled?: boolean;
   canSaveAsTemplate: boolean;
   canDuplicate: boolean;
-  onToggleOutline: () => void;
-  onOpenSearch?: () => void;
-  onNavigateHome?: () => void;
-  onSelectDoc?: (docId: string) => void;
   onReadFirstPreferenceChange?: (enabled: boolean) => void;
   onToggleFullWidth: () => void;
-  onToggleFocusMode?: () => void;
-  onToggleTheme: () => void;
-  onDiscussSelection?: () => void;
   onToggleLockPopover: (e?: React.MouseEvent) => void;
   onUnlock: () => void;
   onToggleFavorite?: () => void;
@@ -70,18 +49,12 @@ export interface EditorMoreMenuProps {
   onOpenSaveAsTemplate?: () => void;
   onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
   onTriggerImportMarkdown: () => void;
-  onOpenVersions?: () => void;
-  onOpenAudit?: () => void;
-  onOpenAttachments?: () => void;
 }
 
 export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
   moreButtonRef,
-  ancestorPages,
-  isFocusMode,
   isFullWidth,
   showFormattingBar,
-  resolvedTheme,
   isLocked,
   canUnlock,
   canViewHistory,
@@ -90,15 +63,8 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
   readFirstEnabled,
   canSaveAsTemplate,
   canDuplicate,
-  onToggleOutline,
-  onOpenSearch,
-  onNavigateHome,
-  onSelectDoc,
   onReadFirstPreferenceChange,
   onToggleFullWidth,
-  onToggleFocusMode,
-  onToggleTheme,
-  onDiscussSelection,
   onToggleLockPopover,
   onUnlock,
   onToggleFavorite,
@@ -108,9 +74,6 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
   onOpenSaveAsTemplate,
   onExport,
   onTriggerImportMarkdown,
-  onOpenVersions,
-  onOpenAudit,
-  onOpenAttachments,
 }) => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
@@ -124,20 +87,6 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
       data-noter-document-menu
     >
       <DropdownMenuLabel>本页查看</DropdownMenuLabel>
-      <DropdownMenuItem onSelect={onToggleOutline}>
-        <ListTree size={15} aria-hidden="true" /><span>本页大纲与信息</span>
-      </DropdownMenuItem>
-      {onOpenSearch && (
-        <DropdownMenuItem onSelect={onOpenSearch}>
-          <Search size={15} aria-hidden="true" /><span>全局检索</span>
-        </DropdownMenuItem>
-      )}
-      {onNavigateHome && <DropdownMenuItem onSelect={onNavigateHome}>返回空间门户</DropdownMenuItem>}
-      {onSelectDoc && ancestorPages.map((page) => (
-        <DropdownMenuItem key={page.id} onSelect={() => onSelectDoc(page.id)}>
-          <ChevronRight size={14} aria-hidden="true" /><span className="truncate">{page.title}</span>
-        </DropdownMenuItem>
-      ))}
       {onReadFirstPreferenceChange && (
         <MenuCheckboxItem
           checked={readFirstEnabled}
@@ -153,23 +102,9 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
         {isFullWidth ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
         <span>{isFullWidth ? '恢复标准阅读宽度' : '切换宽幅阅读'}</span>
       </DropdownMenuItem>
-      {onToggleFocusMode && (
-        <DropdownMenuItem onSelect={onToggleFocusMode}>
-          <Focus size={15} aria-hidden="true" /><span>{isFocusMode ? '退出专注模式' : '打开专注模式'}</span>
-        </DropdownMenuItem>
-      )}
-      <DropdownMenuItem onSelect={onToggleTheme}>
-        {resolvedTheme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-        <span>{resolvedTheme === 'dark' ? '使用浅色外观' : '使用深色外观'}</span>
-      </DropdownMenuItem>
 
       <DropdownMenuSeparator />
-      <DropdownMenuLabel>知识维护</DropdownMenuLabel>
-      {onDiscussSelection && (
-        <DropdownMenuItem onSelect={onDiscussSelection}>
-          <MessageSquare size={15} aria-hidden="true" /><span>批注所选文字</span>
-        </DropdownMenuItem>
-      )}
+      <DropdownMenuLabel>文稿操作</DropdownMenuLabel>
       {!isLocked && canViewHistory && (
         <DropdownMenuItem onSelect={() => onToggleLockPopover()}>
           <Lock size={15} aria-hidden="true" /><span>定稿锁定</span>
@@ -249,29 +184,6 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
         <DropdownMenuItem onSelect={onTriggerImportMarkdown}>
           <Upload size={13} className="text-ink-muted" />
           <span>导入 Markdown (.md)</span>
-        </DropdownMenuItem>
-      )}
-
-      {(canViewHistory || onOpenAttachments) && <DropdownMenuSeparator />}
-
-      {canViewHistory && onOpenVersions && (
-        <DropdownMenuItem onSelect={onOpenVersions}>
-          <History size={13} className="text-ink-muted" />
-          <span>历史快照与对比</span>
-        </DropdownMenuItem>
-      )}
-
-      {canViewHistory && onOpenAudit && (
-        <DropdownMenuItem onSelect={onOpenAudit}>
-          <Clock size={13} className="text-ink-muted" />
-          <span>修改记录与审计</span>
-        </DropdownMenuItem>
-      )}
-
-      {onOpenAttachments && (
-        <DropdownMenuItem onSelect={onOpenAttachments}>
-          <Paperclip size={13} className="text-ink-muted" />
-          <span>文档附件资产</span>
         </DropdownMenuItem>
       )}
     </DropdownMenuContent>

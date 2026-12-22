@@ -1,5 +1,4 @@
 import StarterKit from '@tiptap/starter-kit';
-import Highlight from '@tiptap/extension-highlight';
 import { Table } from '@tiptap/extension-table';
 import { columnResizing } from '@tiptap/pm/tables';
 import { TableRow } from '@tiptap/extension-table-row';
@@ -13,6 +12,7 @@ import { CalloutExtension } from './CalloutExtension';
 import { CodeBlockExtension } from './CodeBlockExtension';
 import { CommentMark } from './CommentExtension';
 import { BitableExtension } from './BitableExtension';
+import { SemanticHighlight } from './HighlightExtension';
 
 const DocumentTable = Table.extend({
   addProseMirrorPlugins() {
@@ -38,7 +38,7 @@ export function buildContentExtensions(options?: { collaboration?: boolean }) {
       ...(options?.collaboration ? { undoRedo: false } : {}),
       codeBlock: false,
     }),
-    Highlight.configure({ multicolor: false }),
+    SemanticHighlight,
     DocumentTable,
     TableRow,
     TableHeader,

@@ -236,7 +236,7 @@ function ChapterThread({
             }} placeholder="提一个问题，或补充你的建议…" className="min-h-[96px] resize-y" />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-ink-muted">留言会显示在本页讨论中。</span>
+          <span className="text-xs text-ink-muted">留言会显示在分享讨论中。</span>
           <Button type="submit" className="h-9" disabled={paused || !question.trim()}>
             {mutation === 'question' ? '正在提交…' : '发表评论'}
           </Button>

@@ -69,6 +69,20 @@ html.noter-theme-switching *::after {
   --nt-inline-code-bg: rgba(25, 25, 24, 0.055);
   --nt-inline-code-ink: #8E3120;
   --nt-mark-bg: rgba(184, 66, 44, 0.13);
+  /* Anchored comment (annotation) marks */
+  --nt-comment-wash: rgba(184, 66, 44, 0.13);
+  --nt-comment-wash-strong: rgba(184, 66, 44, 0.25);
+  --nt-comment-line: #B8422C;
+  --nt-comment-dot: #B8422C;
+  --nt-comment-dot-ring: rgba(184, 66, 44, 0.24);
+  --nt-comment-glow-rgb: 184 66 44;
+  --nt-comment-resolved-wash: rgba(104, 102, 96, 0.09);
+  --nt-comment-resolved-line: rgba(104, 102, 96, 0.62);
+  /* Semantic text highlight palette (theme-adaptive, low-glare paper washes) */
+  --nt-highlight-clay: rgba(184, 66, 44, 0.16);
+  --nt-highlight-amber: rgba(196, 144, 44, 0.24);
+  --nt-highlight-sage: rgba(74, 128, 100, 0.19);
+  --nt-highlight-mist: rgba(72, 120, 168, 0.18);
   --nt-callout-bg: #F5F2EB;
   --nt-status-ready: #2F6F4E;
   --nt-status-ready-rgb: 47 111 78;
@@ -177,6 +191,20 @@ html.noter-theme-switching *::after {
     --nt-inline-code-bg: rgba(242, 239, 233, 0.085);
     --nt-inline-code-ink: #EB9A84;
     --nt-mark-bg: rgba(222, 107, 79, 0.24);
+    /* Anchored comment (annotation) marks */
+    --nt-comment-wash: rgba(229, 115, 87, 0.17);
+    --nt-comment-wash-strong: rgba(229, 115, 87, 0.32);
+    --nt-comment-line: #F0856A;
+    --nt-comment-dot: #F0856A;
+    --nt-comment-dot-ring: rgba(240, 133, 106, 0.26);
+    --nt-comment-glow-rgb: 229 115 87;
+    --nt-comment-resolved-wash: rgba(178, 175, 166, 0.10);
+    --nt-comment-resolved-line: rgba(178, 175, 166, 0.55);
+    /* Semantic text highlight palette (dark charcoal washes) */
+    --nt-highlight-clay: rgba(229, 115, 87, 0.24);
+    --nt-highlight-amber: rgba(217, 164, 65, 0.25);
+    --nt-highlight-sage: rgba(104, 168, 134, 0.23);
+    --nt-highlight-mist: rgba(107, 163, 214, 0.23);
     --nt-callout-bg: #1B1B18;
     --nt-status-ready: #68A886;
     --nt-status-ready-rgb: 104 168 134;

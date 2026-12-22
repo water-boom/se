@@ -306,14 +306,14 @@ describe('DocumentOutline System Unit Tests', () => {
       expect(html).not.toContain('协同可编辑');
     });
 
-    it('allows commenting and renders thread replies on read-only or locked docs when canComment is true', () => {
+    it('allows annotating and renders anchored comment threads on read-only or locked docs when canComment is true', () => {
       const docId = 'doc-outline-comment-test';
       (kbStore as any).comments[docId] = [
         {
           id: 'c-other',
           docId,
           parentId: null,
-          anchorMarkId: null,
+          anchorMarkId: 'm-other',
           content: '他人的批注',
           isResolved: false,
           authorId: 'user-other',
@@ -341,8 +341,22 @@ describe('DocumentOutline System Unit Tests', () => {
           id: 'c-mine',
           docId,
           parentId: null,
-          anchorMarkId: null,
+          anchorMarkId: 'm-mine',
           content: '我自己的建议',
+          isResolved: false,
+          authorId: 'user-viewer',
+          authorName: '李只读',
+          authorAvatar: null,
+          replies: [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        {
+          id: 'c-discussion',
+          docId,
+          parentId: null,
+          anchorMarkId: null,
+          content: '文末文档讨论不应出现在批注面板',
           isResolved: false,
           authorId: 'user-viewer',
           authorName: '李只读',
@@ -369,14 +383,49 @@ describe('DocumentOutline System Unit Tests', () => {
             activeTab="comments"
           />,
         );
-        expect(viewerHtml).toContain('发布讨论');
-        expect(viewerHtml).toContain('>本页讨论</h2>');
+        expect(viewerHtml).toContain('本页批注');
+        expect(viewerHtml).toContain('>本页批注</h2>');
         expect(viewerHtml).toContain('title="新生报到演练回归卡">新生报到演练回归卡');
         expect(viewerHtml).toContain('已确认，等待定稿解锁');
         expect(viewerHtml).toContain('回复');
+        expect(viewerHtml).toContain('定位到正文');
+        expect(viewerHtml).not.toContain('发布讨论');
+        expect(viewerHtml).toContain('在正文划选文字并点击「批注」，即可添加锚点批注。');
+        // Unanchored document discussion stays in the bottom document QA section.
+        expect(viewerHtml).not.toContain('文末文档讨论不应出现在批注面板');
         // Viewer can resolve/delete their own comment, while other authors' resolve/delete are omitted
         expect(viewerHtml.match(/标记解决/g)).toHaveLength(1);
         expect(viewerHtml.match(/aria-label="删除批注"/g)).toHaveLength(1);
+
+        const quoteHtml = renderToStaticMarkup(
+          <DocumentOutline
+            editor={null}
+            isOpen={true}
+            docId={docId}
+            canEdit={true}
+            canComment={true}
+            pendingQuote="引用正文"
+            onCreateCommentWithMark={async () => {}}
+            activeTab="comments"
+          />,
+        );
+        expect(quoteHtml).toContain('发布批注');
+        expect(quoteHtml).not.toContain('发布讨论');
+
+        const readOnlyQuoteHtml = renderToStaticMarkup(
+          <DocumentOutline
+            editor={null}
+            isOpen={true}
+            docId={docId}
+            canEdit={false}
+            canComment={true}
+            pendingQuote="引用正文"
+            activeTab="comments"
+          />,
+        );
+        expect(readOnlyQuoteHtml).not.toContain('发布批注');
+        expect(readOnlyQuoteHtml).not.toContain('发布讨论');
+        expect(readOnlyQuoteHtml).toContain('当前文档不可编辑或已定稿锁定，无法添加锚点批注。');
 
         const noCommentHtml = renderToStaticMarkup(
           <DocumentOutline
@@ -389,6 +438,8 @@ describe('DocumentOutline System Unit Tests', () => {
           />,
         );
         expect(noCommentHtml).not.toContain('发布讨论');
+        expect(noCommentHtml).not.toContain('发布批注');
+        expect(noCommentHtml).not.toContain('即可添加锚点批注');
       } finally {
         delete (kbStore as any).comments[docId];
       }

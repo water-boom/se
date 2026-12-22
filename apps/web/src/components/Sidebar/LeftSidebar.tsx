@@ -5,7 +5,6 @@ import {
   Search,
   Settings,
   Trash2,
-  Users,
   ChevronDown,
   Check,
   FolderOpen,
@@ -137,6 +136,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   isResizing,
   activeWorkspace,
   allWorkspaces,
+  wsDropdownOpen,
   selectedDocId,
   activeView,
   isCreatingDoc,
@@ -150,6 +150,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   trashCount,
   currentUser,
   onCloseSidebar,
+  onToggleWsDropdown,
   onSelectWorkspace,
   onOpenNewWorkspace,
   onOpenSettings,
@@ -198,8 +199,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     return () => mq.removeEventListener("change", syncViewport);
   }, []);
 
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [showWritableOnly, setShowWritableOnly] = useState(false);
+
+  useEffect(() => {
+    if (!wsDropdownOpen) setShowWritableOnly(false);
+  }, [wsDropdownOpen]);
 
   const isMobileDrawerOpen = isMobileViewport && isOpen;
 
@@ -360,7 +364,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             type="button"
             onClick={() => {
               setShowWritableOnly(true);
-              setWorkspaceMenuOpen(true);
+              if (!wsDropdownOpen) onToggleWsDropdown();
             }}
             className="nt-focus mt-0.5 min-h-7 rounded-md text-left font-medium text-accent hover:underline"
           >
@@ -442,9 +446,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               className="grid shrink-0 gap-1 px-2.5 pb-2 pt-2.5"
             >
               <DropdownMenu
-                open={workspaceMenuOpen}
+                open={wsDropdownOpen}
                 onOpenChange={(open) => {
-                  setWorkspaceMenuOpen(open);
+                  if (open !== wsDropdownOpen) onToggleWsDropdown();
                   if (!open) setShowWritableOnly(false);
                 }}
               >
@@ -530,34 +534,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         <FolderPlus size={14} aria-hidden="true" />
                         新建工作空间
                       </DropdownMenuItem>
-                      {activeWorkspace && (
-                        <>
-                          <DropdownMenuItem
-                            onSelect={() =>
-                              openFromRail(() => onOpenSettings("members"))
-                            }
-                          >
-                            <Users
-                              size={14}
-                              className="text-ink-muted"
-                              aria-hidden="true"
-                            />
-                            成员与权限矩阵
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() =>
-                              openFromRail(() => onOpenSettings("general"))
-                            }
-                          >
-                            <Settings
-                              size={14}
-                              className="text-ink-muted"
-                              aria-hidden="true"
-                            />
-                            工作空间设置
-                          </DropdownMenuItem>
-                        </>
-                      )}
                     </>
                   )}
                 </DropdownMenuContent>

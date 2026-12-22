@@ -276,7 +276,7 @@ describe('workspace URL sync & one-time modal/tab deep-link (Bug 6)', () => {
     });
     expect(parseWorkspaceModalIntent('?modal=audit', 'doc-1')).toEqual({
       target: 'drawer',
-      drawer: 'audit',
+      drawer: 'history',
     });
     expect(parseWorkspaceModalIntent('?modal=attachments', 'doc-1')).toEqual({
       target: 'drawer',

@@ -36,6 +36,13 @@ describe('child creation is a separate workspace permission', () => {
     expect(gallery).toContain('已存在的授权子页');
     expect(gallery).not.toMatch(/新建子章节|模板新建/);
 
+    const writer = renderToStaticMarkup(
+      <SubpageGallery docId={base.id} canCreateSubpages onOpenTemplates={() => {}} />,
+    );
+    expect(writer).toContain('新建子章节');
+    expect(writer).toContain('模板新建');
+    expect(writer).not.toMatch(/新建下级子章节|从模板新建子章节/);
+
     const lineage = renderToStaticMarkup(
       <DocumentOutline docId={base.id} editor={null} isOpen activeTab="info"
         effectivePermission={DocPermission.EDIT} canEdit canCreateSubpages={false} onCreateSubpage={() => {}} />,
@@ -45,17 +52,15 @@ describe('child creation is a separate workspace permission', () => {
     expect(lineage).not.toContain('新建子页面');
   });
 
-  it('does not show creation actions on an empty child list unless permitted', () => {
+  it('hides the empty child-directory footer completely even when creation is permitted', () => {
     vi.spyOn(kbStore, 'findDoc').mockImplementation(id => id === base.id ? base : null);
     expect(renderToStaticMarkup(
       <SubpageGallery docId={base.id} canCreateSubpages={false} onOpenTemplates={() => {}} />,
     )).toBe('');
 
-    const writer = renderToStaticMarkup(
+    expect(renderToStaticMarkup(
       <SubpageGallery docId={base.id} canCreateSubpages onOpenTemplates={() => {}} />,
-    );
-    expect(writer).toContain('新建下级子章节');
-    expect(writer).toContain('从模板新建子章节');
+    )).toBe('');
   });
 
   it('requires a writable unlocked parent independently of workspace creation eligibility', () => {
@@ -75,7 +80,9 @@ describe('child creation is a separate workspace permission', () => {
       canViewHistory: true, canCreateSnapshot: true, canCreateSubpages: false, effectivePermission: DocPermission.EDIT };
     const comments = renderToStaticMarkup(<DocumentOutline {...common} activeTab="comments" />);
     const history = renderToStaticMarkup(<DocumentOutline {...common} activeTab="history" />);
-    expect(comments).toContain('发布讨论');
+    expect(comments).toContain('本页批注');
+    expect(comments).toContain('在正文划选文字并点击「批注」，即可添加锚点批注。');
+    expect(comments).not.toContain('发布讨论');
     expect(history).toContain('打点里程碑');
     expect(history).not.toContain('disabled=""');
   });

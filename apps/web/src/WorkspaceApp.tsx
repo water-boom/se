@@ -11,6 +11,7 @@ import { TrashModal } from './components/Modals/TrashModal';
 import { SettingsModal } from './components/Settings/SettingsModal';
 import { AppStatus } from './components/Layout/AppStatus';
 import { canRestoreFocus } from './components/Layout/workspaceChrome';
+import { ThemeLampSwitch } from './components/Layout/ThemeLampSwitch';
 import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
 import { WorkspaceFilesView } from './components/Files/WorkspaceFilesView';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
@@ -466,13 +467,12 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             onToggleFavorite={() => handleToggleFavorite(selectedDocId)}
             onTitleChange={(newTitle) => handleRenameDoc(selectedDocId, newTitle)}
             onOpenShare={() => openOverlay({ kind: 'share' })}
-            onOpenVersions={(versionId?: string | null, showDiff?: boolean) =>
-              openDrawer('versions', { versionId, showDiff })
+            onOpenVersions={(versionId?: string | null, showDiff?: boolean, create?: boolean) =>
+              openDrawer('versions', { versionId, showDiff, create })
             }
             onOpenComments={() => toggleDocumentDrawer('comments')}
             inspectorDrawer={getInspectorTab(activeDrawer)}
             onInspectorDrawerChange={openDrawer}
-            onOpenAudit={() => toggleDocumentDrawer('audit')}
             onOpenAttachments={() => toggleDocumentDrawer('attachments')}
             onAttachmentsUploaded={(hasStandaloneFiles) => {
               setAttachmentListRevision((revision) => revision + 1);
@@ -483,7 +483,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             canCreateDocuments={canCreateDocuments}
             onCreateSubpage={canCreateDocuments ? () => handleAddDoc(selectedDocId) : undefined}
             onDuplicateDoc={() => void handleDuplicateDoc(selectedDocId)}
-            commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.isResolved).length}
+            commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.parentId && Boolean(c.anchorMarkId) && !c.isResolved).length}
             onSelectDoc={navigateToDoc}
             onNavigateHome={() => navigateToDoc('')}
             onOpenTemplates={(parentId = null) => openOverlay({ kind: 'templates', parentId })}
@@ -515,6 +515,8 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
           />
         )}
       </main>
+
+      <ThemeLampSwitch hidden={Boolean(activeDrawer)} />
 
       <SearchModal
         isOpen={overlay?.kind === 'search'}

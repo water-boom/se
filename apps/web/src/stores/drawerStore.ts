@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 export type InspectorTab = 'outline' | 'comments' | 'history' | 'info';
-export type RightDrawerTab = InspectorTab | 'versions' | 'audit' | 'attachments' | null;
+export type RightDrawerTab = InspectorTab | 'versions' | 'attachments' | null;
 
 export function getInspectorTab(tab: RightDrawerTab): InspectorTab | null {
   if (tab === 'outline' || tab === 'comments' || tab === 'history' || tab === 'info') return tab;
@@ -11,6 +11,7 @@ export function getInspectorTab(tab: RightDrawerTab): InspectorTab | null {
 export interface VersionDrawerFocus {
   versionId?: string | null;
   showDiff?: boolean;
+  create?: boolean;
 }
 
 class DrawerStore {

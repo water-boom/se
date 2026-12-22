@@ -57,6 +57,32 @@ export function useInlineComments({
     return () => window.removeEventListener('click', handleClickOutside);
   }, []);
 
+  // Keep rendered anchor marks in sync with the active comment thread,
+  // including after document or comment updates re-render mark DOM nodes.
+  useEffect(() => {
+    const syncActiveMarks = () => {
+      const root = editor && !editor.isDestroyed ? editor.view.dom : document;
+      const marks = Array.from(root.querySelectorAll<HTMLElement>('.syncnote-comment-mark'));
+      for (const mark of marks) {
+        const matchesActiveState = Boolean(
+          activeCommentId && mark.getAttribute('data-comment-id') === activeCommentId,
+        );
+        const isFlashing =
+          mark.classList.contains('nt-comment-flash') ||
+          mark.getAttribute('data-comment-flash') === 'true';
+        mark.classList.toggle('active', matchesActiveState || isFlashing);
+        if (matchesActiveState) mark.setAttribute('data-comment-active', 'true');
+        else mark.removeAttribute('data-comment-active');
+      }
+    };
+    syncActiveMarks();
+    if (!editor || editor.isDestroyed) return;
+    editor.on('update', syncActiveMarks);
+    return () => {
+      editor.off('update', syncActiveMarks);
+    };
+  }, [activeCommentId, docComments, editor]);
+
   const openCommentPopoverFromMark = useCallback((markEl: HTMLElement): boolean => {
     const commentId = markEl.getAttribute('data-comment-id');
     if (!commentId) return false;
@@ -93,12 +119,11 @@ export function useInlineComments({
         from < to &&
         editor.state.doc.textBetween(from, to, ' ') === text;
       if (isEditorReadOnly || !selectionStillMatches) {
-        const payload = `> ${text}\n\n${trimmed}`;
-        const created = await kbStore.addComment(docId, payload);
-        setDocComments((prev) => (prev.some((c) => c.id === created.id) ? prev : [...prev, created]));
-        setSelectedCommentRange(null);
-        if (!selectionStillMatches) toast.info('所选正文已变化，引用已保留为文字。');
-        return;
+        throw new Error(
+          isEditorReadOnly
+            ? '当前文档不可编辑，无法添加锚点批注。'
+            : '所选正文已变化，请重新划选文字后再添加批注。',
+        );
       }
 
       const anchorMarkId = `comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;

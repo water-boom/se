@@ -1,5 +1,5 @@
 import React from 'react';
-import { PanelRight, MessageSquare, Share2, Paperclip, Search } from 'lucide-react';
+import { PanelRight, MessageSquare, Share2, Paperclip, Search, Focus } from 'lucide-react';
 import { toast } from 'sonner';
 import { BreadcrumbItem, LockState } from '../../services/knowledgeBaseStore';
 import type { CollabUser } from './hooks/useCollabConnection';
@@ -79,13 +79,12 @@ export interface EditorHeaderProps {
   onToggleFormattingBar: () => void;
   onToggleFullWidth: () => void;
   onToggleFocusMode?: () => void;
-  onToggleTheme: () => void;
+  onToggleTheme?: () => void;
   onToggleOutline: () => void;
   onToggleExportMenu?: (e: React.MouseEvent) => void;
   onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
   onCloseExportMenu?: () => void;
   onToggleMoreMenu?: (e: React.MouseEvent) => void;
-  onOpenAudit?: () => void;
   onOpenAttachments?: () => void;
   onTriggerImportMarkdown: () => void;
   onCloseMoreMenu?: () => void;
@@ -103,7 +102,6 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
     isFullWidth,
     showFormattingBar,
     isOutlineOpen,
-    resolvedTheme,
     isConnected,
     isSynced,
     isSaving,
@@ -145,15 +143,11 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
     onOpenShare,
     onToggleFavorite,
     onOpenComments,
-    onDiscussSelection,
-    onOpenVersions,
     onToggleFormattingBar,
     onToggleFullWidth,
     onToggleFocusMode,
-    onToggleTheme,
     onToggleOutline,
     onExport,
-    onOpenAudit,
     onOpenAttachments,
     onTriggerImportMarkdown,
   } = props;
@@ -211,13 +205,13 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
             size="sm"
             onClick={onOpenComments}
             className="noter-docbar-control noter-discussion-trigger"
-            aria-label="本页讨论"
+            aria-label="本页批注"
             aria-expanded={commentsOpen}
             aria-controls={commentsOpen ? 'noter-doc-context' : undefined}
-            title={commentCount ? `本页讨论 · ${commentCount} 条待处理` : '本页讨论'}
+            title={commentCount ? `本页批注 · ${commentCount} 条未解决批注` : '本页批注'}
           >
             <MessageSquare size={16} aria-hidden="true" />
-            <span className="noter-docbar-label">讨论</span>
+            <span className="noter-docbar-label">批注</span>
             {Boolean(commentCount) && (
               <span className="noter-docbar-count" aria-hidden="true">
                 {commentCount! > 99 ? '99+' : commentCount}
@@ -226,7 +220,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
           </Button>
         )}
         {onOpenAttachments && (
-          <Button type="button" variant="ghost" size="sm" onClick={onOpenAttachments} aria-label="文档附件资产" className="noter-docbar-control noter-docbar-extra" title="查看与下载附件">
+          <Button type="button" variant="ghost" size="sm" onClick={onOpenAttachments} aria-label="文档附件资产" className="noter-docbar-control" title="查看与下载附件">
             <Paperclip size={15} aria-hidden="true" />
           </Button>
         )}
@@ -239,13 +233,24 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
         <Button type="button" variant="ghost" size="icon" onClick={onToggleOutline} aria-label="上下文检查器" aria-expanded={isOutlineOpen} className="noter-docbar-control noter-docbar-extra" title="本页大纲与信息">
           <PanelRight size={16} aria-hidden="true" />
         </Button>
+        {onToggleFocusMode && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onToggleFocusMode}
+            aria-label={isFocusMode ? '退出专注模式' : '进入专注模式'}
+            aria-pressed={isFocusMode}
+            className="noter-docbar-control"
+            title={isFocusMode ? '退出专注模式 (Ctrl+.)' : '进入专注模式 (Ctrl+.)'}
+          >
+            <Focus size={16} aria-hidden="true" />
+          </Button>
+        )}
         <EditorMoreMenu
           moreButtonRef={moreButtonRef}
-          ancestorPages={ancestorPages}
-          isFocusMode={isFocusMode}
           isFullWidth={isFullWidth}
           showFormattingBar={showFormattingBar}
-          resolvedTheme={resolvedTheme}
           isLocked={isLocked}
           canUnlock={canUnlock}
           canViewHistory={canViewHistory}
@@ -254,15 +259,8 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
           readFirstEnabled={readFirstEnabled}
           canSaveAsTemplate={canSaveAsTemplate}
           canDuplicate={canDuplicate}
-          onToggleOutline={onToggleOutline}
-          onOpenSearch={onOpenSearch}
-          onNavigateHome={onNavigateHome}
-          onSelectDoc={onSelectDoc}
           onReadFirstPreferenceChange={onReadFirstPreferenceChange}
           onToggleFullWidth={onToggleFullWidth}
-          onToggleFocusMode={onToggleFocusMode}
-          onToggleTheme={onToggleTheme}
-          onDiscussSelection={onDiscussSelection}
           onToggleLockPopover={onToggleLockPopover}
           onUnlock={onUnlock}
           onToggleFavorite={onToggleFavorite}
@@ -272,9 +270,6 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
           onOpenSaveAsTemplate={onOpenSaveAsTemplate}
           onExport={onExport}
           onTriggerImportMarkdown={onTriggerImportMarkdown}
-          onOpenVersions={onOpenVersions}
-          onOpenAudit={onOpenAudit}
-          onOpenAttachments={onOpenAttachments}
         />
       </div>
       <EditorLockDialog

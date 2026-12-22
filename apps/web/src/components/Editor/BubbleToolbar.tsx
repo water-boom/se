@@ -8,7 +8,6 @@ import {
   Italic,
   Underline,
   Strikethrough,
-  Highlighter,
   Code,
   SquareCode,
   Quote,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Separator, Tooltip, TooltipTrigger, TooltipContent } from '../ui';
 import { cn } from '../../lib/utils';
+import { HighlightPicker } from './HighlightPicker';
 
 export interface BubbleToolbarProps {
   editor: Editor;
@@ -126,20 +126,7 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
           <TooltipContent>删除线</TooltipContent>
         </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={() => (editor.chain().focus() as any).toggleHighlight().run()}
-              aria-pressed={editor.isActive('highlight')}
-              aria-label="朱砂高亮"
-              className={pillClass(editor.isActive('highlight'))}
-            >
-              <Highlighter size={13} />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>朱砂墨晕高亮</TooltipContent>
-        </Tooltip>
+        <HighlightPicker editor={editor} variant="bubble" />
 
         <Tooltip>
           <TooltipTrigger asChild>

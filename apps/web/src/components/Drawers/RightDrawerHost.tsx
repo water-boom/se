@@ -1,7 +1,6 @@
 import React from 'react';
 import { getInspectorTab, RightDrawerTab, VersionDrawerFocus } from '../../stores/drawerStore';
 import { VersionDrawer } from '../Modals/VersionDrawer';
-import { DocAuditDrawer } from './DocAuditDrawer';
 import { DocAttachmentsDrawer } from './DocAttachmentsDrawer';
 
 export interface RightDrawerHostProps {
@@ -42,17 +41,9 @@ export const RightDrawerHost: React.FC<RightDrawerHostProps> = ({
           isLocked={isLocked}
           initialVersionId={versionFocus?.versionId}
           initialShowDiff={versionFocus?.showDiff}
+          initialCreate={versionFocus?.create}
           onClose={onClose}
           onVersionRestored={onVersionRestored}
-        />
-      )}
-
-      {canViewHistory && (
-        <DocAuditDrawer
-          isOpen={activeDrawer === 'audit'}
-          docId={docId}
-          docTitle={docTitle}
-          onClose={onClose}
         />
       )}
 

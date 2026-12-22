@@ -36,7 +36,7 @@ export function parseSettingsTab(value: string | null): SettingsTab {
     : 'general';
 }
 
-export function getSettingsTabs(workspace: WorkspaceSummary | null): SettingsTab[] {
+export function getSettingsTabs(workspace: WorkspaceSummary | null, isDemoMode = false): SettingsTab[] {
   const personal: SettingsTab[] = ['profile', 'security'];
   if (!workspace) return personal;
   const role = workspace.role;
@@ -46,7 +46,7 @@ export function getSettingsTabs(workspace: WorkspaceSummary | null): SettingsTab
     ...personal, 'general', 'members',
     ...(canEdit ? ['tags' as const] : []),
     'storage',
-    ...(canAdmin ? ['audit' as const] : []),
+    ...(canAdmin && !isDemoMode ? ['audit' as const] : []),
   ];
 }
 
@@ -86,7 +86,7 @@ export function SettingsModal({
   const role = workspace?.role;
   const canAdmin = role === UserRole.ADMIN || role === UserRole.OWNER;
   const canEdit = canAdmin || role === UserRole.EDITOR;
-  const tabs = getSettingsTabs(workspace);
+  const tabs = getSettingsTabs(workspace, kbStore.getIsDemoMode());
   const selected = tabs.includes(activeTab) ? activeTab : workspace ? 'general' : 'profile';
 
   useEffect(() => {

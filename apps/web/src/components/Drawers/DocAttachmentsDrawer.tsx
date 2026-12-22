@@ -171,55 +171,52 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
           </p>
         )}
 
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--nt-line)] bg-[var(--nt-surface)] px-4 py-2.5 text-xs">
-          {isOfflineMode ? (
-            <span className="flex items-center gap-1.5 text-[11px] text-[var(--nt-muted)]">
-              <Paperclip size={12} className="shrink-0 text-[var(--nt-subtle)]" aria-hidden="true" />
-              <span>当前为本地离线体验模式，启动后端服务后可上传与管理文档附件</span>
-            </span>
-          ) : canEdit && !isLocked ? (
-            <>
-              <span className="text-[11px] text-[var(--nt-muted)]">
-                支持将文档资料、PDF、压缩包或图片直接挂载到当前页面
+        {!isOfflineMode && (
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--nt-line)] bg-[var(--nt-surface)] px-4 py-2.5 text-xs">
+            {canEdit && !isLocked ? (
+              <>
+                <span className="text-[11px] text-[var(--nt-muted)]">
+                  支持将文档资料、PDF、压缩包或图片直接挂载到当前页面
+                </span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  aria-label="选择要上传的附件文件"
+                  className="hidden"
+                  onChange={(e) => void handleUploadFiles(e.target.files)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="accent"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px]"
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2 size={12} className="animate-spin" />
+                      <span>上传中…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={12} />
+                      <span>上传文件</span>
+                    </>
+                  )}
+                </Button>
+              </>
+            ) : (
+              <span className="flex items-center gap-1.5 text-[11px] text-[var(--nt-muted)]">
+                <Lock size={12} className="shrink-0 text-[var(--nt-subtle)]" aria-hidden="true" />
+                <span>
+                  {isLocked ? '当前文档已定稿锁定，附件仅支持下载查看' : '当前为只读权限，仅支持下载附件'}
+                </span>
               </span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                aria-label="选择要上传的附件文件"
-                className="hidden"
-                onChange={(e) => void handleUploadFiles(e.target.files)}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="accent"
-                disabled={uploading}
-                onClick={() => fileInputRef.current?.click()}
-                className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px]"
-              >
-                {uploading ? (
-                  <>
-                    <Loader2 size={12} className="animate-spin" />
-                    <span>上传中…</span>
-                  </>
-                ) : (
-                  <>
-                    <Upload size={12} />
-                    <span>上传文件</span>
-                  </>
-                )}
-              </Button>
-            </>
-          ) : (
-            <span className="flex items-center gap-1.5 text-[11px] text-[var(--nt-muted)]">
-              <Lock size={12} className="shrink-0 text-[var(--nt-subtle)]" aria-hidden="true" />
-              <span>
-                {isLocked ? '当前文档已定稿锁定，附件仅支持下载查看' : '当前为只读权限，仅支持下载附件'}
-              </span>
-            </span>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[var(--nt-canvas)]">
           {isOfflineMode ? (

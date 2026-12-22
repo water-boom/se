@@ -1,11 +1,11 @@
 import React from 'react';
 import { Editor } from '@tiptap/react';
+import { HighlightPicker } from './HighlightPicker';
 import {
   Bold,
   Italic,
   Underline,
   Strikethrough,
-  Highlighter,
   Code,
   Heading1,
   Heading2,
@@ -126,18 +126,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
             >
               <Strikethrough size={15} />
             </button>
-            <button
-              type="button"
-              onClick={() => (editor.chain().focus() as any).toggleHighlight().run()}
-              aria-pressed={editor.isActive('highlight')}
-              aria-label="荧光高亮"
-              title="荧光高亮"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('highlight') ? activeBtn : idleBtn
-              }`}
-            >
-              <Highlighter size={15} />
-            </button>
+            <HighlightPicker editor={editor} variant="toolbar" />
             <button
               type="button"
               onClick={() => editor.chain().focus().toggleCode().run()}

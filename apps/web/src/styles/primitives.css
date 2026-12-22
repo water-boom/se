@@ -161,16 +161,16 @@ input[type="time"]:hover::-webkit-calendar-picker-indicator {
 /* Comment Anchor Jump Highlight Animation */
 @keyframes nt-comment-flash-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(var(--nt-accent-rgb), 0.36);
-    background-color: var(--nt-accent-soft);
+    box-shadow: 0 0 0 0 rgb(var(--nt-comment-glow-rgb) / 0.38);
+    background-color: var(--nt-comment-wash-strong);
   }
   45% {
-    box-shadow: 0 0 0 4px rgba(var(--nt-accent-rgb), 0.16);
-    background-color: var(--nt-accent-soft);
+    box-shadow: 0 0 0 4px rgb(var(--nt-comment-glow-rgb) / 0.18);
+    background-color: var(--nt-comment-wash-strong);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(var(--nt-accent-rgb), 0);
-    background-color: transparent;
+    box-shadow: 0 0 0 0 rgb(var(--nt-comment-glow-rgb) / 0);
+    background-color: var(--nt-comment-wash);
   }
 }
 
@@ -181,7 +181,7 @@ input[type="time"]:hover::-webkit-calendar-picker-indicator {
 @media (prefers-reduced-motion: reduce) {
   .nt-comment-flash {
     animation: none;
-    outline: 2px solid var(--nt-accent-border);
+    outline: 2px solid var(--nt-comment-line);
     outline-offset: 2px;
   }
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef, useId } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { InspectorTab } from '../../stores/drawerStore';
 import { Editor } from '@tiptap/react';
 import {
@@ -9,39 +9,33 @@ import {
   ChevronRight,
   BookOpen,
   ChevronsUpDown,
-  MessageSquare,
-  Check,
-  RotateCcw,
-  Trash2,
   Download,
   Eye,
   Lock,
   Shield,
-  Send,
   GitCommitHorizontal,
   GitCompare,
   Plus,
   FolderTree,
   ArrowUpLeft,
-  ExternalLink,
 } from 'lucide-react';
 import {
   AuditLogDto,
   CommentDto,
   DocPermission,
   DocumentVersionDetail,
-  canResolveComment,
   isAtLeastEdit,
 } from '@syncnote/shared';
 import { toast } from 'sonner';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { DocEmblemIcon } from '../Editor/emblems';
-import { scrollToCommentAnchorElement, splitQuoteAndBody } from '../Editor/commentHelpers';
+import { DocumentQASection } from '../Editor/DocumentQASection';
+import { getAuditActionLabel } from '../Settings/tabs/AuditLogConsole';
+import { isAnchoredTopLevelComment, scrollToCommentAnchorElement } from '../Editor/commentHelpers';
 import {
   Button,
   Badge,
-  Input,
   Switch,
   ScrollArea,
   Tabs,
@@ -51,13 +45,12 @@ import {
   Tooltip,
   TooltipTrigger,
   TooltipContent,
-  ConfirmDialog,
   Dialog,
   SheetContent,
   DialogTitle,
   DialogDescription,
 } from '../ui';
-import { cn, formatAvatarInitials } from '../../lib/utils';
+import { cn } from '../../lib/utils';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 
 export interface OutlineHeading {
@@ -168,28 +161,13 @@ export interface DocumentOutlineProps {
   onCreateSubpage?: () => void | Promise<void>;
   onSelectDoc?: (docId: string) => void;
   onNavigateHome?: () => void;
-  onOpenVersionSheet?: (versionId?: string | null, showDiff?: boolean) => void;
+  onOpenVersionSheet?: (versionId?: string | null, showDiff?: boolean, create?: boolean) => void;
   showPageOutline?: boolean;
   onOpen?: () => void;
   onClose?: () => void;
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
   className?: string;
 }
-
-const AUDIT_ACTION_LABELS: Record<string, string> = {
-  DOC_CREATE: '创建文稿',
-  DOC_TITLE_UPDATE: '更新标题',
-  DOC_META_UPDATE: '更新图标/封面',
-  DOC_MOVE: '调整目录层级',
-  DOC_LOCK: '定稿锁定',
-  DOC_UNLOCK: '解除定稿',
-  DOC_FORCE_UNLOCK: '管理员强制解锁',
-  VERSION_CREATE: '创建里程碑快照',
-  VERSION_RESTORE: '恢复历史版本',
-  ACL_CHANGE: '更新受限权限',
-  SHARE_CREATE: '生成外链分享',
-  SHARE_REVOKE: '撤销外链分享',
-};
 
 function formatDateTime(iso?: string | null): string {
   if (!iso) return '刚刚';
@@ -284,12 +262,6 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const [comments, setComments] = useState<CommentDto[]>(() =>
     docId ? kbStore.getComments(docId) : [],
   );
-  const [commentFilter, setCommentFilter] = useState<'open' | 'resolved'>('open');
-  const [commentDraft, setCommentDraft] = useState('');
-  const [commentBusy, setCommentBusy] = useState(false);
-  const [replyingToId, setReplyingToId] = useState<string | null>(null);
-  const [replyDraft, setReplyDraft] = useState('');
-  const commentInputId = useId();
   const [commentSync, setCommentSync] = useState<'idle' | 'loading' | 'error'>('idle');
   const [commentFetchAttempt, retryCommentFetch] = useState(0);
   const [contextOverlay, setContextOverlay] = useState(false);
@@ -319,7 +291,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     // Let subsequent modal navigation own focus rather than moving behind its overlay.
     if (document.activeElement?.closest('[role="dialog"]')) return;
     const fallback = activeTab === 'comments'
-      ? 'button[aria-label="本页讨论"]'
+      ? 'button[aria-label="本页批注"]'
       : 'button[aria-label="上下文检查器"], button[aria-label="更多文稿操作"]';
     const previous = dialogOpenedFrom.current;
     const origin = previous?.isConnected && previous !== document.body && previous.getClientRects().length ? previous : null;
@@ -327,8 +299,6 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       .find((element) => element.getClientRects().length > 0);
     (origin || trigger)?.focus({ preventScroll: true });
   };
-
-  const replyInputId = useId();
 
   const effectivePerm =
     effectivePermission ??
@@ -345,10 +315,6 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const [versions, setVersions] = useState<DocumentVersionDetail[]>(() =>
     docId ? kbStore.getVersions(docId) : [],
   );
-  const [creatingSnapshot, setCreatingSnapshot] = useState(false);
-  const [snapshotNote, setSnapshotNote] = useState('');
-  const [historyBusy, setHistoryBusy] = useState(false);
-  const [confirmRestoreVer, setConfirmRestoreVer] = useState<DocumentVersionDetail | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
 
   const [parentDoc, setParentDoc] = useState<ExtendedDocNode | null>(() =>
@@ -382,7 +348,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
         void kbStore.loadVersions(docId).catch(() => {});
         void apiClient
           .getDocumentAuditLogs(docId)
-          .then((list) => setAuditLogs(list.slice(0, 12)))
+          .then((list) => setAuditLogs(list))
           .catch(() => {});
       }
     }
@@ -410,7 +376,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
             kbStore.loadVersions(docId),
             apiClient.getDocumentAuditLogs(docId),
           ]);
-          if (!disposed) setAuditLogs(logs.slice(0, 12));
+          if (!disposed) setAuditLogs(logs);
         }
       } catch {
         if (!disposed && activeTab === 'comments') setCommentSync('error');
@@ -580,59 +546,42 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const charCount = editor?.state?.doc?.textContent?.length || 0;
   const estimatedReadTime = Math.max(1, Math.ceil(charCount / 350));
 
-  const openCommentsCount = useMemo(
-    () => comments.filter((c) => !c.parentId && !c.isResolved).length,
+  const anchoredComments = useMemo(
+    () => comments.filter((c) => isAnchoredTopLevelComment(c)),
     [comments],
   );
-  const visibleComments = useMemo(
-    () =>
-      comments.filter((c) => !c.parentId && (commentFilter === 'open' ? !c.isResolved : Boolean(c.isResolved))),
-    [comments, commentFilter],
+  const openCommentsCount = useMemo(
+    () => anchoredComments.filter((c) => !c.isResolved).length,
+    [anchoredComments],
   );
-
-  const handleSubmitComment = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const content = commentDraft.trim();
-    if (!content || !docId || commentBusy || !allowComment) return;
-    setCommentBusy(true);
-    try {
-      if (pendingQuote && onCreateCommentWithMark && canEdit) {
-        await onCreateCommentWithMark(content);
-      } else {
-        const payload = pendingQuote ? `> ${pendingQuote}\n\n${content}` : content;
-        await kbStore.addComment(docId, payload);
-      }
-      setComments([...kbStore.getComments(docId)]);
-      setCommentDraft('');
-      onClearPendingQuote?.();
-      if (commentFilter !== 'open') setCommentFilter('open');
-    } catch (err) {
-      toast.error(`发表批注失败：${formatApiErrorMessage(err, '请稍后重试')}`);
-    } finally {
-      setCommentBusy(false);
+  const canCreateAnchored = Boolean(
+    docId && pendingQuote && canEdit && !isLocked && onCreateCommentWithMark,
+  );
+  const handleCreateComment = async (content: string) => {
+    if (!docId || !pendingQuote) return;
+    if (!canEdit || isLocked || !onCreateCommentWithMark) {
+      throw new Error(
+        isLocked ? '文档已定稿锁定，无法添加锚点批注。' : '当前为只读状态，无法添加锚点批注。',
+      );
     }
+    await onCreateCommentWithMark(content);
+    setComments([...kbStore.getComments(docId)]);
+    onClearPendingQuote?.();
   };
 
-  const handleAddReply = async (e: React.FormEvent, parentId: string) => {
-    e.preventDefault();
-    const content = replyDraft.trim();
-    if (!content || !docId || commentBusy || !allowComment) return;
-    setCommentBusy(true);
+  const handleAddReply = async (parentId: string, content: string) => {
+    if (!docId) return;
     try {
       await kbStore.addReply(docId, parentId, content);
       setComments([...kbStore.getComments(docId)]);
-      setReplyDraft('');
-      setReplyingToId(null);
     } catch (err) {
       toast.error(`发送回复失败：${formatApiErrorMessage(err, '请稍后重试')}`);
-    } finally {
-      setCommentBusy(false);
+      throw err;
     }
   };
 
   const handleToggleResolve = async (commentId: string) => {
-    if (!docId || commentBusy) return;
-    setCommentBusy(true);
+    if (!docId) return;
     try {
       if (onToggleResolveComment) {
         await onToggleResolveComment(commentId);
@@ -652,14 +601,11 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       setComments([...kbStore.getComments(docId)]);
     } catch (err) {
       toast.error(`更新批注状态失败：${formatApiErrorMessage(err, '请稍后重试')}`);
-    } finally {
-      setCommentBusy(false);
     }
   };
 
   const handleDeleteComment = async (commentId: string, anchorMarkId?: string | null) => {
-    if (!docId || commentBusy) return;
-    setCommentBusy(true);
+    if (!docId) return;
     try {
       if (onDeleteComment) {
         await onDeleteComment(commentId, anchorMarkId);
@@ -677,44 +623,6 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       toast.success('已删除批注');
     } catch (err) {
       toast.error(`删除批注失败：${formatApiErrorMessage(err, '请稍后重试')}`);
-    } finally {
-      setCommentBusy(false);
-    }
-  };
-
-  const handleCreateSnapshot = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!docId || !allowSnapshot || !snapshotNote.trim() || historyBusy) return;
-    setHistoryBusy(true);
-    try {
-      await kbStore.createVersion(docId, snapshotNote.trim());
-      setVersions([...kbStore.getVersions(docId)]);
-      setSnapshotNote('');
-      setCreatingSnapshot(false);
-      toast.success('已记录历史版本里程碑');
-    } catch (err) {
-      toast.error(`创建快照失败：${err instanceof Error ? err.message : '请稍后重试'}`);
-    } finally {
-      setHistoryBusy(false);
-    }
-  };
-
-  const handleQuickRestore = (ver: DocumentVersionDetail) => {
-    if (!docId || historyBusy) return;
-    setConfirmRestoreVer(ver);
-  };
-
-  const executeQuickRestore = async (ver: DocumentVersionDetail) => {
-    if (!docId || historyBusy) return;
-    setHistoryBusy(true);
-    try {
-      await kbStore.restoreVersion(docId, ver.id);
-      setVersions([...kbStore.getVersions(docId)]);
-      toast.success(`已前向恢复至 V${ver.versionNum}`);
-    } catch (err) {
-      toast.error(`恢复版本失败：${formatApiErrorMessage(err, '请稍后重试')}`);
-    } finally {
-      setHistoryBusy(false);
     }
   };
 
@@ -857,7 +765,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
         id="noter-doc-context"
         ref={contextRef}
         role={activeTab === 'outline' ? 'navigation' : 'complementary'}
-        aria-label={activeTab === 'outline' ? '文档大纲导航' : activeTab === 'comments' ? '本页讨论' : '文档上下文'}
+        aria-label={activeTab === 'outline' ? '文档大纲导航' : activeTab === 'comments' ? '本页批注' : '文档上下文'}
         className={cn('sn-document-outline noter-doc-context z-20 flex h-full shrink-0 flex-col border-l border-line', className)}
         style={{ '--sn-inspector-width': `${inspectorWidth}px` } as React.CSSProperties}
         onKeyDown={(event) => {
@@ -913,7 +821,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-ink">
-                {activeTab === 'comments' ? '本页讨论' : '文档上下文'}
+                {activeTab === 'comments' ? '本页批注' : '文档上下文'}
               </h2>
               {activeTab === 'comments' && (
                 <p className="mt-1 line-clamp-2 break-words text-xs text-ink-muted" title={pageTitle}>
@@ -945,7 +853,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
           <TabsList className={cn('grid w-full', canViewHistory ? 'grid-cols-4' : 'grid-cols-3')}>
             <TabsTrigger value="outline">大纲</TabsTrigger>
             <TabsTrigger value="comments">
-              讨论
+              批注
               {openCommentsCount > 0 && (
                 <span className="font-mono-tabular text-[10px] text-accent">
                   ({openCommentsCount})
@@ -1089,236 +997,40 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
         </TabsContent>
 
         <TabsContent value="comments" className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2">
-            <div role="group" aria-label="讨论状态" className="inline-flex gap-1">
-              <Button type="button" variant={commentFilter === 'open' ? 'subtle' : 'ghost'} size="sm"
-                aria-pressed={commentFilter === 'open'} className="noter-comment-action"
-                onClick={() => setCommentFilter('open')}>待处理</Button>
-              <Button type="button" variant={commentFilter === 'resolved' ? 'subtle' : 'ghost'} size="sm"
-                aria-pressed={commentFilter === 'resolved'} className="noter-comment-action"
-                onClick={() => setCommentFilter('resolved')}>已解决</Button>
-            </div>
-            {commentSync === 'idle' && <span className="text-xs text-ink-muted">{visibleComments.length} 条</span>}
-          </div>
           {commentSync === 'error' && (
             <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2 text-xs text-ink-muted">
-              <p role="status">{comments.length ? '暂未刷新，已显示此前加载的讨论。' : '暂时无法读取讨论。'}</p>
+              <p role="status">{anchoredComments.length ? '暂未刷新，已显示此前加载的批注。' : '暂时无法读取批注。'}</p>
               <Button type="button" variant="ghost" size="sm" onClick={() => retryCommentFetch((attempt) => attempt + 1)}>重试</Button>
             </div>
           )}
-
           <ScrollArea className="min-h-0 flex-1">
-            <div className="px-3.5">
-              {visibleComments.length === 0 ? (
-                <div className="px-3 py-8 text-center text-sm text-ink-muted">
-                  {commentSync === 'loading' ? <p role="status">正在读取本页讨论…</p> : commentSync === 'idle' && (
-                    <>
-                      <MessageSquare size={18} className="mx-auto mb-2" aria-hidden="true" />
-                      <p className="font-medium text-ink">{commentFilter === 'open' ? '暂无待处理讨论' : '暂无已解决讨论'}</p>
-                      {allowComment && commentFilter === 'open' && (
-                        <p className="mt-1 text-xs">可在下方提问{canEdit ? '，或在正文划选文字后批注。' : '或记录读后建议。'}</p>
-                      )}
-                    </>
-                  )}
-                </div>
-              ) : (
-                visibleComments.map((c) => {
-                  const isAuthor = Boolean(currentUserId && c.authorId && c.authorId === currentUserId);
-                  const allowResolve = canResolveComment(effectivePerm, isAuthor, false);
-                  const allowDelete = isAtLeastEdit(effectivePerm) || isAuthor;
-                  const { quote, body } = splitQuoteAndBody(c.content);
-
-                  return (
-                    <article key={c.id} className="noter-doc-discussion-thread">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className="font-mono-tabular inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden whitespace-nowrap rounded-full border border-line bg-subtle text-[10.5px] font-semibold leading-none text-ink">
-                            {formatAvatarInitials(c.authorName || c.guestName, '访')}
-                          </span>
-                          <span className="truncate text-xs font-medium text-ink">
-                            {c.authorName || c.guestName || '协作者'}
-                          </span>
-                        </div>
-                        <span className="font-mono-tabular shrink-0 text-[10px] text-ink-subtle">
-                          {formatDateTime(c.createdAt)}
-                        </span>
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
-                        <span>{c.isResolved ? '已解决' : c.replies?.length ? `已回复 · ${c.replies.length} 条` : '待回复'}</span>
-                        {c.anchorMarkId && (
-                          <button type="button" className="rounded px-0.5 text-accent-deep hover:underline"
-                            onClick={() => jumpToDiscussionMark(c.anchorMarkId!)}>
-                            定位原文
-                          </button>
-                        )}
-                      </div>
-                      {quote && (
-                        <blockquote className="mt-2 border-l-2 border-accent pl-2.5 text-[11.5px] italic text-ink-muted">
-                          “{quote}”
-                        </blockquote>
-                      )}
-                      <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink">
-                        {body}
-                      </p>
-
-                      {c.replies && c.replies.length > 0 && (
-                        <div className="mt-2.5 space-y-2 border-l-2 border-line pl-2.5">
-                          {c.replies.map((reply) => (
-                            <div key={reply.id} className="rounded-md bg-subtle px-2.5 py-2 text-xs">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-medium text-ink truncate">
-                                  {reply.authorName || reply.guestName || '协作者'}
-                                </span>
-                                <span className="font-mono-tabular shrink-0 text-[10px] text-ink-subtle">
-                                  {formatDateTime(reply.createdAt)}
-                                </span>
-                              </div>
-                              <p className="mt-1 whitespace-pre-wrap leading-relaxed text-ink-muted">
-                                {reply.content}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {(allowComment || allowResolve || allowDelete) && (
-                        <div className="mt-2.5 flex items-center justify-end gap-1 border-t border-line pt-2">
-                          {allowComment && (
-                            <button
-                              type="button"
-                              aria-expanded={replyingToId === c.id}
-                              disabled={commentBusy}
-                              onClick={() => {
-                                setReplyingToId((prev) => (prev === c.id ? null : c.id));
-                                setReplyDraft('');
-                              }}
-                              className="noter-comment-action inline-flex min-h-7 items-center gap-1 rounded px-2 text-xs font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink"
-                            >
-                              <MessageSquare size={11} />
-                              <span>{replyingToId === c.id ? '收起' : '回复'}</span>
-                            </button>
-                          )}
-                          {allowResolve && (
-                            <button
-                              type="button"
-                              disabled={commentBusy}
-                              onClick={() => void handleToggleResolve(c.id)}
-                              className="noter-comment-action inline-flex min-h-7 items-center gap-1 rounded px-2 text-xs font-medium text-accent-deep transition-colors hover:bg-hover"
-                            >
-                              {c.isResolved ? <RotateCcw size={11} /> : <Check size={11} />}
-                              <span>{c.isResolved ? '重新打开' : '标记解决'}</span>
-                            </button>
-                          )}
-                          {allowDelete && (
-                            <button
-                              type="button"
-                              disabled={commentBusy}
-                              onClick={() => void handleDeleteComment(c.id, c.anchorMarkId)}
-                              className="inline-flex items-center rounded p-1 text-ink-subtle transition-colors hover:bg-[rgb(var(--nt-status-danger-rgb)/0.1)] hover:text-status-danger"
-                              title="删除批注"
-                              aria-label="删除批注"
-                            >
-                              <Trash2 size={11} />
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {allowComment && replyingToId === c.id && (
-                        <form
-                          onSubmit={(e) => void handleAddReply(e, c.id)}
-                          className="mt-2 flex items-center gap-1.5 border-t border-line pt-2"
-                        >
-                          <label htmlFor={`${replyInputId}-${c.id}`} className="sr-only">
-                            回复批注
-                          </label>
-                          <input
-                            id={`${replyInputId}-${c.id}`}
-                            type="text"
-                            value={replyDraft}
-                            onChange={(e) => setReplyDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
-                            }}
-                            placeholder="回复批注..."
-                            className="nt-input flex-1 px-2 py-1 text-xs"
-                          />
-                          <Button
-                            type="submit"
-                            variant="accent"
-                            size="sm"
-                            disabled={!replyDraft.trim() || commentBusy}
-                          >
-                            <Send size={11} />
-                            <span>发送</span>
-                          </Button>
-                        </form>
-                      )}
-                    </article>
-                  );
-                })
-              )}
+            <div className="p-3">
+              <DocumentQASection
+                docId={docId}
+                comments={anchoredComments}
+                effectivePermission={effectivePerm}
+                currentUserId={currentUserId}
+                isLocked={isLocked}
+                canComment={allowComment}
+                embedded
+                canCreate={canCreateAnchored}
+                loading={commentSync === 'loading'}
+                syncError={commentSync === 'error'}
+                pendingQuote={pendingQuote}
+                onClearPendingQuote={onClearPendingQuote}
+                onCreateComment={handleCreateComment}
+                onAddReply={handleAddReply}
+                onToggleResolve={handleToggleResolve}
+                onDeleteComment={handleDeleteComment}
+                onJumpToAnchor={(anchorId) => {
+                  jumpToDiscussionMark(anchorId);
+                }}
+              />
             </div>
           </ScrollArea>
-
-          {/* Bottom Side-by-side Comment Composer */}
-          {allowComment && (
-            <form onSubmit={handleSubmitComment} className="noter-comment-compose shrink-0 space-y-2 border-t border-line px-3.5 py-3">
-              {pendingQuote && (
-                <div className="flex items-start justify-between gap-2 border-l-2 border-accent pl-2.5 text-[11.5px] italic text-ink-muted font-serif-editorial">
-                  <span className="line-clamp-2">“{pendingQuote}”</span>
-                  {onClearPendingQuote && (
-                    <button
-                      type="button"
-                      onClick={onClearPendingQuote}
-                      className="text-ink-subtle hover:text-ink"
-                      title="取消引用"
-                      aria-label="取消引用"
-                    >
-                      <X size={11} />
-                    </button>
-                  )}
-                </div>
-              )}
-              <label htmlFor={commentInputId} className="block text-xs font-semibold text-ink">提问或补充</label>
-              <textarea
-                id={commentInputId}
-                rows={2}
-                value={commentDraft}
-                onChange={(e) => setCommentDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === 'Enter' &&
-                    (e.metaKey || e.ctrlKey) &&
-                    !e.nativeEvent.isComposing &&
-                    e.keyCode !== 229
-                  ) {
-                    e.preventDefault();
-                    void handleSubmitComment();
-                  }
-                }}
-                placeholder="向同事提问，或补充相关信息…"
-                className="w-full resize-none rounded-md border border-line bg-surface p-2.5 text-xs leading-relaxed text-ink placeholder:text-ink-subtle focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent-soft"
-              />
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-ink-muted">仅发布到本页</span>
-                <Button
-                  type="submit"
-                  variant="accent"
-                  size="sm"
-                  className="noter-comment-action"
-                  disabled={!commentDraft.trim() || commentBusy}
-                >
-                  <Send size={11} />
-                  <span>{pendingQuote ? '发布批注' : '发布讨论'}</span>
-                </Button>
-              </div>
-            </form>
-          )}
         </TabsContent>
 
-        {/* TAB 3: GIT-STYLE VERTICAL VERSION TIMELINE + PULL-OUT DIFF */}
+        {/* TAB 3: HISTORY SUMMARY + DOCUMENT AUDIT STREAM (full timeline/diff lives in VersionDrawer) */}
         {canViewHistory && (
           <TabsContent value="history" className="flex min-h-0 flex-1 flex-col">
             <div className="border-b border-line p-3 space-y-2">
@@ -1326,7 +1038,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setCreatingSnapshot((prev) => !prev)}
+                  onClick={() => onOpenVersionSheet?.(null, false, true)}
                   disabled={!allowSnapshot}
                   className="flex-1 justify-center"
                 >
@@ -1337,64 +1049,18 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                   <Button
                     variant="subtle"
                     size="sm"
-                    onClick={() => onOpenVersionSheet(versions[0]?.id || null, false)}
-                    title="拉出宽屏历史版本与 Myers Diff 对比面板"
+                    onClick={() => onOpenVersionSheet(versions[0]?.id || null, false, false)}
+                    title="查看历史版本与对比"
                   >
-                    <ExternalLink size={12} />
-                    <span>拉出比对</span>
+                    <GitCompare size={12} />
+                    <span>查看历史与对比</span>
                   </Button>
                 )}
               </div>
-
-              {creatingSnapshot && (
-                <form onSubmit={handleCreateSnapshot} className="space-y-1.5 pt-1">
-                  <Input
-                    aria-label="版本里程碑摘要"
-                    value={snapshotNote}
-                    onChange={(e) => setSnapshotNote(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
-                        e.preventDefault();
-                        return;
-                      }
-                      if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                        e.preventDefault();
-                        setCreatingSnapshot(false);
-                        setSnapshotNote('');
-                      }
-                    }}
-                    placeholder="填写里程碑摘要（如 v1.2 定稿）…"
-                    className="h-8 text-xs"
-                    autoFocus
-                  />
-                  <div className="flex justify-end gap-1.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setCreatingSnapshot(false);
-                        setSnapshotNote('');
-                      }}
-                    >
-                      取消
-                    </Button>
-                    <Button
-                      type="submit"
-                      variant="accent"
-                      size="sm"
-                      disabled={!allowSnapshot || !snapshotNote.trim() || historyBusy}
-                    >
-                      {historyBusy ? '正在保存…' : '保存节点'}
-                    </Button>
-                  </div>
-                </form>
-              )}
             </div>
 
             <ScrollArea className="flex-1 min-h-0">
               <div className="p-3.5">
-                {/* Git Vertical Timeline Node Axis */}
                 <div className="relative pl-6">
                   <div
                     aria-hidden="true"
@@ -1420,70 +1086,8 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                     </div>
                   </div>
 
-                  {/* Version Snapshot Commit Nodes */}
-                  {versions.length === 0 ? (
-                    <div className="relative pb-3">
-                      <span className="absolute -left-[20px] top-1.5 h-2.5 w-2.5 rounded-full border border-line-strong bg-surface" />
-                      <div className="rounded-lg border border-dashed border-line bg-surface/60 px-3 py-4 text-center text-[11px] text-ink-subtle">
-                        {allowSnapshot
-                          ? '暂无历史快照节点，可通过「打点里程碑」保存当前版本。'
-                          : '此文档暂无历史快照。'}
-                      </div>
-                    </div>
-                  ) : (
-                    versions.map((ver, idx) => (
-                      <div key={ver.id} className="relative pb-4 last:pb-1">
-                        <span
-                          className={cn(
-                            'absolute -left-[20px] top-2.5 h-2.5 w-2.5 rounded-full border-2 bg-canvas',
-                            idx === 0 ? 'border-accent' : 'border-ink-subtle',
-                          )}
-                        />
-                        <div className="rounded-lg border border-line bg-surface p-2.5 shadow-ambient transition-colors hover:border-line-strong">
-                          <div className="flex items-center justify-between gap-2">
-                            <Badge variant={idx === 0 ? 'accent' : 'neutral'} className="font-mono-tabular">
-                              V{ver.versionNum}
-                            </Badge>
-                            <span className="font-mono-tabular text-[10px] text-ink-subtle">
-                              {formatDateTime(ver.createdAt)}
-                            </span>
-                          </div>
-                          <div className="mt-1.5 text-xs font-medium leading-snug text-ink">
-                            {ver.changeNote || '里程碑版本快照'}
-                          </div>
-                          <div className="mt-1 text-[10.5px] text-ink-subtle">
-                            提交者：{ver.authorName}
-                          </div>
-                          <div className="mt-2 flex items-center justify-end gap-1 border-t border-line pt-1.5">
-                            {onOpenVersionSheet && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenVersionSheet(ver.id, ver.versionNum > 1)}
-                                className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink"
-                              >
-                                <GitCompare size={11} />
-                                <span>{ver.versionNum > 1 ? '拉出对比' : '查看全文'}</span>
-                              </button>
-                            )}
-                            {canEdit && !isLocked && (
-                              <button
-                                type="button"
-                                disabled={historyBusy}
-                                onClick={() => void handleQuickRestore(ver)}
-                                className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-accent transition-colors hover:bg-hover"
-                              >
-                                <RotateCcw size={11} />
-                                <span>恢复</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))
-                  )}
-
                   {/* Chronological Document Audit Stream */}
-                  {auditLogs.length > 0 && (
+                  {apiClient.getToken() && auditLogs.length > 0 && (
                     <div className="relative pt-2">
                       <div className="mb-2 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
                         近期编辑轨迹
@@ -1493,7 +1097,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
                           <span className="absolute -left-[19px] top-1.5 h-2 w-2 rounded-full bg-line-strong" />
                           <div className="flex items-baseline justify-between gap-2 text-[11px]">
                             <span className="truncate font-medium text-ink-muted">
-                              {AUDIT_ACTION_LABELS[log.action] || log.action}
+                              {getAuditActionLabel(log.action)}
                             </span>
                             <span className="font-mono-tabular shrink-0 text-[10px] text-ink-subtle">
                               {formatDateTime(log.createdAt)}
@@ -1677,7 +1281,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
               dialogOpenedFrom.current = origin instanceof HTMLElement ? origin : null;
               event.preventDefault();
               const target = pendingQuote
-                ? document.getElementById(commentInputId)
+                ? contextRef.current?.querySelector<HTMLElement>('textarea') ?? null
                 : contextRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
               target?.focus();
             }}
@@ -1686,29 +1290,12 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
               restoreContextFocus();
             }}
           >
-            <DialogTitle className="sr-only">{activeTab === 'comments' ? '本页讨论' : '文档上下文'}</DialogTitle>
+            <DialogTitle className="sr-only">{activeTab === 'comments' ? '本页批注' : '文档上下文'}</DialogTitle>
             <DialogDescription className="sr-only">{pageTitle}的辅助面板</DialogDescription>
             {panel}
           </SheetContent>
         </Dialog>
       ) : panel}
-      <ConfirmDialog
-        open={Boolean(confirmRestoreVer)}
-        onOpenChange={(open) => { if (!open) setConfirmRestoreVer(null); }}
-        title={confirmRestoreVer ? `恢复至 V${confirmRestoreVer.versionNum}？` : '确认恢复版本'}
-        description={
-          confirmRestoreVer
-            ? `恢复 V${confirmRestoreVer.versionNum} 会生成新版本，保留原有历史。若当前已保存内容与最新快照不同，将为它创建备份。未保存的编辑不在备份中，请先确认协作者都已保存。`
-            : ''
-        }
-        confirmText="前向恢复"
-        destructive={false}
-        onConfirm={() => {
-          if (confirmRestoreVer) {
-            return executeQuickRestore(confirmRestoreVer);
-          }
-        }}
-      />
     </>
   );
 };

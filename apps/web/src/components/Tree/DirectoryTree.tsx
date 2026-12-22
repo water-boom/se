@@ -893,7 +893,10 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           )}
 
           <div
-            className="hidden group-hover:flex group-focus-within:flex shrink-0 max-md:flex"
+            className={cn(
+              "hidden group-hover:flex group-focus-within:flex shrink-0 max-md:flex",
+              menuNodeId === node.id && "flex",
+            )}
             onClick={(event) => event.stopPropagation()}
           >
             <DropdownMenu
@@ -913,6 +916,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 align="start"
+                collisionPadding={8}
                 className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-56 max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto"
                 onCloseAutoFocus={(event) => {
                   event.preventDefault();

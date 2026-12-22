@@ -195,6 +195,28 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
     }
   };
 
+  if (!isOnline) {
+    return (
+      <div className="min-w-0 space-y-5">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
+              <Shield size={17} className="text-accent" aria-hidden="true" /> 操作审计
+            </h3>
+            <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">查阅这个空间的文档、权限、分享与成员变更记录。</p>
+          </div>
+        </header>
+        <div className="rounded-xl border border-dashed border-line bg-surface px-5 py-10 text-center">
+          <Shield size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-ink-subtle" aria-hidden="true" />
+          <p className="font-medium text-ink">本地离线体验模式</p>
+          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-ink-muted">
+            当前为本地离线体验模式，启动后端服务后即可查看真实操作审计记录
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-w-0 space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -290,16 +312,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         <div className="overflow-hidden rounded-lg border border-line">
           <div className="py-12 px-6 text-center text-xs text-[var(--nt-muted)]">
             <Shield size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-[var(--nt-subtle)]" />
-            {!isOnline ? (
-              <>
-                <p className="font-medium text-[var(--nt-ink)]">本地离线体验模式</p>
-                <p className="mt-1 text-[var(--nt-subtle)]">
-                  当前为本地离线体验模式，启动后端服务后即可查看真实空间存储与操作审计流水
-                </p>
-              </>
-            ) : (
-              <p className="text-[var(--nt-subtle)]">没有符合当前筛选条件的审计记录。</p>
-            )}
+            <p className="text-[var(--nt-subtle)]">没有符合当前筛选条件的审计记录。</p>
           </div>
           {page > 1 && (
             <div className="flex items-center justify-between px-4 py-2 bg-[var(--nt-surface)] border-t border-[var(--nt-line)] text-xs text-[var(--nt-muted)]">

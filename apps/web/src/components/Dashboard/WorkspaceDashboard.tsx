@@ -7,17 +7,11 @@ import {
   FilePlus2,
   HardDrive,
   LayoutTemplate,
-  Moon,
   Network,
   PanelLeftOpen,
   Plus,
   ScrollText,
   Search,
-  Settings,
-  Sun,
-  Tags,
-  Trash2,
-  Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -31,7 +25,6 @@ import type { KbTemplate } from '../../config/kbTemplates';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 import { apiClient } from '../../services/apiClient';
 import { kbStore } from '../../services/knowledgeBaseStore';
-import { useTheme } from '../../stores/themeStore';
 import { useKnowledgeReviewIndex } from '../KnowledgeReview/useKnowledgeReviewIndex';
 import { workspaceTemplateToKbTemplate } from '../Modals/TemplatePickerModal';
 import type { SettingsTab } from '../Settings/SettingsModal';
@@ -40,7 +33,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Kbd,
 } from '../ui';
@@ -190,7 +182,7 @@ function WorkspaceReference({
             <Button variant="outline" onClick={() => onOpenSettings('storage')}>
               <HardDrive size={14} aria-hidden="true" /> {manager ? '空间附件与存储配额' : '浏览资料'}
             </Button>
-            {manager && (
+            {manager && !kbStore.getIsDemoMode() && (
               <Button variant="outline" onClick={() => onOpenSettings('audit')}>
                 <ScrollText size={14} aria-hidden="true" /> 查看完整审计
               </Button>
@@ -263,14 +255,12 @@ function WorkspacePortal({
   onOpenSearch,
   onOpenTemplates,
   onOpenTopology,
-  onOpenTrash,
   onCreateFromTemplate,
   onToggleSidebar,
   isSidebarOpen = true,
 }: WorkspaceDashboardProps & { workspace: WorkspaceSummary | null }) {
   const workspaceId = workspace?.id;
   const userId = apiClient.getCurrentUser()?.id;
-  const { resolved: theme, toggle: toggleTheme } = useTheme();
   const [snapshot, setSnapshot] = useState(readWorkspaceIndex);
   const [creating, setCreating] = useState(false);
   const [templates, setTemplates] = useState<WorkspaceTemplateDto[]>([]);
@@ -283,7 +273,6 @@ function WorkspacePortal({
     [docs, reviewIndex.reviews],
   );
   const canCreate = Boolean(workspace && workspace.role !== UserRole.VIEWER);
-  const canAdmin = workspace?.role === UserRole.OWNER || workspace?.role === UserRole.ADMIN;
 
   useEffect(() => {
     const sync = () => setSnapshot(readWorkspaceIndex());
@@ -358,7 +347,6 @@ function WorkspacePortal({
   };
 
   const openCreate = onOpenTemplates ?? (() => void create());
-  const hasTools = Boolean(workspace && (onOpenSettings || (canCreate && onOpenTrash)));
 
   return (
     <div className="nt-portal flex h-full min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink">
@@ -394,68 +382,6 @@ function WorkspacePortal({
               <span className="hidden sm:inline">图谱</span>
             </Button>
           )}
-          {hasTools && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  className="h-8 px-2 text-[13px]"
-                  aria-label="空间工具"
-                  title="空间工具"
-                >
-                  <Settings size={15} aria-hidden="true" />
-                  <span className="hidden sm:inline">空间工具</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                {onOpenSettings && (
-                  <>
-                    <DropdownMenuItem onSelect={() => onOpenSettings('storage')}>
-                      <HardDrive size={14} />
-                      空间文件资料库
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => onOpenSettings('members')}>
-                      <Users size={14} />
-                      成员与权限
-                    </DropdownMenuItem>
-                    {canCreate && (
-                      <DropdownMenuItem onSelect={() => onOpenSettings('tags')}>
-                        <Tags size={14} />
-                        标签管理
-                      </DropdownMenuItem>
-                    )}
-                    {canAdmin && (
-                      <DropdownMenuItem onSelect={() => onOpenSettings('audit')}>
-                        <ScrollText size={14} />
-                        团队操作审计
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => onOpenSettings('general')}>
-                      <Settings size={14} />
-                      空间设置
-                    </DropdownMenuItem>
-                  </>
-                )}
-                {canCreate && onOpenTrash && (
-                  <DropdownMenuItem onSelect={onOpenTrash}>
-                    <Trash2 size={14} />
-                    回收站
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8"
-            onClick={toggleTheme}
-            aria-label="切换浅色或深色模式"
-            title={theme === 'dark' ? '切换浅色' : '切换深色'}
-          >
-            {theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-          </Button>
         </div>
       </header>
 

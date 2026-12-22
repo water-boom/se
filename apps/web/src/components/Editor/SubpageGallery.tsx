@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { FolderTree, Plus, ChevronRight, Lock, ShieldAlert, LayoutTemplate } from 'lucide-react';
 import { kbStore, ExtendedDocNode } from '../../services/knowledgeBaseStore';
 import { DocEmblemIcon } from './emblems';
@@ -27,8 +27,10 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
     return current?.children ? [...current.children] : [];
   });
   const [isCreating, setIsCreating] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [createError, setCreateError] = useState('');
   const inFlight = useRef<symbol | null>(null);
+  const listId = useId();
 
   useEffect(() => {
     const updateSubpages = () => {
@@ -75,7 +77,6 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
   const createFeedback = allowSubpageCreate && createError && (
     <p role="alert" className="mt-2 text-xs text-status-danger">{createError}</p>
   );
-  const createLabel = (normal: string) => isCreating ? '创建中…' : createError ? '重试新建子章节' : normal;
 
   const formatRelativeTime = (timeStr?: string) => {
     if (!timeStr) return '刚刚';
@@ -94,60 +95,40 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
     }
   };
 
-  if (subpages.length === 0 && !allowSubpageCreate) {
+  if (subpages.length === 0) {
     return null;
   }
 
-  /* Compact child-page trigger when no subpages exist yet */
-  if (subpages.length === 0) {
-    return (
-      <div className="mt-8 select-none border-t border-dashed border-line pt-3 text-xs text-ink-subtle">
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {onOpenTemplates && (
-            <button
-              type="button"
-              onClick={onOpenTemplates}
-              disabled={isCreating}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
-            >
-              <LayoutTemplate size={12.5} />
-              <span>从模板新建子章节</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleCreateSubpage}
-            disabled={isCreating}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
-          >
-            <Plus size={12.5} />
-            <span>{createLabel('新建下级子章节')}</span>
-          </button>
-        </div>
-        {createFeedback}
-      </div>
-    );
-  }
-
   return (
-    <section aria-label="下级章节目录" className="mt-10 select-none border-t border-line pt-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
-          <FolderTree size={13} />
-          <span>下级章节目录</span>
-          <span className="font-mono-tabular">({subpages.length})</span>
-        </div>
+    <section aria-label="下级章节目录" className="mt-8 select-none border-t border-line pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setCollapsed((prev) => !prev)}
+          aria-expanded={!collapsed}
+          aria-controls={listId}
+          className="inline-flex min-h-7 items-center gap-1.5 rounded px-1 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+        >
+          <ChevronRight
+            size={12}
+            className={`transition-transform ${collapsed ? '' : 'rotate-90'}`}
+            aria-hidden="true"
+          />
+          <FolderTree size={12} aria-hidden="true" />
+          <span>下级章节</span>
+          <span className="font-mono-tabular text-ink-subtle">{subpages.length}</span>
+        </button>
 
         {allowSubpageCreate && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-0.5">
             {onOpenTemplates && (
               <button
                 type="button"
                 onClick={onOpenTemplates}
                 disabled={isCreating}
-                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-muted transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-ink-muted transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
               >
-                <LayoutTemplate size={12.5} />
+                <LayoutTemplate size={11} aria-hidden="true" />
                 <span>模板新建</span>
               </button>
             )}
@@ -155,61 +136,60 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
               type="button"
               onClick={handleCreateSubpage}
               disabled={isCreating}
-              className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-muted transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-ink-muted transition-colors hover:bg-hover hover:text-ink [@media(pointer:coarse)]:min-h-10"
             >
-              <Plus size={12.5} />
-              <span>新建子章节</span>
+              <Plus size={11} aria-hidden="true" />
+              <span>{isCreating ? '创建中…' : createError ? '重试新建子章节' : '新建子章节'}</span>
             </button>
           </div>
         )}
       </div>
 
       {createFeedback}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {subpages.map((child) => (
-          <button
-            key={child.id}
-            type="button"
-            onClick={() => onSelectDoc?.(child.id)}
-            className="group flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-left transition-all hover:border-accent-border hover:bg-hover [@media(pointer:coarse)]:min-h-10"
-          >
-            <div className="flex min-w-0 items-center gap-2.5">
-              <DocEmblemIcon
-                icon={child.icon}
-                size={15}
-                className="shrink-0 text-ink-muted transition-colors group-hover:text-accent"
-              />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate text-[13px] font-medium text-ink">
-                    {child.title || '无标题子章节'}
-                  </span>
-                  {child.isLocked && (
-                    <Badge variant="neutral" className="gap-0.5 px-1.5 py-0 text-[9.5px]">
-                      <Lock size={9} />
-                      <span>定稿</span>
-                    </Badge>
-                  )}
-                  {child.isRestricted && (
-                    <Badge variant="neutral" className="gap-0.5 px-1.5 py-0 text-[9.5px]">
-                      <ShieldAlert size={9} />
-                      <span>受限</span>
-                    </Badge>
-                  )}
-                </div>
-                <span className="mt-0.5 block font-mono-tabular text-[11px] text-ink-subtle">
-                  {formatRelativeTime(child.updatedAt)}更新
-                  {child.children?.length ? ` · ${child.children.length} 个子项` : ''}
+
+      {!collapsed && (
+        <ul id={listId} className="mt-1 divide-y divide-line/70">
+          {subpages.map((child) => (
+            <li key={child.id}>
+              <button
+                type="button"
+                onClick={() => onSelectDoc?.(child.id)}
+                className="group flex w-full items-center gap-2 px-1 py-1.5 text-left text-xs transition-colors hover:bg-hover [@media(pointer:coarse)]:min-h-10"
+              >
+                <DocEmblemIcon
+                  icon={child.icon}
+                  size={13}
+                  className="shrink-0 text-ink-subtle transition-colors group-hover:text-accent"
+                />
+                <span className="min-w-0 flex-1 truncate font-medium text-ink">
+                  {child.title || '无标题子章节'}
                 </span>
-              </div>
-            </div>
-            <ChevronRight
-              size={14}
-              className="shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
-            />
-          </button>
-        ))}
-      </div>
+                {child.isLocked && (
+                  <Badge variant="neutral" className="gap-0.5 px-1.5 py-0 text-[9.5px]">
+                    <Lock size={9} aria-hidden="true" />
+                    <span>定稿</span>
+                  </Badge>
+                )}
+                {child.isRestricted && (
+                  <Badge variant="neutral" className="gap-0.5 px-1.5 py-0 text-[9.5px]">
+                    <ShieldAlert size={9} aria-hidden="true" />
+                    <span>受限</span>
+                  </Badge>
+                )}
+                <span className="hidden shrink-0 font-mono-tabular text-[10.5px] text-ink-subtle sm:inline">
+                  {formatRelativeTime(child.updatedAt)}
+                  {child.children?.length ? ` · ${child.children.length} 子项` : ''}
+                </span>
+                <ChevronRight
+                  size={12}
+                  className="shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
+                  aria-hidden="true"
+                />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 };
