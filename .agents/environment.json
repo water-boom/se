@@ -1,0 +1,3 @@
+{
+  "install": "(test -f .env || cp .env.example .env) && pnpm install --frozen-lockfile && pnpm --filter @syncnote/server db:generate && pnpm build"
+}
