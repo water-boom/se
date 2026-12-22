@@ -1,6 +1,6 @@
 import type { WorkspaceSummary } from '@syncnote/shared';
 import type { SearchResultIntent } from '../../components/Modals/searchSession';
-import { parseSettingsTab, type SettingsTab } from '../../components/Settings/SettingsModal';
+import { parseSettingsTab, type SettingsTab } from '../../components/Settings/settingsTabs';
 import type { RightDrawerTab } from '../../stores/drawerStore';
 import {
   buildWorkspacePath,

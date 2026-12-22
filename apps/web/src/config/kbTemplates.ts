@@ -1,3 +1,5 @@
+import type { WorkspaceTemplateDto } from '@syncnote/shared';
+
 export interface KbTemplate {
   id: string;
   name: string;
@@ -313,3 +315,17 @@ export const KB_TEMPLATES: KbTemplate[] = [
     ].join('\n'),
   },
 ];
+
+export function workspaceTemplateToKbTemplate(tpl: WorkspaceTemplateDto): KbTemplate {
+  return {
+    id: tpl.id,
+    name: tpl.title,
+    category: tpl.category || '团队模板',
+    description: tpl.description || '团队沉淀的自定义知识模板',
+    defaultTitle: tpl.title,
+    icon: tpl.icon || 'emblem:folio',
+    sections: tpl.creatorName ? [`创建者：${tpl.creatorName}`] : ['团队自定义'],
+    initialAst: tpl.contentAst,
+    contentMd: '',
+  };
+}

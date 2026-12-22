@@ -3,7 +3,11 @@ import { ArrowRight, ArrowUpRight, Check, FilePlus2, LayoutTemplate, Trash2, Upl
 import MarkdownIt from 'markdown-it';
 import { generateJSON } from '@tiptap/core';
 import { UserRole, type WorkspaceTemplateDto } from '@syncnote/shared';
-import { KB_TEMPLATES, type KbTemplate } from '../../config/kbTemplates';
+import {
+  KB_TEMPLATES,
+  workspaceTemplateToKbTemplate,
+  type KbTemplate,
+} from '../../config/kbTemplates';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 import { cn } from '../../lib/utils';
 import { apiClient } from '../../services/apiClient';
@@ -44,19 +48,7 @@ export function canDeleteWorkspaceTemplate(
   return role === UserRole.EDITOR && Boolean(userId && tpl.createdBy === userId);
 }
 
-export function workspaceTemplateToKbTemplate(tpl: WorkspaceTemplateDto): KbTemplate {
-  return {
-    id: tpl.id,
-    name: tpl.title,
-    category: tpl.category || '团队模板',
-    description: tpl.description || '团队沉淀的自定义知识模板',
-    defaultTitle: tpl.title,
-    icon: tpl.icon || 'emblem:folio',
-    sections: tpl.creatorName ? [`创建者：${tpl.creatorName}`] : ['团队自定义'],
-    initialAst: tpl.contentAst,
-    contentMd: '',
-  };
-}
+export { workspaceTemplateToKbTemplate } from '../../config/kbTemplates';
 
 export function WorkspaceTemplateOriginLink({
   template,

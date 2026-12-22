@@ -4,6 +4,7 @@ import { DocumentVersionDetail, VersionDiffResult } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { FormulaText } from '../Editor/FormulaText';
+import 'katex/dist/katex.min.css';
 import { Dialog, SheetContent, DialogTitle, Button, Input, Badge, ScrollArea, ConfirmDialog, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui';
 import { cn } from '../../lib/utils';
 

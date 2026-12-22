@@ -56,3 +56,58 @@ export class ApplicationSurface extends Component<
     );
   }
 }
+
+export interface SectionErrorBoundaryProps {
+  context: string;
+  resetKey?: string | number | null;
+  onFallbackAction?: () => void;
+  fallbackActionLabel?: string;
+  children: ReactNode;
+}
+
+export class SectionErrorBoundary extends Component<
+  SectionErrorBoundaryProps,
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidUpdate(prevProps: SectionErrorBoundaryProps) {
+    if (this.state.failed && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ failed: false });
+    }
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center p-6">
+          <AppStatus
+            context={this.props.context}
+            title={`无法显示${this.props.context}`}
+            description="该区域在渲染时出现异常，其余工作空间功能不受影响。"
+            actions={
+              <div className="flex items-center gap-2">
+                <Button onClick={() => this.setState({ failed: false })}>
+                  重试
+                </Button>
+                {this.props.onFallbackAction && (
+                  <Button
+                    variant="outline"
+                    onClick={this.props.onFallbackAction}
+                  >
+                    {this.props.fallbackActionLabel || '返回首页'}
+                  </Button>
+                )}
+              </div>
+            }
+          />
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}

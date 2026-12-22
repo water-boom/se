@@ -1,19 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Focus, X } from 'lucide-react';
 import { UserRole } from '@syncnote/shared';
-import { CollabEditor, type CollabUser } from './components/Editor/CollabEditor';
-import { SearchModal } from './components/Modals/SearchModal';
-import { ShareModal } from './components/Modals/ShareModal';
-import { TemplatePickerModal } from './components/Modals/TemplatePickerModal';
-import { KnowledgeTopologyModal } from './components/Topology/KnowledgeTopologyModal';
-import { RightDrawerHost } from './components/Drawers/RightDrawerHost';
-import { TrashModal } from './components/Modals/TrashModal';
-import { SettingsModal } from './components/Settings/SettingsModal';
+import type { CollabUser } from './components/Editor/CollabEditor';
 import { AppStatus } from './components/Layout/AppStatus';
+import { SectionErrorBoundary } from './components/Layout/ApplicationSurface';
 import { canRestoreFocus } from './components/Layout/workspaceChrome';
 import { ThemeLampSwitch } from './components/Layout/ThemeLampSwitch';
 import { WorkspaceDashboard } from './components/Dashboard/WorkspaceDashboard';
-import { WorkspaceFilesView } from './components/Files/WorkspaceFilesView';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { projectDirectoryTagMatches } from './components/Tree/DirectoryTree';
 import { kbStore } from './services/knowledgeBaseStore';
@@ -38,7 +31,47 @@ import {
   Kbd,
 } from './components/ui';
 import './components/Layout/documentSearchMatch.css';
-import 'katex/dist/katex.min.css';
+
+const CollabEditor = lazy(() =>
+  import('./components/Editor/CollabEditor').then((m) => ({ default: m.CollabEditor })),
+);
+const WorkspaceFilesView = lazy(() =>
+  import('./components/Files/WorkspaceFilesView').then((m) => ({ default: m.WorkspaceFilesView })),
+);
+const SearchModal = lazy(() =>
+  import('./components/Modals/SearchModal').then((m) => ({ default: m.SearchModal })),
+);
+const ShareModal = lazy(() =>
+  import('./components/Modals/ShareModal').then((m) => ({ default: m.ShareModal })),
+);
+const TemplatePickerModal = lazy(() =>
+  import('./components/Modals/TemplatePickerModal').then((m) => ({ default: m.TemplatePickerModal })),
+);
+const KnowledgeTopologyModal = lazy(() =>
+  import('./components/Topology/KnowledgeTopologyModal').then((m) => ({ default: m.KnowledgeTopologyModal })),
+);
+const RightDrawerHost = lazy(() =>
+  import('./components/Drawers/RightDrawerHost').then((m) => ({ default: m.RightDrawerHost })),
+);
+const TrashModal = lazy(() =>
+  import('./components/Modals/TrashModal').then((m) => ({ default: m.TrashModal })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/Settings/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+);
+
+function SectionLoading({ context }: { context: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center p-6">
+      <AppStatus
+        context={context}
+        title={`正在打开${context}`}
+        description="正在加载模块，请稍候。"
+        loading
+      />
+    </div>
+  );
+}
 
 export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [currentUser, setCurrentUser] = useState<CollabUser>(() => {
@@ -557,63 +590,81 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             actions={<Button onClick={() => openOverlay({ kind: 'new-workspace' })}>新建工作空间</Button>}
           />
         ) : selectedDocId && selectedNode ? (
-          <CollabEditor
-            key={JSON.stringify([currentUser.id, activeWorkspace.id, selectedDocId])}
-            docId={selectedDocId}
-            visibleDirectory={visibleDocumentDirectory}
-            onDocumentOpened={rememberOpened}
-            token={kbStore.getToken() || undefined}
-            onDocumentAccessLost={handleDocumentAccessLost}
-            title={selectedNode.title || '无标题文稿'}
-            currentUser={currentUser}
-            currentUserRole={activeWorkspace?.role}
-            initialEditMode={selectedDocId === autoEditDocId}
-            isFavorite={selectedNode.isFavorite}
-            workspaceName={activeWorkspace?.name || 'Noter 工作空间'}
-            workspaceId={selectedNode.workspaceId}
-            isSidebarOpen={isSidebarOpen}
-            isFocusMode={isFocusMode}
-            onToggleSidebar={toggleSidebar}
-            onToggleFocusMode={toggleFocus}
-            onToggleFavorite={() => handleToggleFavorite(selectedDocId)}
-            onTitleChange={(newTitle) => handleRenameDoc(selectedDocId, newTitle)}
-            onOpenShare={() => openOverlay({ kind: 'share' })}
-            onInspectorFocus={trackInspectorFocus}
-            shareAvailabilityNote={teamRequirement(teamState, '管理分享与权限') || undefined}
-            onOpenVersions={(versionId?: string | null, showDiff?: boolean, create?: boolean) =>
-              openDrawer('versions', { versionId, showDiff, create })
-            }
-            onOpenComments={() => toggleDocumentDrawer('comments')}
-            inspectorDrawer={getInspectorTab(activeDrawer)}
-            onInspectorDrawerChange={openDrawer}
-            onOpenAttachments={() => toggleDocumentDrawer('attachments')}
-            onAttachmentsUploaded={(hasStandaloneFiles) => {
-              setAttachmentListRevision((revision) => revision + 1);
-              if (hasStandaloneFiles) openDrawer('attachments');
-            }}
-            onOpenSearch={() => openOverlay({ kind: 'search' })}
-            onExport={handleExport}
-            canCreateDocuments={canCreateDocuments}
-            onCreateSubpage={canCreateDocuments ? () => handleAddDoc(selectedDocId) : undefined}
-            onDuplicateDoc={() => void handleDuplicateDoc(selectedDocId)}
-            commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.parentId && Boolean(c.anchorMarkId) && !c.isResolved).length}
-            onSelectDoc={navigateToDoc}
-            onNavigateHome={() => navigateToDoc('')}
-            onOpenTemplates={(parentId = null) => openOverlay({ kind: 'templates', parentId })}
-            onOpenTopology={() => openOverlay({ kind: 'topology' })}
-          />
+          <SectionErrorBoundary
+            context="文档编辑器"
+            resetKey={selectedDocId}
+            onFallbackAction={() => navigateToDoc('')}
+            fallbackActionLabel="返回空间首页"
+          >
+            <Suspense fallback={<SectionLoading context="文档编辑器" />}>
+              <CollabEditor
+                key={JSON.stringify([currentUser.id, activeWorkspace.id, selectedDocId])}
+                docId={selectedDocId}
+                visibleDirectory={visibleDocumentDirectory}
+                onDocumentOpened={rememberOpened}
+                token={kbStore.getToken() || undefined}
+                onDocumentAccessLost={handleDocumentAccessLost}
+                title={selectedNode.title || '无标题文稿'}
+                currentUser={currentUser}
+                currentUserRole={activeWorkspace?.role}
+                initialEditMode={selectedDocId === autoEditDocId}
+                isFavorite={selectedNode.isFavorite}
+                workspaceName={activeWorkspace?.name || 'Noter 工作空间'}
+                workspaceId={selectedNode.workspaceId}
+                isSidebarOpen={isSidebarOpen}
+                isFocusMode={isFocusMode}
+                onToggleSidebar={toggleSidebar}
+                onToggleFocusMode={toggleFocus}
+                onToggleFavorite={() => handleToggleFavorite(selectedDocId)}
+                onTitleChange={(newTitle) => handleRenameDoc(selectedDocId, newTitle)}
+                onOpenShare={() => openOverlay({ kind: 'share' })}
+                onInspectorFocus={trackInspectorFocus}
+                shareAvailabilityNote={teamRequirement(teamState, '管理分享与权限') || undefined}
+                onOpenVersions={(versionId?: string | null, showDiff?: boolean, create?: boolean) =>
+                  openDrawer('versions', { versionId, showDiff, create })
+                }
+                onOpenComments={() => toggleDocumentDrawer('comments')}
+                inspectorDrawer={getInspectorTab(activeDrawer)}
+                onInspectorDrawerChange={openDrawer}
+                onOpenAttachments={() => toggleDocumentDrawer('attachments')}
+                onAttachmentsUploaded={(hasStandaloneFiles) => {
+                  setAttachmentListRevision((revision) => revision + 1);
+                  if (hasStandaloneFiles) openDrawer('attachments');
+                }}
+                onOpenSearch={() => openOverlay({ kind: 'search' })}
+                onExport={handleExport}
+                canCreateDocuments={canCreateDocuments}
+                onCreateSubpage={canCreateDocuments ? () => handleAddDoc(selectedDocId) : undefined}
+                onDuplicateDoc={() => void handleDuplicateDoc(selectedDocId)}
+                commentCount={kbStore.getComments(selectedDocId).filter((c) => !c.parentId && Boolean(c.anchorMarkId) && !c.isResolved).length}
+                onSelectDoc={navigateToDoc}
+                onNavigateHome={() => navigateToDoc('')}
+                onOpenTemplates={(parentId = null) => openOverlay({ kind: 'templates', parentId })}
+                onOpenTopology={() => openOverlay({ kind: 'topology' })}
+              />
+            </Suspense>
+          </SectionErrorBoundary>
         ) : isFilesView ? (
-          <WorkspaceFilesView
-            workspace={activeWorkspace}
-            isSidebarOpen={isSidebarOpen}
-            onToggleSidebar={toggleSidebar}
-            onNavigateHome={() => navigateToDoc('')}
-            onSelectDoc={navigateToDoc}
-            onReturnToLogin={onLogout}
-            onOpenQuotaSettings={teamState === 'ready' && activeWorkspace?.role === UserRole.OWNER
-              ? () => openOverlay({ kind: 'settings', tab: 'general', focusQuota: true })
-              : undefined}
-          />
+          <SectionErrorBoundary
+            context="文件资料库"
+            resetKey={activeWorkspace?.id}
+            onFallbackAction={() => navigateToDoc('')}
+            fallbackActionLabel="返回空间首页"
+          >
+            <Suspense fallback={<SectionLoading context="文件资料库" />}>
+              <WorkspaceFilesView
+                workspace={activeWorkspace}
+                isSidebarOpen={isSidebarOpen}
+                onToggleSidebar={toggleSidebar}
+                onNavigateHome={() => navigateToDoc('')}
+                onSelectDoc={navigateToDoc}
+                onReturnToLogin={onLogout}
+                onOpenQuotaSettings={teamState === 'ready' && activeWorkspace?.role === UserRole.OWNER
+                  ? () => openOverlay({ kind: 'settings', tab: 'general', focusQuota: true })
+                  : undefined}
+              />
+            </Suspense>
+          </SectionErrorBoundary>
         ) : (
           <WorkspaceDashboard
             directory={discoveryDirectory}
@@ -635,109 +686,137 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
 
       <ThemeLampSwitch hidden={Boolean(activeDrawer)} />
 
-      <SearchModal
-        directory={discoveryDirectory}
-        isOpen={overlay?.kind === 'search'}
-        onClose={() => closeOverlay('search')}
-        onSelectDoc={navigateToDoc}
-        onSelectCrossWorkspaceDoc={(wsId, docId) => void handleSelectCrossWorkspaceDoc(wsId, docId)}
-        onOpenSearchResult={handleOpenSearchResult}
-        onNavigateHome={() => navigateToDoc('')}
-        onCreateDoc={canCreateDocuments ? () => void handleAddDoc(null) : undefined}
-        onOpenTemplates={canCreateDocuments ? () => openOverlay({ kind: 'templates', parentId: null }) : undefined}
-        onOpenTopology={() => openOverlay({ kind: 'topology' })}
-        onOpenSettings={() => openOverlay({ kind: 'settings', tab: 'general' })}
-      />
+      {overlay?.kind === 'search' && (
+        <Suspense fallback={null}>
+          <SearchModal
+            directory={discoveryDirectory}
+            isOpen
+            onClose={() => closeOverlay('search')}
+            onSelectDoc={navigateToDoc}
+            onSelectCrossWorkspaceDoc={(wsId, docId) => void handleSelectCrossWorkspaceDoc(wsId, docId)}
+            onOpenSearchResult={handleOpenSearchResult}
+            onNavigateHome={() => navigateToDoc('')}
+            onCreateDoc={canCreateDocuments ? () => void handleAddDoc(null) : undefined}
+            onOpenTemplates={canCreateDocuments ? () => openOverlay({ kind: 'templates', parentId: null }) : undefined}
+            onOpenTopology={() => openOverlay({ kind: 'topology' })}
+            onOpenSettings={() => openOverlay({ kind: 'settings', tab: 'general' })}
+          />
+        </Suspense>
+      )}
 
-      <TemplatePickerModal
-        isOpen={overlay?.kind === 'templates'}
-        parentTitle={templateParentId ? kbStore.findDoc(templateParentId)?.title || '当前章节' : null}
-        isCreating={isCreatingDoc}
-        workspaceId={activeWorkspace?.id}
-        currentUserRole={activeWorkspace?.role}
-        currentUserId={currentUser.id}
-        onClose={() => closeOverlay('templates')}
-        onSelectTemplate={(tpl, customTitle) =>
-          void handleCreateFromTemplate(tpl, customTitle, templateParentId)
-        }
-      />
-
-      <KnowledgeTopologyModal
-        isOpen={overlay?.kind === 'topology'}
-        initialFocusDocId={selectedDocId || undefined}
-        onClose={() => closeOverlay('topology')}
-        onSelectDoc={navigateToDoc}
-        onOpenShare={(docId) => openOverlay({ kind: 'share', docId })}
-      />
-
-      <ShareModal
-        isOpen={overlay?.kind === 'share'}
-        docId={resolvedShareDocId}
-        docTitle={resolvedShareNode?.title || '当前文档'}
-        isLocked={Boolean(resolvedShareNode?.isLocked)}
-        onRestrictionChanged={refreshTree}
-        restoreFocusOutside
-        onClose={() => closeOverlay('share')}
-      />
-
-      <RightDrawerHost
-        activeDrawer={activeDrawer}
-        versionFocus={versionFocus}
-        docId={selectedDocId}
-        docTitle={selectedNode?.title || '当前文档'}
-        canViewHistory={canViewDocHistory}
-        canEdit={canEditDoc}
-        isLocked={Boolean(selectedNode?.isLocked)}
-        attachmentListRevision={attachmentListRevision}
-        onClose={closeDrawer}
-        onVersionRestored={refreshTree}
-      />
-
-      <SettingsModal
-        isOpen={overlay?.kind === 'settings'}
-        initialTab={overlay?.kind === 'settings' ? overlay.tab : 'general'}
-        focusQuota={overlay?.kind === 'settings' && overlay.focusQuota}
-        activeWorkspace={activeWorkspace}
-        onSelectDoc={navigateToDoc}
-        onClose={() => closeOverlay('settings')}
-        onProfileUpdated={(user) => {
-          setCurrentUser({
-            id: user.id,
-            name: user.username,
-            color: '#B8422C',
-            avatar: user.avatarUrl || '/avatars/slate.svg',
-          });
-        }}
-        onWorkspaceUpdated={(ws) => {
-          setActiveWorkspace(ws);
-          setAllWorkspaces([...kbStore.getWorkspaces()]);
-          refreshTree();
-        }}
-        onMembershipChanged={() => {
-          const workspaceId = activeWorkspace?.id;
-          const revision = getNavSeq();
-          void kbStore.init({ loadActiveWorkspace: false }).then(() => {
-            if (getNavSeq() !== revision) return;
-            if (workspaceId && !kbStore.getWorkspaces().some(({ id }) => id === workspaceId)) {
-              navigateToWorkspace(kbStore.getActiveWorkspace()?.id || null, null, false, 'replace');
-            } else if (workspaceId) {
-              void kbStore.refreshWorkspaceData(workspaceId, false);
+      {overlay?.kind === 'templates' && (
+        <Suspense fallback={null}>
+          <TemplatePickerModal
+            isOpen
+            parentTitle={templateParentId ? kbStore.findDoc(templateParentId)?.title || '当前章节' : null}
+            isCreating={isCreatingDoc}
+            workspaceId={activeWorkspace?.id}
+            currentUserRole={activeWorkspace?.role}
+            currentUserId={currentUser.id}
+            onClose={() => closeOverlay('templates')}
+            onSelectTemplate={(tpl, customTitle) =>
+              void handleCreateFromTemplate(tpl, customTitle, templateParentId)
             }
-          });
-        }}
-        onWorkspaceDeleted={() => {
-          const nextWs = kbStore.getActiveWorkspace();
-          setActiveWorkspace(nextWs);
-          setAllWorkspaces([...kbStore.getWorkspaces()]);
-          const newTree = kbStore.getTree();
-          setTreeData(newTree);
-          setSelectedTagFilter('');
-          navigateToWorkspace(nextWs?.id || null, null, false, 'replace');
-          refreshTree();
-        }}
-      />
+          />
+        </Suspense>
+      )}
 
-      <TrashModal isOpen={overlay?.kind === 'trash'} onClose={() => closeOverlay('trash')} onRestored={refreshTree} />
+      {overlay?.kind === 'topology' && (
+        <Suspense fallback={null}>
+          <KnowledgeTopologyModal
+            isOpen
+            initialFocusDocId={selectedDocId || undefined}
+            onClose={() => closeOverlay('topology')}
+            onSelectDoc={navigateToDoc}
+            onOpenShare={(docId) => openOverlay({ kind: 'share', docId })}
+          />
+        </Suspense>
+      )}
+
+      {overlay?.kind === 'share' && (
+        <Suspense fallback={null}>
+          <ShareModal
+            isOpen
+            docId={resolvedShareDocId}
+            docTitle={resolvedShareNode?.title || '当前文档'}
+            isLocked={Boolean(resolvedShareNode?.isLocked)}
+            onRestrictionChanged={refreshTree}
+            restoreFocusOutside
+            onClose={() => closeOverlay('share')}
+          />
+        </Suspense>
+      )}
+
+      {selectedDocId && activeDrawer && !getInspectorTab(activeDrawer) && (
+        <Suspense fallback={null}>
+          <RightDrawerHost
+            activeDrawer={activeDrawer}
+            versionFocus={versionFocus}
+            docId={selectedDocId}
+            docTitle={selectedNode?.title || '当前文档'}
+            canViewHistory={canViewDocHistory}
+            canEdit={canEditDoc}
+            isLocked={Boolean(selectedNode?.isLocked)}
+            attachmentListRevision={attachmentListRevision}
+            onClose={closeDrawer}
+            onVersionRestored={refreshTree}
+          />
+        </Suspense>
+      )}
+
+      {overlay?.kind === 'settings' && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            isOpen
+            initialTab={overlay.tab}
+            focusQuota={overlay.focusQuota}
+            activeWorkspace={activeWorkspace}
+            onSelectDoc={navigateToDoc}
+            onClose={() => closeOverlay('settings')}
+            onProfileUpdated={(user) => {
+              setCurrentUser({
+                id: user.id,
+                name: user.username,
+                color: '#B8422C',
+                avatar: user.avatarUrl || '/avatars/slate.svg',
+              });
+            }}
+            onWorkspaceUpdated={(ws) => {
+              setActiveWorkspace(ws);
+              setAllWorkspaces([...kbStore.getWorkspaces()]);
+              refreshTree();
+            }}
+            onMembershipChanged={() => {
+              const workspaceId = activeWorkspace?.id;
+              const revision = getNavSeq();
+              void kbStore.init({ loadActiveWorkspace: false }).then(() => {
+                if (getNavSeq() !== revision) return;
+                if (workspaceId && !kbStore.getWorkspaces().some(({ id }) => id === workspaceId)) {
+                  navigateToWorkspace(kbStore.getActiveWorkspace()?.id || null, null, false, 'replace');
+                } else if (workspaceId) {
+                  void kbStore.refreshWorkspaceData(workspaceId, false);
+                }
+              });
+            }}
+            onWorkspaceDeleted={() => {
+              const nextWs = kbStore.getActiveWorkspace();
+              setActiveWorkspace(nextWs);
+              setAllWorkspaces([...kbStore.getWorkspaces()]);
+              const newTree = kbStore.getTree();
+              setTreeData(newTree);
+              setSelectedTagFilter('');
+              navigateToWorkspace(nextWs?.id || null, null, false, 'replace');
+              refreshTree();
+            }}
+          />
+        </Suspense>
+      )}
+
+      {overlay?.kind === 'trash' && (
+        <Suspense fallback={null}>
+          <TrashModal isOpen onClose={() => closeOverlay('trash')} onRestored={refreshTree} />
+        </Suspense>
+      )}
 
       <Dialog
         open={overlay?.kind === 'new-workspace'}
