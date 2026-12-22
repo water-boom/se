@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Focus, X } from 'lucide-react';
 import { UserRole } from '@syncnote/shared';
 import { CollabEditor, type CollabUser } from './components/Editor/CollabEditor';
@@ -17,13 +17,17 @@ import { WorkspaceFilesView } from './components/Files/WorkspaceFilesView';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { projectDirectoryTagMatches } from './components/Tree/DirectoryTree';
 import { kbStore } from './services/knowledgeBaseStore';
+import { rememberDocumentVisit } from './services/recentDocumentVisits';
+import { projectSidebarDirectory, type VisibleDocumentDirectory } from './services/sidebarDirectoryProjection';
 import { getInspectorTab, useDrawerStore, type RightDrawerTab, type VersionDrawerFocus } from './stores/drawerStore';
 import { apiClient } from './services/apiClient';
 import { canViewHistoryOrAudit, isAtLeastEdit } from '@syncnote/shared';
 import type { WorkspaceDeepLinkIntent, WorkspaceOverlay } from './services/navigation/urlSync';
 import { useWorkspaceUrlSync } from './hooks/useWorkspaceUrlSync';
 import { useSidebarLayout } from './hooks/useSidebarLayout';
+import { useDiscoveryDirectory } from './hooks/useDiscoveryDirectory';
 import { useWorkspaceActions } from './hooks/useWorkspaceActions';
+import { teamAvailability, teamRequirement, useBrowserOnline } from './hooks/useTeamAvailability';
 import {
   Dialog,
   DialogContent,
@@ -50,24 +54,19 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
   const [overlay, setOverlay] = useState<WorkspaceOverlay | null>(null);
   const overlayTrigger = useRef<HTMLElement | null>(null);
+  const lastInspectorFocus = useRef<HTMLElement | null>(null);
+  const overlayKeepsInspector = useRef(false);
+  const trackInspectorFocus = useCallback((target: HTMLElement) => {
+    if (!target.closest('[data-inspector-share]')) lastInspectorFocus.current = target;
+  }, []);
   const mainRef = useRef<HTMLElement | null>(null);
   const { activeDrawer, versionFocus, setActiveDrawer, closeDrawer } = useDrawerStore();
   const [attachmentListRevision, setAttachmentListRevision] = useState(0);
   const [newWsName, setNewWsName] = useState('');
   const [newWsSlug, setNewWsSlug] = useState('');
 
-  const [browserOnline, setBrowserOnline] = useState(() =>
-    typeof navigator === 'undefined' || navigator.onLine !== false,
-  );
-  useEffect(() => {
-    const syncOnline = () => setBrowserOnline(navigator.onLine !== false);
-    window.addEventListener('online', syncOnline);
-    window.addEventListener('offline', syncOnline);
-    return () => {
-      window.removeEventListener('online', syncOnline);
-      window.removeEventListener('offline', syncOnline);
-    };
-  }, []);
+  const browserOnline = useBrowserOnline();
+  const demoMode = kbStore.getIsDemoMode();
 
   const closeMobileSidebarRef = useRef<() => void>(() => {});
   const setIsFocusModeRef = useRef<(focus: boolean) => void>(() => {});
@@ -78,6 +77,8 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     hasActiveDrawer: Boolean(activeDrawer),
     onBeforeResolve: ({ hasDocId }) => {
       overlayTrigger.current = null;
+      overlayKeepsInspector.current = false;
+      lastInspectorFocus.current = null;
       setWsDropdownOpen(false);
       closeDrawer();
       setOverlay(null);
@@ -147,7 +148,75 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     getNavSeq,
   } = urlSync;
 
-  const canSwitchWorkspaces = browserOnline || kbStore.getIsDemoMode();
+  const visitContext = useRef({
+    workspaceId: activeWorkspace?.id,
+    docId: selectedDocId,
+    userId: currentUser.id,
+    ready: navigationStatus === 'ready' && browserOnline && !demoMode,
+  });
+  visitContext.current = {
+    workspaceId: activeWorkspace?.id,
+    docId: selectedDocId,
+    userId: currentUser.id,
+    ready: navigationStatus === 'ready' && browserOnline && !demoMode,
+  };
+  const rememberOpened = useCallback(({ workspaceId, docId }: { workspaceId: string; docId: string }) => {
+    const context = visitContext.current;
+    const userId = apiClient.getCurrentUser()?.id;
+    if (
+      !context.ready || !userId || userId !== context.userId || !apiClient.getToken() ||
+      context.workspaceId !== workspaceId || context.docId !== docId ||
+      kbStore.getActiveWorkspace()?.id !== workspaceId ||
+      !kbStore.hasLoadedActiveWorkspaceTree() || kbStore.findDoc(docId)?.workspaceId !== workspaceId
+    ) return;
+    rememberDocumentVisit({ userId, workspaceId }, docId);
+  }, []);
+
+  const teamState = teamAvailability({
+    demo: demoMode,
+    authenticated: Boolean(apiClient.getToken()),
+    browserOnline,
+    workspaceId: activeWorkspace?.id,
+  });
+  const isDiscoveryView = (!isFilesView && !selectedDocId) || overlay?.kind === 'search';
+  const discoveryDirectory = useDiscoveryDirectory({
+    workspaceId: activeWorkspace?.id,
+    userId: currentUser.id,
+    role: activeWorkspace?.role,
+    availability: teamState,
+    enabled: navigationStatus === 'ready' && isDiscoveryView,
+  });
+  const confirmedSidebarDocs = discoveryDirectory.status === 'ready' &&
+    discoveryDirectory.workspaceId === activeWorkspace?.id
+    ? discoveryDirectory.docs
+    : undefined;
+  const directoryNotice = !demoMode && isDiscoveryView && !confirmedSidebarDocs
+    ? discoveryDirectory.status === 'offline'
+      ? '网络已断开，恢复连接后重新核对目录。'
+      : discoveryDirectory.status === 'unavailable'
+        ? '暂无法确认可访问的目录。'
+        : '正在核对可访问的目录…'
+    : undefined;
+  const cachedSidebarAtCheck = discoveryDirectory.status === 'ready' ? discoveryDirectory.cachedAtCheck : undefined;
+  const sidebar = useMemo(() => projectSidebarDirectory({
+    tree: treeData,
+    confirmed: confirmedSidebarDocs,
+    cachedAtCheck: cachedSidebarAtCheck,
+    lastConfirmed: discoveryDirectory.lastConfirmed,
+    locallyRemoved: discoveryDirectory.lastConfirmed ? new Set(kbStore.getTrash().map(({ id }) => id)) : undefined,
+    excluded: discoveryDirectory.excludedDocIds,
+    favorites,
+    workspaceId: activeWorkspace?.id,
+  }), [treeData, confirmedSidebarDocs, cachedSidebarAtCheck, discoveryDirectory.lastConfirmed, discoveryDirectory.excludedDocIds, favorites, trashCount, activeWorkspace?.id]);
+  const verifiedTags = discoveryDirectory.status === 'ready' ? discoveryDirectory.tags : discoveryDirectory.lastConfirmed?.tags;
+  const visibleDocumentDirectory = useMemo<VisibleDocumentDirectory>(() => ({
+    roots: directoryNotice ? [] : sidebar.roots,
+    docs: directoryNotice ? [] : sidebar.docs,
+    tags: directoryNotice ? [] : verifiedTags?.length
+      ? [...new Map([...tags, ...verifiedTags].map((tag) => [tag.id, tag])).values()]
+      : tags,
+  }), [directoryNotice, sidebar.roots, sidebar.docs, tags, verifiedTags]);
+  const canSwitchWorkspaces = browserOnline || demoMode;
   const creationUnavailable = !canSwitchWorkspaces
     ? '网络已断开，恢复后可新建文档。'
     : navigationStatus !== 'ready'
@@ -169,10 +238,14 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       }
       closeMobileSidebarRef.current();
       setWsDropdownOpen(false);
-      closeDrawer();
+      // Only sharing this same document can sit above its existing inspector.
+      overlayKeepsInspector.current =
+        next.kind === 'share' && Boolean(getInspectorTab(activeDrawer)) &&
+        (!next.docId || next.docId === selectedDocId);
+      if (!overlayKeepsInspector.current) closeDrawer();
       setOverlay(next);
     },
-    [canCreateDocuments, closeDrawer, overlay],
+    [activeDrawer, canCreateDocuments, closeDrawer, overlay, selectedDocId],
   );
 
   const layout = useSidebarLayout({
@@ -224,22 +297,43 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   );
 
   useEffect(() => {
-    if (overlay || !overlayTrigger.current) return;
-    const frame = window.requestAnimationFrame(() => {
-      const before = overlayTrigger.current;
+    if (overlay || (!overlayTrigger.current && !overlayKeepsInspector.current)) return;
+    const before = overlayTrigger.current;
+    const restoreInspector = overlayKeepsInspector.current && Boolean(getInspectorTab(activeDrawer));
+    let frame = 0;
+    let attempts = 0;
+    const restore = () => {
+      if (restoreInspector) {
+        const pane = document.getElementById('noter-doc-context');
+        const preferred = lastInspectorFocus.current;
+        const destination = pane && preferred && pane.contains(preferred) && canRestoreFocus(preferred)
+          ? preferred
+          : pane?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null;
+        if (canRestoreFocus(destination)) {
+          destination.focus({ preventScroll: true });
+        } else if (attempts++ < 4) {
+          // Modal cleanup can release aria-hidden one frame after removing the sheet.
+          frame = window.requestAnimationFrame(restore);
+          return;
+        }
+      } else if (!document.querySelector('[role="dialog"][data-state="open"]') &&
+        !canRestoreFocus(document.activeElement as HTMLElement | null)) {
+        const sidebarButton = mainRef.current?.querySelector<HTMLElement>('[aria-controls="noter-left-sidebar"]');
+        (canRestoreFocus(before) ? before : sidebarButton || mainRef.current)?.focus({ preventScroll: true });
+      }
       overlayTrigger.current = null;
-      if (document.querySelector('[role="dialog"][data-state="open"]')) return;
-      if (canRestoreFocus(document.activeElement as HTMLElement | null)) return;
-      const sidebarButton = mainRef.current?.querySelector<HTMLElement>('[aria-controls="noter-left-sidebar"]');
-      (canRestoreFocus(before) ? before : sidebarButton || mainRef.current)?.focus({ preventScroll: true });
-    });
+      overlayKeepsInspector.current = false;
+    };
+    frame = window.requestAnimationFrame(restore);
     return () => window.cancelAnimationFrame(frame);
-  }, [overlay]);
+  }, [overlay, activeDrawer]);
 
   const handleDocumentAccessLost = useCallback(() => {
     closeDrawer();
     setOverlay(null);
     overlayTrigger.current = null;
+    overlayKeepsInspector.current = false;
+    lastInspectorFocus.current = null;
     setSearchMatch(null);
     setIsFocusMode(false);
   }, [closeDrawer, setIsFocusMode, setSearchMatch]);
@@ -294,6 +388,8 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const canViewDocHistory = canViewHistoryOrAudit(selectedDocPerm, false);
   const canEditDoc = isAtLeastEdit(selectedDocPerm);
 
+  const currentTag = tags.some((tag) => tag.id === selectedTagFilter) ? selectedTagFilter : '';
+
   const routeNotVisible =
     navigationStatus === 'unavailable' ||
     (navigationStatus === 'ready' && Boolean(selectedDocId) && !selectedNode);
@@ -322,15 +418,12 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         creationUnavailable={creationUnavailable}
         canSwitchWorkspaces={canSwitchWorkspaces}
         isFocusMode={isFocusMode}
-        favorites={favorites}
+        directoryNotice={directoryNotice}
+        favorites={directoryNotice ? [] : sidebar.favorites}
         tags={tags}
-        selectedTagFilter={selectedTagFilter}
-        treeData={treeData}
-        filteredDocs={
-          selectedTagFilter && kbStore.hasLoadedActiveWorkspaceTree()
-            ? projectDirectoryTagMatches(kbStore.getAllDocs(), selectedTagFilter)
-            : treeData
-        }
+        selectedTagFilter={currentTag}
+        treeData={sidebar.roots}
+        filteredDocs={currentTag ? projectDirectoryTagMatches(sidebar.docs, currentTag) : sidebar.roots}
         trashCount={trashCount}
         currentUser={currentUser}
         onCloseSidebar={closeSidebar}
@@ -385,6 +478,12 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         {...(isMobileViewport && isSidebarOpen ? { inert: '' } : {})}
         className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-canvas outline-none"
       >
+        {demoMode && (
+          <div className="noter-print-hide flex shrink-0 flex-wrap items-center justify-between gap-x-3 border-b border-line bg-sidebar px-3 py-1 text-xs text-ink-muted sm:px-4">
+            <span role="status">本地体验 · 不连接团队空间</span>
+            <Button variant="ghost" size="sm" onClick={onLogout}>返回登录</Button>
+          </div>
+        )}
         {storeError && navigationStatus === 'ready' && (
           <div
             role="status"
@@ -442,15 +541,27 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
                   重试链接
                 </Button>
                 <Button onClick={() => navigateToWorkspace(kbStore.getActiveWorkspace()?.id || null)}>
-                  返回工作台
+                  返回知识库首页
                 </Button>
+                {!routeNotVisible && <Button variant="ghost" onClick={onLogout}>返回登录</Button>}
               </>
             }
           />
+        ) : !activeWorkspace ? (
+          <AppStatus
+            context="知识库"
+            title="还没有可访问的工作空间"
+            description="可以创建一个空间，或请已有空间的管理员添加你的团队账号。"
+            onToggleSidebar={toggleSidebar}
+            isSidebarOpen={isSidebarOpen}
+            actions={<Button onClick={() => openOverlay({ kind: 'new-workspace' })}>新建工作空间</Button>}
+          />
         ) : selectedDocId && selectedNode ? (
           <CollabEditor
-            key={selectedDocId}
+            key={JSON.stringify([currentUser.id, activeWorkspace.id, selectedDocId])}
             docId={selectedDocId}
+            visibleDirectory={visibleDocumentDirectory}
+            onDocumentOpened={rememberOpened}
             token={kbStore.getToken() || undefined}
             onDocumentAccessLost={handleDocumentAccessLost}
             title={selectedNode.title || '无标题文稿'}
@@ -467,6 +578,8 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             onToggleFavorite={() => handleToggleFavorite(selectedDocId)}
             onTitleChange={(newTitle) => handleRenameDoc(selectedDocId, newTitle)}
             onOpenShare={() => openOverlay({ kind: 'share' })}
+            onInspectorFocus={trackInspectorFocus}
+            shareAvailabilityNote={teamRequirement(teamState, '管理分享与权限') || undefined}
             onOpenVersions={(versionId?: string | null, showDiff?: boolean, create?: boolean) =>
               openDrawer('versions', { versionId, showDiff, create })
             }
@@ -496,10 +609,14 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
             onToggleSidebar={toggleSidebar}
             onNavigateHome={() => navigateToDoc('')}
             onSelectDoc={navigateToDoc}
-            onOpenStorageSettings={() => openOverlay({ kind: 'settings', tab: 'storage' })}
+            onReturnToLogin={onLogout}
+            onOpenQuotaSettings={teamState === 'ready' && activeWorkspace?.role === UserRole.OWNER
+              ? () => openOverlay({ kind: 'settings', tab: 'general', focusQuota: true })
+              : undefined}
           />
         ) : (
           <WorkspaceDashboard
+            directory={discoveryDirectory}
             creationUnavailable={creationUnavailable}
             onCreateRootDoc={() => handleAddDoc()}
             onSelectDoc={navigateToDoc}
@@ -519,6 +636,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       <ThemeLampSwitch hidden={Boolean(activeDrawer)} />
 
       <SearchModal
+        directory={discoveryDirectory}
         isOpen={overlay?.kind === 'search'}
         onClose={() => closeOverlay('search')}
         onSelectDoc={navigateToDoc}
@@ -558,6 +676,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         docTitle={resolvedShareNode?.title || '当前文档'}
         isLocked={Boolean(resolvedShareNode?.isLocked)}
         onRestrictionChanged={refreshTree}
+        restoreFocusOutside
         onClose={() => closeOverlay('share')}
       />
 
@@ -577,6 +696,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
       <SettingsModal
         isOpen={overlay?.kind === 'settings'}
         initialTab={overlay?.kind === 'settings' ? overlay.tab : 'general'}
+        focusQuota={overlay?.kind === 'settings' && overlay.focusQuota}
         activeWorkspace={activeWorkspace}
         onSelectDoc={navigateToDoc}
         onClose={() => closeOverlay('settings')}

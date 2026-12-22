@@ -135,7 +135,8 @@ describe('Wave 3B: Knowledge Freshness, Multi-Filter Cross-Workspace Search & Re
     expect(html).toContain('aria-label="知识目录视图"');
     expect(html).toContain('>待复审</button>');
     expect(html).toContain('核心安全基线规范');
-    expect(html).toMatch(/已定稿只读；这与核验是不同状态/);
+    expect(html).toContain('核验针对当前内容，定稿只限制编辑；两个状态独立。');
+    expect(html).toContain('title="已定稿：正文锁定"');
     expect(html).toContain('dateTime="2026-12-01T00:00:00.000Z"');
   });
 

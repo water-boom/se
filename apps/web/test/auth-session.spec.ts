@@ -44,6 +44,51 @@ describe('Account sessions', () => {
     expect(localStorage.getItem('syncnote_access_token')).toBeNull();
   });
 
+  it.each([503, 'network'] as const)('keeps the saved session through a temporary refresh failure (%s), then recovers', async (failure) => {
+    const { localStorage } = storage();
+    localStorage.setItem('syncnote_access_token', 'expired-access');
+    localStorage.setItem('syncnote_refresh_token', 'existing-refresh');
+    const unauthorized = () => Response.json({ message: 'expired' }, { status: 401 });
+    const freshTokens = { accessToken: 'new-access', refreshToken: 'new-refresh', expiresIn: 900 };
+    const freshUser = { id: 'user-recovered', email: 'user@example.invalid', username: 'Recovered' };
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(unauthorized());
+    if (failure === 'network') fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    else fetch.mockResolvedValueOnce(Response.json({ message: 'auth unavailable' }, { status: 503 }));
+    fetch
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(Response.json({ code: 0, message: 'ok', data: freshTokens }))
+      .mockResolvedValueOnce(Response.json({ code: 0, message: 'ok', data: freshUser }));
+    vi.stubGlobal('fetch', fetch);
+
+    const client = new ApiClient();
+    if (failure === 'network') await expect(client.ensureAuth()).rejects.toThrow('Failed to fetch');
+    else await expect(client.ensureAuth()).rejects.toHaveProperty('status', 503);
+    expect(localStorage.getItem('syncnote_access_token')).toBe('expired-access');
+    expect(localStorage.getItem('syncnote_refresh_token')).toBe('existing-refresh');
+    await expect(client.ensureAuth()).resolves.toEqual({ user: freshUser, token: 'new-access' });
+    expect(fetch.mock.calls[3][0]).toMatch(/\/auth\/refresh$/);
+    expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ refreshToken: 'existing-refresh' });
+    expect(fetch.mock.calls[4][1].headers.Authorization).toBe('Bearer new-access');
+    expect(localStorage.getItem('syncnote_refresh_token')).toBe('new-refresh');
+  });
+
+  it.each([401, 403])('clears the saved session when refresh explicitly denies it (%s)', async (status) => {
+    const { localStorage } = storage();
+    localStorage.setItem('syncnote_access_token', 'expired-access');
+    localStorage.setItem('syncnote_refresh_token', 'rejected-refresh');
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ message: 'expired' }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ message: 'rejected' }, { status }));
+    vi.stubGlobal('fetch', fetch);
+
+    const client = new ApiClient();
+    await expect(client.ensureAuth()).rejects.toHaveProperty('status', 401);
+    expect(localStorage.getItem('syncnote_access_token')).toBeNull();
+    expect(localStorage.getItem('syncnote_refresh_token')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps separate local caches for different users without deleting the old cache', () => {
     const { localStorage } = storage();
     localStorage.setItem('syncnote_local_cache_v2', 'old-cache');

@@ -11,7 +11,7 @@ import {
 
 export type WorkspaceOverlay =
   | { kind: 'search' | 'topology' | 'trash' | 'new-workspace' }
-  | { kind: 'settings'; tab: SettingsTab }
+  | { kind: 'settings'; tab: SettingsTab; focusQuota?: boolean }
   | { kind: 'share'; docId?: string }
   | { kind: 'templates'; parentId: string | null };
 

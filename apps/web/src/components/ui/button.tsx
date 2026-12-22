@@ -13,7 +13,7 @@ export const buttonVariants = cva(
       variant: {
         default: primaryAction,
         accent: primaryAction,
-        outline: 'border border-line-strong bg-surface text-ink hover:bg-hover',
+        outline: 'border border-control bg-surface text-ink hover:bg-hover',
         subtle: 'bg-subtle text-ink hover:bg-active border border-line',
         ghost: 'text-ink-muted hover:bg-hover hover:text-ink',
         destructive:

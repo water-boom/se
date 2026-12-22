@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   RefreshCw,
   Download,
@@ -14,24 +14,13 @@ import { type AuditAction, type AuditLogDto } from '@syncnote/shared';
 import { toast } from 'sonner';
 import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
+import { teamRequirement, useTeamAvailability } from '../../../hooks/useTeamAvailability';
 import { copyTextToClipboard } from '../../../lib/clipboard';
 import { formatApiErrorMessage } from '../../../lib/errorMessage';
 import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, DateTimeField } from '../../ui';
 
 interface AuditLogConsoleProps {
   workspaceId?: string;
-}
-
-function isKbStoreOnline(): boolean {
-  const storeAny = kbStore as unknown as { isOnline?: () => boolean };
-  if (typeof storeAny.isOnline === 'function') {
-    return storeAny.isOnline();
-  }
-  return Boolean(
-    apiClient.getToken() &&
-      !kbStore.getIsDemoMode() &&
-      (typeof navigator === 'undefined' || navigator.onLine !== false),
-  );
 }
 
 const ACTION_LABELS = {
@@ -76,7 +65,9 @@ export function getAuditActionLabel(action: string): string {
 
 export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId }) => {
   const currentWsId = workspaceId || kbStore.getActiveWorkspace()?.id;
-  const isOnline = isKbStoreOnline();
+  const availability = useTeamAvailability(currentWsId);
+  const isOnline = availability === 'ready';
+  const requestSeq = useRef(0);
   const [logs, setLogs] = useState<AuditLogDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -92,16 +83,15 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
 
   const fetchLogs = useCallback(
     async (currentPage: number, actionFilter: string) => {
-      if (!currentWsId) return;
-      if (!isKbStoreOnline()) {
-        setLogs([]);
-        setHasMore(false);
-        setErrorMsg('');
+      const seq = ++requestSeq.current;
+      setLogs([]);
+      setHasMore(false);
+      setErrorMsg('');
+      if (!currentWsId || !isOnline) {
         setLoading(false);
         return;
       }
       setLoading(true);
-      setErrorMsg('');
       try {
         const offset = (currentPage - 1) * pageSize;
         const actionParam = actionFilter === 'ALL' ? undefined : actionFilter;
@@ -113,6 +103,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
           offset,
         };
         const result = await apiClient.getAuditLogs(currentWsId, query);
+        if (seq !== requestSeq.current) return;
 
         if (result.length > pageSize) {
           setHasMore(true);
@@ -122,17 +113,18 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
           setLogs(result);
         }
       } catch (err) {
-        setErrorMsg(formatApiErrorMessage(err, '加载审计日志失败，请确认权限或稍后重试'));
+        if (seq === requestSeq.current) setErrorMsg(formatApiErrorMessage(err, '加载审计日志失败，请确认权限或稍后重试'));
       } finally {
-        setLoading(false);
+        if (seq === requestSeq.current) setLoading(false);
       }
     },
-    [currentWsId, pageSize, startAt, endAt],
+    [currentWsId, pageSize, startAt, endAt, isOnline],
   );
 
   useEffect(() => {
     setPage(1);
-    fetchLogs(1, selectedAction);
+    void fetchLogs(1, selectedAction);
+    return () => { requestSeq.current += 1; };
   }, [fetchLogs, selectedAction]);
 
   const handlePrevPage = () => {
@@ -208,9 +200,13 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         </header>
         <div className="rounded-xl border border-dashed border-line bg-surface px-5 py-10 text-center">
           <Shield size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-ink-subtle" aria-hidden="true" />
-          <p className="font-medium text-ink">本地离线体验模式</p>
+          <p className="font-medium text-ink">
+            {availability === 'demo' ? '本地离线体验模式' : '操作审计暂不可用'}
+          </p>
           <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-ink-muted">
-            当前为本地离线体验模式，启动后端服务后即可查看真实操作审计记录
+            {availability === 'demo'
+              ? '当前为本地离线体验模式，启动后端服务后即可查看真实操作审计记录'
+              : teamRequirement(availability, '查看操作审计')}
           </p>
         </div>
       </div>
@@ -308,11 +304,20 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
           <RefreshCw size={20} className="animate-spin mx-auto mb-2.5 text-[var(--nt-accent)]" />
           <p>正在加载审计记录…</p>
         </div>
-      ) : logs.length === 0 ? (
+      ) : errorMsg ? null : logs.length === 0 ? (
         <div className="overflow-hidden rounded-lg border border-line">
           <div className="py-12 px-6 text-center text-xs text-[var(--nt-muted)]">
             <Shield size={24} strokeWidth={1.5} className="mx-auto mb-2.5 text-[var(--nt-subtle)]" />
-            <p className="text-[var(--nt-subtle)]">没有符合当前筛选条件的审计记录。</p>
+            {!isOnline ? (
+              <>
+                <p className="font-medium text-[var(--nt-ink)]">审计记录暂不可用</p>
+                <p className="mt-1 text-[var(--nt-subtle)]">
+                  {teamRequirement(availability, '查看审计记录')}
+                </p>
+              </>
+            ) : (
+              <p className="text-[var(--nt-subtle)]">没有符合当前筛选条件的审计记录。</p>
+            )}
           </div>
           {page > 1 && (
             <div className="flex items-center justify-between px-4 py-2 bg-[var(--nt-surface)] border-t border-[var(--nt-line)] text-xs text-[var(--nt-muted)]">

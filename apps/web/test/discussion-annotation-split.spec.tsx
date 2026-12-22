@@ -88,7 +88,7 @@ describe('Document-level discussion vs Word-style anchored annotations', () => {
         docId="doc-split"
         docTitle="批注拆分验证页"
         canEdit={false}
-        canComment={false}
+        canComment
         effectivePermission={DocPermission.READ}
         canViewHistory={false}
         activeTab="comments"

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -25,13 +25,8 @@ import { resolveKnowledgeReviewStatus } from '../KnowledgeReview/knowledgeReview
 import { useKnowledgeReviewIndex } from '../KnowledgeReview/useKnowledgeReviewIndex';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui';
 import { isDocStale, STALE_DOC_DAYS } from '../Dashboard/dashboardInsights';
-import {
-  fitTopologyBounds,
-  graphCenter,
-  layoutGraphLabel,
-  MAX_GRAPH_ZOOM,
-  MIN_GRAPH_ZOOM,
-} from './topologyViewport';
+import { graphCenter, MAX_GRAPH_ZOOM, MIN_GRAPH_ZOOM } from './topologyViewport';
+import { DEFAULT_CANVAS_SIZE, fitCanvasNodes, placeCanvasLabels } from './topologyCanvasLayout';
 import { useTopologyViewport } from './useTopologyViewport';
 import {
   buildTopologyGraph,
@@ -39,7 +34,6 @@ import {
   findRelatedDocsByTags,
   matchesTopologyFilter,
   type TopologyFilterMode,
-  type TopologyGraph,
   type TopologyLayoutMode,
   type TopologyNode,
 } from './topologyGraph';
@@ -54,17 +48,27 @@ export interface KnowledgeTopologyModalProps {
 
 const LIST_PAGE_SIZE = 24;
 
-function edgePath(source: TopologyNode, target: TopologyNode, { width, height }: TopologyGraph) {
+function edgePath(source: TopologyNode, target: TopologyNode, curved: boolean) {
   const dx = target.x - source.x;
   const dy = target.y - source.y;
   const distance = Math.hypot(dx, dy);
   if (distance < 1) return `M${source.x} ${source.y}L${target.x} ${target.y}`;
-  const start = Math.min(distance * 0.42, source.radius + 3) / distance;
-  const end = Math.min(distance * 0.42, target.radius + 3) / distance;
-  const ctrlX = (source.x + target.x) * 0.46 + width * 0.04;
-  const ctrlY = (source.y + target.y) * 0.46 + height * 0.04;
-  return `M ${source.x + dx * start} ${source.y + dy * start} Q ${ctrlX} ${ctrlY} ${target.x - dx * end} ${target.y - dy * end}`;
+  const start = Math.min(distance * 0.42, source.radius + 2) / distance;
+  const end = Math.min(distance * 0.42, target.radius + 2) / distance;
+  const from = `${source.x + dx * start} ${source.y + dy * start}`;
+  const to = `${target.x - dx * end} ${target.y - dy * end}`;
+  if (!curved) return `M ${from} L ${to}`;
+  const bow = Math.min(distance * 0.13, 28) / distance;
+  const ctrlX = (source.x + target.x) / 2 - dy * bow;
+  const ctrlY = (source.y + target.y) / 2 + dx * bow;
+  return `M ${from} Q ${ctrlX} ${ctrlY} ${to}`;
 }
+
+const EDGE_INK = 'color-mix(in srgb, var(--nt-muted) 82%, var(--nt-canvas))';
+const tagInk = (color?: string) =>
+  color && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)
+    ? `color-mix(in srgb, var(--nt-muted) 69%, ${color})`
+    : EDGE_INK;
 
 const FILTERS: Array<{ value: TopologyFilterMode; label: string }> = [
   { value: 'all', label: '全部页面' },
@@ -122,6 +126,32 @@ export function KnowledgeTopologyModal({
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [listLimit, setListLimit] = useState(LIST_PAGE_SIZE);
   const [mobileCanvas, setMobileCanvas] = useState(false);
+  const [canvasSize, setCanvasSize] = useState(DEFAULT_CANVAS_SIZE);
+  const canvasObserver = useRef<ResizeObserver | null>(null);
+  const canvasElement = useRef<HTMLDivElement | null>(null);
+  const syncCanvasSize = useCallback(() => {
+    const element = canvasElement.current;
+    if (!element) return;
+    const width = element.clientWidth;
+    const height = element.clientHeight;
+    if (width < 80 || height < 36) return; // The default mobile list hides the SVG.
+    setCanvasSize((previous) => (
+      previous.width === width && previous.height === height ? previous : { width, height }
+    ));
+  }, []);
+  const measureCanvas = useCallback((element: HTMLDivElement | null) => {
+    canvasElement.current = element;
+    canvasObserver.current?.disconnect();
+    canvasObserver.current = null;
+    if (!element) return;
+    syncCanvasSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    canvasObserver.current = new ResizeObserver(syncCanvasSize);
+    canvasObserver.current.observe(element);
+  }, [syncCanvasSize]);
+  // The mobile panel is already mounted but display:none before expansion.
+  // Read its new size at the visibility commit, not one old-size paint later.
+  useLayoutEffect(syncCanvasSize, [isOpen, mobileCanvas, syncCanvasSize]);
   const [snapshot, setSnapshot] = useState(() => ({
     docs: [...kbStore.getAllDocs()],
     roots: [...kbStore.getTree()],
@@ -137,6 +167,7 @@ export function KnowledgeTopologyModal({
   const canvasHelpId = useId();
   const listHeading = useRef<HTMLHeadingElement>(null);
   const shouldFocus = useRef(false);
+  const inspector = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -159,7 +190,7 @@ export function KnowledgeTopologyModal({
   }, [isOpen, initialFocusDocId, workspaceId]);
 
   const allDocs = snapshot.docs;
-  const graph = useMemo(
+  const logicalGraph = useMemo(
     () =>
       buildTopologyGraph({
         mode: layoutMode,
@@ -170,6 +201,7 @@ export function KnowledgeTopologyModal({
       }),
     [layoutMode, activeWorkspace?.name, snapshot],
   );
+  const graph = useMemo(() => fitCanvasNodes(logicalGraph, canvasSize), [logicalGraph, canvasSize]);
   const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
   const tagMap = useMemo(() => new Map(snapshot.tags.map((tag) => [tag.id, tag])), [snapshot.tags]);
   const availableTags = useMemo(() => {
@@ -206,27 +238,26 @@ export function KnowledgeTopologyModal({
     () => (selectedDoc ? findRelatedDocsByTags(selectedDoc.id, allDocs, snapshot.tags, 4) : []),
     [selectedDoc, allDocs, snapshot.tags],
   );
-  const labels = useMemo(
-    () =>
-      new Map(
-        graph.nodes.map((node) => [
-          node.id,
-          layoutGraphLabel(node.label, node.kind === 'workspace' ? 14 : 13),
-        ]),
-      ),
-    [graph],
-  );
-  const viewBox = useMemo(() => fitTopologyBounds(graph, labels), [graph, labels]);
+  const viewBox = useMemo(() => ({ x: 0, y: 0, ...canvasSize }), [canvasSize]);
   const center = graphCenter(viewBox);
   const canvas = useTopologyViewport(viewBox);
   const {
     view: { zoom, x: panX, y: panY },
     reset: resetView,
   } = canvas;
+  const labelDetail = zoom >= 2.15 ? 2.15 : zoom >= 1.45 ? 1.45 : 1;
+  const labels = useMemo(
+    () => placeCanvasLabels(graph, {
+      selectedId: selectedNodeId,
+      matchingIds: hasFilter ? matchingIds : undefined,
+      zoom: labelDetail,
+    }),
+    [graph, hasFilter, labelDetail, matchingIds, selectedNodeId],
+  );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     resetView();
-  }, [isOpen, initialFocusDocId, workspaceId, resetView]);
+  }, [isOpen, initialFocusDocId, workspaceId, canvasSize, resetView]);
   const canOpenShare = Boolean(
     selectedDoc && onOpenShare && isAtLeastEdit(kbStore.getDocEffectivePermission(selectedDoc.id)),
   );
@@ -280,7 +311,7 @@ export function KnowledgeTopologyModal({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="flex h-[min(740px,calc(100dvh-1.5rem))] w-[calc(100vw-1rem)] max-w-[1200px] flex-col overflow-hidden rounded-lg bg-surface p-0">
+      <DialogContent className="flex h-[min(820px,calc(100dvh-1.5rem))] w-[calc(100vw-1rem)] max-w-[1360px] flex-col overflow-hidden rounded-lg bg-surface p-0">
         <header className="flex shrink-0 items-start justify-between gap-2 border-b border-line px-3 py-2.5 sm:px-4">
           <div className="flex min-w-0 items-start gap-2.5">
             <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-md bg-accent-soft text-accent">
@@ -423,7 +454,7 @@ export function KnowledgeTopologyModal({
           <section
             aria-label="图谱画布"
             className={cn(
-              'min-h-0 flex-[1_0_50%] flex-col border-b border-line bg-canvas lg:flex lg:flex-1 lg:border-b-0 lg:border-r',
+              'min-h-0 flex-[0_0_56%] flex-col border-b border-line bg-canvas lg:flex lg:flex-1 lg:border-b-0 lg:border-r',
               mobileCanvas ? 'flex' : 'hidden',
             )}
           >
@@ -433,7 +464,7 @@ export function KnowledgeTopologyModal({
               </p>
             ) : (
               <>
-                <div className="relative min-h-0 flex-1 overflow-hidden">
+                <div ref={measureCanvas} className="relative min-h-0 flex-1 overflow-hidden">
                   <svg
                     ref={canvas.bind}
                     role="img"
@@ -457,7 +488,7 @@ export function KnowledgeTopologyModal({
                   >
                     <defs>
                       <pattern id={patternId} width={22} height={22} patternUnits="userSpaceOnUse">
-                        <circle cx={2} cy={2} r={1.05} fill="var(--nt-line-strong)" opacity={0.57} />
+                        <circle cx={2} cy={2} r={0.86} fill="var(--nt-line-strong)" opacity={0.62} />
                       </pattern>
                     </defs>
                     <rect
@@ -482,12 +513,13 @@ export function KnowledgeTopologyModal({
                         return (
                           <path
                             key={edge.id}
-                            d={edgePath(source, target, graph)}
+                            data-graph-edge=""
+                            d={edgePath(source, target, edge.kind === 'tag')}
                             fill="none"
-                            stroke={emphasized ? 'var(--nt-accent)' : edge.color || 'var(--nt-line-strong)'}
-                            strokeWidth={emphasized ? 2 : 1.5}
+                            stroke={emphasized ? 'var(--nt-accent)' : edge.kind === 'tag' ? tagInk(edge.color) : EDGE_INK}
+                            strokeWidth={emphasized ? 2.3 : 1.4}
                             vectorEffect="non-scaling-stroke"
-                            opacity={dimmed ? 0.25 : emphasized ? 1 : 0.72}
+                            opacity={dimmed ? 0.26 : emphasized ? 1 : 0.91}
                           />
                         );
                       })}
@@ -508,7 +540,10 @@ export function KnowledgeTopologyModal({
                             transform={`translate(${node.x} ${node.y})`}
                             onMouseEnter={() => setHoveredNodeId(node.id)}
                             onMouseLeave={() => setHoveredNodeId(null)}
-                            onClick={() => inspect(workspace ? null : node.id)}
+                            onClick={() => {
+                              inspect(workspace ? null : node.id);
+                              if (!workspace && inspector.current) inspector.current.scrollTop = 0;
+                            }}
                             onDoubleClick={() => node.doc && openDoc(node.doc.id)}
                           >
                             <title>
@@ -516,6 +551,12 @@ export function KnowledgeTopologyModal({
                               {node.doc?.isLocked ? '（已定稿）' : ''}
                             </title>
                             <g opacity={dimmed ? 0.42 : 1}>
+                              <circle
+                                r={Math.max(12, node.radius)}
+                                fill="transparent"
+                                aria-hidden="true"
+                                className="[@media(pointer:coarse)]:block hidden"
+                              />
                               {(active || hovered) && (
                                 <circle
                                   r={node.radius + 5}
@@ -527,23 +568,17 @@ export function KnowledgeTopologyModal({
                               )}
                               <circle
                                 r={node.radius}
-                                fill={
-                                  workspace
-                                    ? 'var(--nt-accent)'
-                                    : tag
-                                      ? node.color || 'var(--nt-accent)'
-                                      : 'var(--nt-surface)'
-                                }
+                                fill="var(--nt-surface)"
                                 stroke={
-                                  active || hovered
+                                  active || hovered || workspace
                                     ? 'var(--nt-accent)'
-                                    : workspace
-                                      ? 'var(--nt-accent-deep)'
-                                      : node.color || 'var(--nt-line-strong)'
+                                    : tag || node.color ? tagInk(node.color) : EDGE_INK
                                 }
-                                strokeWidth={workspace ? 2 : 1.5}
+                                strokeWidth={workspace ? 2 : 1.55}
                                 vectorEffect="non-scaling-stroke"
                               />
+                              {workspace && <circle r={3.7} fill="var(--nt-accent)" />}
+                              {tag && <circle r={3.4} fill={tagInk(node.color)} />}
                               {node.doc && (
                                 <circle
                                   r={node.doc.isLocked ? 3.4 : 2.4}
@@ -572,18 +607,19 @@ export function KnowledgeTopologyModal({
                               )}
                               {label && (
                                 <text
-                                  y={node.radius + 18}
+                                  data-graph-label=""
+                                  y={label.y}
                                   textAnchor="middle"
                                   fontSize={label.fontSize}
                                   fontWeight={active || workspace ? 650 : 530}
                                   fill="var(--nt-ink)"
                                   stroke="var(--nt-canvas)"
-                                  strokeWidth={4}
+                                  strokeWidth={3}
                                   strokeLinejoin="round"
                                   paintOrder="stroke"
                                 >
                                   {label.lines.map((line, i) => (
-                                    <tspan key={i} x={0} dy={i === 0 ? 0 : label.lineHeight}>
+                                    <tspan key={i} x={label.x} dy={i === 0 ? 0 : label.lineHeight}>
                                       {line}
                                     </tspan>
                                   ))}
@@ -600,13 +636,16 @@ export function KnowledgeTopologyModal({
                   <p id={canvasHelpId} className="text-xs text-ink-muted">
                     <span className="hidden sm:inline">滚轮缩放 · 拖动平移</span>
                     <span className="sm:hidden">双指缩放 · 拖动平移</span>
+                    {labels.size < graph.nodes.length && (
+                      <span className="block">其余标题见节点列表</span>
+                    )}
                     <span className="sr-only">画布聚焦时，加减键缩放，0 键适应画布，方向键平移。</span>
                   </p>
                   <div className="flex items-center gap-0.5" role="group" aria-label="图谱缩放控制">
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8"
+                      className="h-9 w-9"
                       onClick={() => canvas.zoomStep(-1)}
                       aria-label="缩小图谱"
                       title="缩小图谱 (-)"
@@ -620,7 +659,7 @@ export function KnowledgeTopologyModal({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8"
+                      className="h-9 w-9"
                       onClick={() => canvas.zoomStep(1)}
                       aria-label="放大图谱"
                       title="放大图谱 (+)"
@@ -631,7 +670,7 @@ export function KnowledgeTopologyModal({
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="min-h-8"
+                      className="min-h-9"
                       onClick={resetView}
                       title="适应画布并重置位置和缩放 (0)"
                       aria-label="适应画布（重置视图）"
@@ -645,8 +684,9 @@ export function KnowledgeTopologyModal({
           </section>
 
           <aside
+            ref={inspector}
             aria-label="图谱节点详情检查器"
-            className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-surface p-3.5 lg:w-[308px] lg:flex-initial"
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-surface p-3.5 lg:w-[clamp(270px,24%,324px)] lg:flex-initial"
           >
             {(selectedTag || selectedDoc) && (
               <Button

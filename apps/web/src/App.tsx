@@ -76,6 +76,11 @@ function AuthenticatedApp() {
   const signingOut = useRef(false);
 
   const authenticate = (user: UserProfile) => {
+    if (user.id === 'user-demo') {
+      // An explicitly selected demo has neither a team session nor a team address.
+      apiClient.clearSession();
+      window.history.replaceState(null, '', resolveAppBasePath());
+    }
     kbStore.prepareUser(user.id);
     setAuthState('ready');
   };
@@ -109,8 +114,19 @@ function AuthenticatedApp() {
     };
   }, [retry]);
 
+  const returnToLogin = () => {
+    if (kbStore.getIsDemoMode()) window.history.replaceState(null, '', resolveAppBasePath());
+    apiClient.clearSession();
+    kbStore.suspendUser();
+    setAuthState('login');
+  };
+
   const handleLogout = async () => {
     if (signingOut.current) return;
+    if (kbStore.getIsDemoMode()) {
+      returnToLogin();
+      return;
+    }
     signingOut.current = true;
     try {
       await apiClient.logout();
@@ -153,6 +169,7 @@ function AuthenticatedApp() {
               }}>
                 重试连接
               </Button>
+              <Button variant="outline" onClick={returnToLogin}>返回登录</Button>
               {isDemoEnabled && (
                 <Button
                   variant="outline"

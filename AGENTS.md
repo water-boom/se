@@ -52,6 +52,7 @@ pnpm test:smoke
 pnpm --filter @syncnote/server db:generate
 pnpm --filter @syncnote/server db:migrate -- --name <name>   # 改了 schema
 pnpm --filter @syncnote/server db:deploy              # 应用现有迁移
+pnpm --filter @syncnote/server db:starter user@example.org  # 给已有账号导入示例空间
 
 # 开发服务（三个终端分别启动）
 pnpm --filter @syncnote/server dev

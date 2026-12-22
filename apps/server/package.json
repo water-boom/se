@@ -15,6 +15,7 @@
     "db:validate": "node --env-file=../../.env node_modules/prisma/build/index.js validate",
     "db:migrate": "node --env-file=../../.env node_modules/prisma/build/index.js migrate dev",
     "db:deploy": "node --env-file=../../.env node_modules/prisma/build/index.js migrate deploy",
+    "db:starter": "node --env-file=../../.env -r ts-node/register src/import-starter.ts",
     "db:status": "node --env-file=../../.env node_modules/prisma/build/index.js migrate status"
   },
   "dependencies": {

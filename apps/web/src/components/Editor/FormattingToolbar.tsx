@@ -1,5 +1,5 @@
 import React from 'react';
-import { Editor } from '@tiptap/react';
+import { useEditorState, type Editor } from '@tiptap/react';
 import { HighlightPicker } from './HighlightPicker';
 import {
   Bold,
@@ -25,6 +25,44 @@ export interface FormattingToolbarProps {
   isUploadingAttachment: boolean;
   onTriggerAttachmentUpload: () => void;
   onOpenTablePicker?: (anchor: HTMLButtonElement) => void;
+  tablePickerOpen?: boolean;
+}
+
+export function readFormattingToolbarInset(scrollContainer: HTMLElement): number {
+  if (scrollContainer.dataset.formattingToolbar !== 'true') return 0;
+  return Number.parseFloat(getComputedStyle(scrollContainer).getPropertyValue('--noter-format-inset')) || 0;
+}
+
+interface FormatButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+}
+
+const FormatButton = ({ label, children, ...props }: FormatButtonProps) => (
+  <button
+    type="button"
+    aria-label={label}
+    title={label}
+    className="noter-doc-format-button"
+    {...props}
+  >
+    {children}
+  </button>
+);
+
+function navigateToolbar(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
+  const index = buttons.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+
+  const nextIndex = event.key === 'Home'
+    ? 0
+    : event.key === 'End'
+      ? buttons.length - 1
+      : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+  event.preventDefault();
+  buttons[nextIndex].focus();
 }
 
 export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
@@ -32,209 +70,134 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
   isUploadingAttachment,
   onTriggerAttachmentUpload,
   onOpenTablePicker,
+  tablePickerOpen = false,
 }) => {
-  const activeBtn = 'bg-[var(--nt-active)] font-semibold text-[var(--nt-ink)]';
-  const idleBtn = 'hover:bg-[var(--nt-hover)] text-[var(--nt-muted)]';
+  const active = useEditorState({
+    editor,
+    selector: ({ editor: current }) => {
+      const isActive = (name: string, attributes?: Record<string, unknown>) =>
+        current?.isActive(name, attributes) ?? false;
+      return {
+        paragraph: isActive('paragraph'),
+        heading1: isActive('heading', { level: 1 }),
+        heading2: isActive('heading', { level: 2 }),
+        heading3: isActive('heading', { level: 3 }),
+        bold: isActive('bold'),
+        italic: isActive('italic'),
+        underline: isActive('underline'),
+        strike: isActive('strike'),
+        highlight: isActive('highlight'),
+        code: isActive('code'),
+        bulletList: isActive('bulletList'),
+        orderedList: isActive('orderedList'),
+        taskList: isActive('taskList'),
+        table: isActive('table'),
+        bitable: isActive('bitable'),
+        blockquote: isActive('blockquote'),
+      };
+    },
+  });
 
   return (
     <div
       role="toolbar"
       aria-label="文档编辑工具栏"
-      className="border-b border-line bg-canvas/95 backdrop-blur-sm sticky top-12 z-20 select-none"
+      className="noter-doc-format print:hidden"
+      onKeyDown={navigateToolbar}
     >
-      <div className="max-w-[860px] mx-auto px-6 sm:px-10 md:px-12 py-1 flex items-center justify-between overflow-x-auto text-xs text-[var(--nt-ink)]">
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <div role="group" aria-label="标题层级" className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().setParagraph().run()}
-              aria-pressed={editor.isActive('paragraph') && !editor.isActive('heading')}
-              className={`px-2 py-1 rounded text-xs transition-colors ${
-                editor.isActive('paragraph') && !editor.isActive('heading') ? activeBtn : idleBtn
-              }`}
-            >
-              正文
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-              aria-pressed={editor.isActive('heading', { level: 1 })}
-              aria-label="大标题"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('heading', { level: 1 }) ? activeBtn : idleBtn
-              }`}
-            >
-              <Heading1 size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-              aria-pressed={editor.isActive('heading', { level: 2 })}
-              aria-label="中标题"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('heading', { level: 2 }) ? activeBtn : idleBtn
-              }`}
-            >
-              <Heading2 size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-              aria-pressed={editor.isActive('heading', { level: 3 })}
-              aria-label="小标题"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('heading', { level: 3 }) ? activeBtn : idleBtn
-              }`}
-            >
-              <Heading3 size={15} />
-            </button>
-          </div>
-
-          <span role="separator" className="w-px h-4 bg-[var(--nt-line)] mx-1" />
-
-          <div role="group" aria-label="文本样式" className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleBold().run()}
-              aria-pressed={editor.isActive('bold')}
-              aria-label="加粗"
-              className={`p-1 rounded transition-colors ${editor.isActive('bold') ? activeBtn : idleBtn}`}
-            >
-              <Bold size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleItalic().run()}
-              aria-pressed={editor.isActive('italic')}
-              aria-label="斜体"
-              className={`p-1 rounded transition-colors ${editor.isActive('italic') ? activeBtn : idleBtn}`}
-            >
-              <Italic size={15} />
-            </button>
-            <button type="button" title="下划线" aria-label="下划线"
-              onClick={() => editor.chain().focus().toggleUnderline().run()}
-              aria-pressed={editor.isActive('underline')}
-              className={`p-1 rounded transition-colors ${editor.isActive('underline') ? activeBtn : idleBtn}`}>
-              <Underline size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleStrike().run()}
-              aria-pressed={editor.isActive('strike')}
-              aria-label="删除线"
-              className={`p-1 rounded transition-colors ${editor.isActive('strike') ? activeBtn : idleBtn}`}
-            >
-              <Strikethrough size={15} />
-            </button>
-            <HighlightPicker editor={editor} variant="toolbar" />
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleCode().run()}
-              aria-pressed={editor.isActive('code')}
-              aria-label="行内代码"
-              className={`p-1 rounded transition-colors ${editor.isActive('code') ? activeBtn : idleBtn}`}
-            >
-              <Code size={15} />
-            </button>
-          </div>
-
-          <span role="separator" className="w-px h-4 bg-[var(--nt-line)] mx-1" />
-
-          <div role="group" aria-label="排版与结构" className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleBulletList().run()}
-              aria-pressed={editor.isActive('bulletList')}
-              title="无序列表"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('bulletList') ? activeBtn : idleBtn
-              }`}
-            >
-              <List size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleOrderedList().run()}
-              aria-pressed={editor.isActive('orderedList')}
-              title="有序列表"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('orderedList') ? activeBtn : idleBtn
-              }`}
-            >
-              <ListOrdered size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => (editor.chain().focus() as any).toggleTaskList().run()}
-              aria-pressed={editor.isActive('taskList')}
-              title="待办任务列表"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('taskList') ? activeBtn : idleBtn
-              }`}
-            >
-              <CheckSquare size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={(event) => onOpenTablePicker?.(event.currentTarget)}
-              aria-haspopup="menu"
-              aria-pressed={editor.isActive('table')}
-              title="插入基础表格"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('table') ? activeBtn : idleBtn
-              }`}
-            >
-              <TableIcon size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => (editor.chain().focus() as any).insertBitable().run()}
-              aria-pressed={editor.isActive('bitable')}
-              title="插入结构化多维表格"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('bitable') ? activeBtn : idleBtn
-              }`}
-            >
-              <Columns3 size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleBlockquote().run()}
-              aria-pressed={editor.isActive('blockquote')}
-              title="引用块"
-              className={`p-1 rounded transition-colors ${
-                editor.isActive('blockquote') ? activeBtn : idleBtn
-              }`}
-            >
-              <Quote size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().setHorizontalRule().run()}
-              title="插入分割线"
-              className={`p-1 rounded transition-colors ${idleBtn}`}
-            >
-              <Minus size={15} />
-            </button>
-            <button
-              type="button"
-              disabled={isUploadingAttachment}
-              onClick={onTriggerAttachmentUpload}
-              aria-label="上传图片或附件"
-              title="上传图片或附件"
-              className={`p-1 rounded transition-colors ${idleBtn}`}
-            >
-              {isUploadingAttachment ? (
-                <div className="w-3.5 h-3.5 border-2 border-[var(--nt-ink)] border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <Paperclip size={15} />
-              )}
-            </button>
-          </div>
+      <div className="noter-doc-format-strip">
+        <div role="group" aria-label="标题层级">
+          <FormatButton
+            label="正文"
+            aria-pressed={active.paragraph && !(active.heading1 || active.heading2 || active.heading3)}
+            onClick={() => editor.chain().focus().setParagraph().run()}
+          >
+            正文
+          </FormatButton>
+          <FormatButton label="大标题" aria-pressed={active.heading1}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}>
+            <Heading1 size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton label="中标题" aria-pressed={active.heading2}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
+            <Heading2 size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton label="小标题" aria-pressed={active.heading3}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}>
+            <Heading3 size={16} aria-hidden="true" />
+          </FormatButton>
         </div>
 
-        <div className="text-[11px] text-[var(--nt-subtle)] hidden lg:block flex-shrink-0 pl-3">
-          输入 <kbd className="px-1 py-0.2 bg-[var(--nt-hover)] rounded font-mono">/</kbd> 唤出快捷指令
+        <span className="noter-doc-format-divider" aria-hidden="true" />
+
+        <div role="group" aria-label="文本样式">
+          <FormatButton label="加粗" aria-pressed={active.bold}
+            onClick={() => editor.chain().focus().toggleBold().run()}>
+            <Bold size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton label="斜体" aria-pressed={active.italic}
+            onClick={() => editor.chain().focus().toggleItalic().run()}>
+            <Italic size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton label="下划线" aria-pressed={active.underline}
+            onClick={() => editor.chain().focus().toggleUnderline().run()}>
+            <Underline size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton label="删除线" aria-pressed={active.strike}
+            onClick={() => editor.chain().focus().toggleStrike().run()}>
+            <Strikethrough size={16} aria-hidden="true" />
+          </FormatButton>
+          <HighlightPicker editor={editor} variant="toolbar" />
+          <FormatButton label="行内代码" aria-pressed={active.code}
+            onClick={() => editor.chain().focus().toggleCode().run()}>
+            <Code size={16} aria-hidden="true" />
+          </FormatButton>
+        </div>
+
+        <span className="noter-doc-format-divider" aria-hidden="true" />
+
+        <div role="group" aria-label="排版与结构">
+          <FormatButton label="无序列表" aria-pressed={active.bulletList}
+            onClick={() => editor.chain().focus().toggleBulletList().run()}>
+            <List size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton label="有序列表" aria-pressed={active.orderedList}
+            onClick={() => editor.chain().focus().toggleOrderedList().run()}>
+            <ListOrdered size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton label="待办任务列表" aria-pressed={active.taskList}
+            onClick={() => editor.chain().focus().toggleTaskList().run()}>
+            <CheckSquare size={16} aria-hidden="true" />
+          </FormatButton>
+          {onOpenTablePicker && (
+            <FormatButton label="插入基础表格" aria-haspopup="menu" aria-expanded={tablePickerOpen}
+              data-current={active.table} onClick={(event) => onOpenTablePicker(event.currentTarget)}>
+              <TableIcon size={16} aria-hidden="true" />
+            </FormatButton>
+          )}
+          <FormatButton label="插入结构化多维表格" data-current={active.bitable}
+            onClick={() => editor.chain().focus().insertBitable().run()}>
+            <Columns3 size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton label="引用块" aria-pressed={active.blockquote}
+            onClick={() => editor.chain().focus().toggleBlockquote().run()}>
+            <Quote size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton label="插入分割线"
+            onClick={() => editor.chain().focus().setHorizontalRule().run()}>
+            <Minus size={16} aria-hidden="true" />
+          </FormatButton>
+          <FormatButton
+            label="上传图片或附件"
+            disabled={isUploadingAttachment}
+            onClick={onTriggerAttachmentUpload}
+          >
+            {isUploadingAttachment ? (
+              <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            ) : (
+              <Paperclip size={16} aria-hidden="true" />
+            )}
+          </FormatButton>
         </div>
       </div>
     </div>

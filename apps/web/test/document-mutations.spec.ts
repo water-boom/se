@@ -27,6 +27,7 @@ describe('Document mutation acknowledgements', () => {
 
   it('keeps a page public if the server rejects its privacy change', async () => {
     const store = setup();
+    vi.spyOn(apiClient, 'getDocumentAcls').mockResolvedValue({ isRestricted: false, whitelist: [] });
     vi.spyOn(apiClient, 'setDocumentAcls').mockRejectedValue(new Error('没有管理权限'));
     await expect(store.toggleRestricted('root')).rejects.toThrow('没有管理权限');
     expect(store.findDoc('root')?.isRestricted).toBe(false);

@@ -3,7 +3,7 @@ import { MessageSquareText, RotateCw } from 'lucide-react';
 import type { UserRole } from '@syncnote/shared';
 import { apiClient } from '../../services/apiClient';
 import { kbStore, type ExtendedDocNode } from '../../services/knowledgeBaseStore';
-import { Button } from '../ui';
+import { Button, SegmentedControl } from '../ui';
 import {
   PORTAL_DISCUSSION_BATCH_SIZE,
   scanPortalDiscussions,
@@ -12,6 +12,7 @@ import {
 import { formatIndexDate } from './portalIndex';
 
 const READ_TIMEOUT_MS = 10_000;
+type DiscussionView = 'open' | 'mine';
 
 function readDiscussionForQueue(id: string, batchSignal: AbortSignal) {
   const controller = new AbortController();
@@ -46,6 +47,7 @@ export function PortalDiscussionQueue({
 }: PortalDiscussionQueueProps) {
   const [entries, setEntries] = useState<ReadonlyMap<string, PortalDiscussionOutcome>>(() => new Map());
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<DiscussionView>('open');
   const request = useRef<AbortController | null>(null);
   const sortedDocs = useMemo(
     () =>
@@ -71,7 +73,7 @@ export function PortalDiscussionQueue({
     setBusy(true);
     const visibleIds = new Set(docsRef.current.map((doc) => doc.id));
     const candidates = docIds.filter((id) => visibleIds.has(id));
-    void scanPortalDiscussions(candidates, readDiscussionForQueue, controller.signal, inCurrentScope)
+    void scanPortalDiscussions(candidates, readDiscussionForQueue, controller.signal, inCurrentScope, userId)
       .then((outcomes) => {
         if (!controller.signal.aborted && request.current === controller && inCurrentScope()) {
           setEntries((previous) => {
@@ -98,14 +100,24 @@ export function PortalDiscussionQueue({
     // don't restart a scan, and turning the panel off cancels it rather than caching it.
   }, [online]);
 
-  const unresolved = sortedDocs.flatMap((doc) => {
-    const item = entries.get(doc.id);
-    return item?.status === 'ok' && item.unresolved > 0 ? [{ doc, item }] : [];
-  });
   const readCount = sortedDocs.filter((doc) => entries.get(doc.id)?.status === 'ok').length;
   const failed = sortedDocs.flatMap((doc) => (entries.get(doc.id)?.status === 'failed' ? [doc.id] : []));
   const notRead = sortedDocs.flatMap((doc) => (entries.has(doc.id) ? [] : [doc.id]));
-  const openCount = unresolved.reduce((count, { item }) => count + item.unresolved, 0);
+  const visible = sortedDocs.flatMap((doc) => {
+    const item = entries.get(doc.id);
+    if (item?.status !== 'ok') return [];
+    if (view === 'mine') {
+      return item.mine ? [{
+        doc, preview: item.mine.preview, count: item.mine.threads,
+        timestamp: item.mine.lastParticipatedAt, resolved: item.mine.resolved,
+      }] : [];
+    }
+    return item.unresolved > 0 && item.preview ? [{
+      doc, preview: item.preview, count: item.unresolved,
+      timestamp: item.preview.startedAt, resolved: false,
+    }] : [];
+  }).sort((a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0));
+  const threadCount = visible.reduce((count, item) => count + item.count, 0);
   const headingId = `${panelId}-heading`;
 
   return (
@@ -113,9 +125,9 @@ export function PortalDiscussionQueue({
       <div className="nt-portal-discussion-head">
         <div className="min-w-0 flex-1 basis-[200px]">
           <h3 id={headingId}>
-            <MessageSquareText size={15} aria-hidden="true" /> 待解决讨论
+            <MessageSquareText size={15} aria-hidden="true" /> 讨论动态
           </h3>
-          <p>仅检查当前空间可见的文档，从最近更新的页面开始。</p>
+          <p>从当前空间最近更新的可见文档开始检查。</p>
         </div>
         {online && sortedDocs.length > 0 && !busy && readCount > 0 && (
           <Button
@@ -133,6 +145,16 @@ export function PortalDiscussionQueue({
           </Button>
         )}
       </div>
+      <div className="mb-2 mt-2">
+        <SegmentedControl<DiscussionView>
+          ariaLabel="讨论查看范围"
+          size="sm"
+          options={[{ value: 'open', label: '待解决' }, { value: 'mine', label: '我参与的讨论' }]}
+          value={view}
+          onValueChange={setView}
+        />
+        {view === 'mine' && <p className="mt-1 text-xs text-ink-muted">仅汇总已读取文档中，你发起或回复过的讨论。</p>}
+      </div>
       <p role="status" className="nt-portal-discussion-progress">
         {!online ? (
           '离线时不能检查当前讨论。'
@@ -141,38 +163,33 @@ export function PortalDiscussionQueue({
         ) : (
           <>
             {busy ? '正在检查 · ' : ''}
-            已读取 {readCount}/{sortedDocs.length} 篇{readCount > 0 ? ` · ${openCount} 条待解决` : ''}
+            已读取 {readCount}/{sortedDocs.length} 篇{readCount > 0 ? ` · ${threadCount} 条${view === 'mine' ? '我参与的讨论' : '待解决'}` : ''}
             {failed.length > 0 ? ` · ${failed.length} 篇读取失败` : ''}
           </>
         )}
       </p>
-      {online && unresolved.length > 0 && (
+      {online && visible.length > 0 && (
         <ul className="nt-portal-discussion-list">
-          {unresolved.map(({ doc, item }) => {
+          {visible.map(({ doc, preview, count, timestamp, resolved }) => {
             const docTitle = doc.title?.trim() || '未命名知识页';
             return (
               <li key={doc.id}>
                 <div className="min-w-0 flex-1 basis-[200px]">
                   <div className="nt-portal-discussion-title">
                     <strong>{docTitle}</strong>
-                    <span>{item.unresolved} 条待解决</span>
+                    <span>{count} 条{view === 'mine' ? '我参与的讨论' : '待解决'}</span>
                   </div>
-                  {item.preview && (
-                    <>
-                      <p className="nt-portal-discussion-excerpt">{item.preview.excerpt}</p>
-                      <p className="nt-portal-discussion-meta">
-                        {item.preview.author}
-                        {formatIndexDate(item.preview.startedAt) && (
-                          <time dateTime={item.preview.startedAt} title="最近一条待解决讨论的发起日期">
-                            {formatIndexDate(item.preview.startedAt)}
-                          </time>
-                        )}
-                        <span>
-                          {item.preview.replyCount ? `${item.preview.replyCount} 条回复` : '尚无回复'}
-                        </span>
-                      </p>
-                    </>
-                  )}
+                  <p className="nt-portal-discussion-excerpt">{preview.excerpt}</p>
+                  <p className="nt-portal-discussion-meta">
+                    {preview.author}
+                    {formatIndexDate(timestamp) && (
+                      <time dateTime={timestamp} title={view === 'mine' ? '你最近参与这条讨论的日期' : '讨论发起日期'}>
+                        {formatIndexDate(timestamp)}
+                      </time>
+                    )}
+                    {view === 'mine' && <span>{resolved ? '已解决' : '待解决'}</span>}
+                    <span>{preview.replyCount ? `${preview.replyCount} 条回复` : '尚无回复'}</span>
+                  </p>
                 </div>
                 <Button
                   variant="outline"
@@ -188,10 +205,10 @@ export function PortalDiscussionQueue({
           })}
         </ul>
       )}
-      {online && !busy && sortedDocs.length > 0 && unresolved.length === 0 && (
+      {online && !busy && sortedDocs.length > 0 && visible.length === 0 && (
         <p className="nt-portal-discussion-progress">
           {readCount === sortedDocs.length
-            ? '可见文档中没有待解决讨论。'
+            ? view === 'mine' ? '这些可见文档中没有你发起或回复的讨论。' : '可见文档中没有待解决讨论。'
             : readCount > 0
               ? '已读文档中暂未发现，尚不能判断其余文档。'
               : '还没有取得讨论数据，请重试。'}

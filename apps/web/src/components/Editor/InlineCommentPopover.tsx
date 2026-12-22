@@ -3,6 +3,7 @@ import { MessageSquare, X, Send, CheckCircle2, Trash2 } from 'lucide-react';
 import { CommentDto } from '@syncnote/shared';
 import { Avatar, Badge, Button, Input, Textarea } from '../ui';
 import { cn } from '../../lib/utils';
+import { splitQuoteAndBody } from './commentHelpers';
 
 export interface InlineCommentCreatorProps {
   creatorRef: React.RefObject<HTMLDivElement>;
@@ -130,6 +131,7 @@ export interface InlineCommentThreadCardProps {
   canResolve?: boolean;
   canDelete?: boolean;
   replyText: string;
+  busy?: boolean;
   onChangeReplyText: (val: string) => void;
   onAddReply: (commentId: string) => void;
   onToggleResolve: (commentId: string) => void;
@@ -146,6 +148,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
   canResolve,
   canDelete,
   replyText,
+  busy = false,
   onChangeReplyText,
   onAddReply,
   onToggleResolve,
@@ -176,6 +179,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
   }, [onClose]);
 
   const authorLabel = comment?.authorName || comment?.guestName || '匿名作者';
+  const { quote, body } = splitQuoteAndBody(comment?.content || '');
 
   return (
     <div
@@ -251,8 +255,9 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
             </div>
           </div>
 
+          {quote && <blockquote className="ml-7 border-l-2 border-line pl-2 text-xs text-ink-muted">“{quote}”</blockquote>}
           <div className="whitespace-pre-wrap pl-7 text-xs leading-relaxed text-ink">
-            {comment.content}
+            {body}
           </div>
 
           {comment.replies && comment.replies.length > 0 && (
@@ -284,7 +289,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (replyText.trim()) onAddReply(comment.id);
+                if (replyText.trim() && !busy) onAddReply(comment.id);
               }}
               className="flex items-center gap-1.5 pl-7 pt-1"
             >
@@ -298,7 +303,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
                 value={replyText}
                 onChange={(e) => onChangeReplyText(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
                 }}
                 placeholder="回复批注..."
                 className="flex-1"
@@ -308,7 +313,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
                 variant="accent"
                 size="icon"
                 aria-label="发送回复"
-                disabled={!replyText.trim()}
+                disabled={!replyText.trim() || busy}
                 className="[@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
               >
                 <Send size={11} />
@@ -323,6 +328,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
                   type="button"
                   variant="ghost"
                   size="sm"
+                  disabled={busy}
                   onClick={() => onToggleResolve(comment.id)}
                   className={cn(
                     'h-6 px-1.5 text-[11px] [@media(pointer:coarse)]:min-h-10',
@@ -342,6 +348,7 @@ export const InlineCommentThreadCard: React.FC<InlineCommentThreadCardProps> = (
                   type="button"
                   variant="ghost"
                   size="sm"
+                  disabled={busy}
                   onClick={() => onDelete(comment.id, comment.anchorMarkId)}
                   className="h-6 px-1.5 text-[11px] text-status-danger hover:bg-status-danger/10 hover:text-status-danger [@media(pointer:coarse)]:min-h-10"
                 >

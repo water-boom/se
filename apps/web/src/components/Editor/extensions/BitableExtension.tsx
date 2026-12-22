@@ -485,7 +485,7 @@ const BitableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, edit
                               onChange={(e) => updateCell(row.id, col.id, e.target.value)}
                               aria-label={col.name}
                               placeholder={col.id === titleColumn.id ? '未命名记录' : '—'}
-                              className="nt-bare-input w-full bg-transparent text-xs text-ink placeholder:text-ink-subtle/50 focus:outline-none"
+                              className="nt-bare-input w-full bg-transparent text-xs text-ink placeholder:text-ink-subtle focus:outline-none"
                             />
                           )}
                         </td>

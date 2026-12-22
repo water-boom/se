@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { kbStore } from "../../services/knowledgeBaseStore";
 import {
@@ -40,6 +40,7 @@ import {
 import { cn } from "../../lib/utils";
 
 export interface LeftSidebarProps {
+  directoryNotice?: string;
   isOpen: boolean;
   mobileOpenerRef?: React.RefObject<HTMLElement>;
   sidebarWidth: number;
@@ -138,6 +139,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   allWorkspaces,
   wsDropdownOpen,
   selectedDocId,
+  directoryNotice,
   activeView,
   isCreatingDoc,
   creationUnavailable,
@@ -347,6 +349,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   }, [favorites]);
 
   const activeTag = tags.find((t) => t.id === selectedTagFilter);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const activeFilterNoticeId = useId();
   const workspaceDisplayName = activeWorkspace?.name || "工作空间";
   const activeRole = activeWorkspace?.role;
   const canCreateDoc = Boolean(
@@ -569,7 +573,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   className={!selectedDocId && activeView !== "files" ? "text-accent" : "text-ink-muted"}
                   aria-hidden="true"
                 />
-                知识库门户
+                知识库首页
               </button>
               {onOpenFiles && (
                 <button
@@ -597,7 +601,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     className="text-ink-muted"
                     aria-hidden="true"
                   />
-                  知识拓扑图谱
+                  知识图谱
                 </button>
               )}
             </nav>
@@ -605,11 +609,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             {/* Scrollable Directory Partition using Radix ScrollArea */}
             <ScrollArea className="flex-1 min-h-0 px-2.5">
               <div className="py-1.5 pb-4">
-                {/* Starred Section */}
+                {/* Personal favorites */}
                 {uniqueFavorites.length > 0 && (
                   <div className="mb-3">
                     <div className="flex items-center justify-between px-2 py-1 text-xs font-medium text-ink-muted">
-                      <span>星标</span>
+                      <span>收藏</span>
                       <span className="tabular-nums">
                         {uniqueFavorites.length}
                       </span>
@@ -690,129 +694,109 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   </div>
                 )}
 
-                {tags.length > 0 && (
-                  <div className="mb-1 flex items-center justify-between gap-1 px-1">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                {directoryNotice ? (
+                  <section aria-label="知识库目录" className="min-w-0 px-2 py-2">
+                    <h2 className="text-xs font-medium text-ink">知识库目录</h2>
+                    <p className="pt-1 text-xs text-ink-muted" role="status">{directoryNotice}</p>
+                  </section>
+                ) : (
+                  <DirectoryTree
+                    key={`${activeWorkspace?.id ?? "no-workspace"}:${currentUser.id}`}
+                    nodes={selectedTagFilter ? filteredDocs : treeData}
+                    selectedDocId={selectedDocId}
+                    currentUserId={currentUser.id}
+                    canEditWorkspace={canCreateDoc}
+                    currentUserRole={activeRole}
+                    isFiltered={Boolean(selectedTagFilter)}
+                    visibleRestrictedRoots={treeData.some((node) => node.isRestricted)}
+                    directoryFilter={tags.length > 0 ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            ref={filterButtonRef}
+                            variant={activeTag ? "subtle" : "ghost"}
+                            size="icon-sm"
+                            aria-label="按标签筛选"
+                            aria-describedby={activeTag ? activeFilterNoticeId : undefined}
+                            title={activeTag ? `已筛选：${activeTag.name}` : "按标签筛选"}
+                            className="h-8 w-8 shrink-0 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                          >
+                            <Filter size={13} aria-hidden="true" />
+                            {activeTag && <span className="sr-only">已筛选</span>}
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                          align="start"
+                          className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-56 overflow-y-auto"
+                        >
+                          <DropdownMenuLabel className="text-xs normal-case tracking-normal">
+                            文档标签筛选
+                          </DropdownMenuLabel>
+                          <DropdownMenuItem onSelect={() => onSelectTagFilter("")} className="min-h-8 justify-between">
+                            全部文档
+                            {!activeTag && <Check size={13} className="text-accent" aria-hidden="true" />}
+                          </DropdownMenuItem>
+                          {tags.map((tag) => {
+                            const active = activeTag?.id === tag.id;
+                            return (
+                              <DropdownMenuItem
+                                key={tag.id}
+                                textValue={tag.name}
+                                onSelect={() => onSelectTagFilter(active ? "" : tag.id)}
+                                className="min-h-8 justify-between"
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span className="h-2 w-2 shrink-0 rounded-full"
+                                    style={{ backgroundColor: tag.color }} aria-hidden="true" />
+                                  <span className="min-w-0 break-words">{tag.name}</span>
+                                </span>
+                                {active && <Check size={13} className="shrink-0 text-accent" aria-hidden="true" />}
+                              </DropdownMenuItem>
+                            );
+                          })}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : undefined}
+                    directoryFilterNotice={activeTag ? (
+                      <div className="mx-2 my-1 flex min-w-0 items-center gap-2 rounded-md bg-accent-soft px-2 text-xs text-accent">
+                        <span role="status" id={activeFilterNoticeId} className="min-w-0 flex-1 break-words py-1.5">标签：{activeTag.name}</span>
                         <button
                           type="button"
-                          title={activeTag?.name}
-                          className={cn(
-                            "inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors",
-                            activeTag
-                              ? "bg-accent-soft text-accent"
-                              : "text-ink-muted hover:bg-hover hover:text-ink",
-                          )}
+                          onClick={() => {
+                            onSelectTagFilter("");
+                            filterButtonRef.current?.focus();
+                          }}
+                          aria-label="清除标签筛选"
+                          className="nt-focus inline-grid h-8 w-8 shrink-0 place-items-center rounded-md hover:bg-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                         >
-                          <Filter
-                            size={12}
-                            className="shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">
-                            {activeTag
-                              ? `标签：${activeTag.name}`
-                              : "按标签筛选"}
-                          </span>
+                          <X size={13} aria-hidden="true" />
                         </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent
-                        align="start"
-                        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-56 overflow-y-auto"
-                      >
-                        <DropdownMenuLabel className="text-xs normal-case tracking-normal">
-                          文档标签筛选
-                        </DropdownMenuLabel>
-                        <DropdownMenuItem
-                          onSelect={() => onSelectTagFilter("")}
-                          className="min-h-8 justify-between"
-                        >
-                          全部文档
-                          {!selectedTagFilter && (
-                            <Check
-                              size={13}
-                              className="text-accent"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </DropdownMenuItem>
-                        {tags.map((tag) => {
-                          const active = selectedTagFilter === tag.id;
-                          return (
-                            <DropdownMenuItem
-                              key={tag.id}
-                              textValue={tag.name}
-                              onSelect={() =>
-                                onSelectTagFilter(active ? "" : tag.id)
-                              }
-                              className="min-h-8 justify-between"
-                            >
-                              <span className="flex min-w-0 items-center gap-2">
-                                <span
-                                  className="h-2 w-2 shrink-0 rounded-full"
-                                  style={{ backgroundColor: tag.color }}
-                                  aria-hidden="true"
-                                />
-                                <span className="min-w-0 break-words">
-                                  {tag.name}
-                                </span>
-                              </span>
-                              {active && (
-                                <Check
-                                  size={13}
-                                  className="shrink-0 text-accent"
-                                  aria-hidden="true"
-                                />
-                              )}
-                            </DropdownMenuItem>
-                          );
-                        })}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    {activeTag && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectTagFilter("")}
-                        aria-label="清除标签筛选"
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-hover hover:text-ink"
-                      >
-                        <X size={13} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
+                      </div>
+                    ) : undefined}
+                    onSelectDoc={onSelectDoc}
+                    onAddDoc={onAddDoc}
+                    onOpenTemplates={
+                      onOpenTemplates
+                        ? () => openFromRail(() => onOpenTemplates(null))
+                        : undefined
+                    }
+                    creationUnavailable={Boolean(creationUnavailable)}
+                    creationHint={creationHint}
+                    onDuplicateDoc={onDuplicateDoc}
+                    isCreatingDoc={isCreatingDoc}
+                    onMoveDoc={onMoveDoc}
+                    onRenameDoc={onRenameDoc}
+                    onDeleteDoc={onDeleteDoc}
+                    onToggleFavorite={onToggleFavorite}
+                    onToggleLock={onToggleLock}
+                    onToggleRestricted={onToggleRestricted}
+                    onOpenShare={
+                      onOpenShare
+                        ? (id) => openFromRail(() => onOpenShare(id))
+                        : undefined
+                    }
+                  />
                 )}
-
-                <DirectoryTree
-                  key={`${activeWorkspace?.id ?? "no-workspace"}:${currentUser.id}`}
-                  nodes={selectedTagFilter ? filteredDocs : treeData}
-                  selectedDocId={selectedDocId}
-                  currentUserId={currentUser.id}
-                  canEditWorkspace={canCreateDoc}
-                  currentUserRole={activeRole}
-                  isFiltered={Boolean(selectedTagFilter)}
-                  onSelectDoc={onSelectDoc}
-                  onAddDoc={onAddDoc}
-                  onOpenTemplates={
-                    onOpenTemplates
-                      ? () => openFromRail(() => onOpenTemplates(null))
-                      : undefined
-                  }
-                  creationUnavailable={Boolean(creationUnavailable)}
-                  creationHint={creationHint}
-                  onDuplicateDoc={onDuplicateDoc}
-                  isCreatingDoc={isCreatingDoc}
-                  onMoveDoc={onMoveDoc}
-                  onRenameDoc={onRenameDoc}
-                  onDeleteDoc={onDeleteDoc}
-                  onToggleFavorite={onToggleFavorite}
-                  onToggleLock={onToggleLock}
-                  onToggleRestricted={onToggleRestricted}
-                  onOpenShare={
-                    onOpenShare
-                      ? (id) => openFromRail(() => onOpenShare(id))
-                      : undefined
-                  }
-                />
               </div>
             </ScrollArea>
           </div>

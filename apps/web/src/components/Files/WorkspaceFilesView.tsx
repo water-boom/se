@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, FolderOpen, PanelLeftOpen, Settings } from 'lucide-react';
+import { ArrowLeft, FolderOpen, PanelLeftOpen } from 'lucide-react';
 import { UserRole, WorkspaceSummary } from '@syncnote/shared';
 import { StorageQuotaView } from '../Settings/tabs/StorageQuotaView';
 import { Badge, Button, ScrollArea, Tooltip, TooltipContent, TooltipTrigger } from '../ui';
@@ -10,7 +10,8 @@ export interface WorkspaceFilesViewProps {
   onToggleSidebar: () => void;
   onNavigateHome: () => void;
   onSelectDoc: (docId: string) => void;
-  onOpenStorageSettings?: () => void;
+  onOpenQuotaSettings?: () => void;
+  onReturnToLogin?: () => void;
 }
 
 /**
@@ -23,7 +24,8 @@ export const WorkspaceFilesView: React.FC<WorkspaceFilesViewProps> = ({
   onToggleSidebar,
   onNavigateHome,
   onSelectDoc,
-  onOpenStorageSettings,
+  onOpenQuotaSettings,
+  onReturnToLogin,
 }) => {
   const role = workspace?.role;
   const canAdmin = role === UserRole.ADMIN || role === UserRole.OWNER;
@@ -66,15 +68,9 @@ export const WorkspaceFilesView: React.FC<WorkspaceFilesViewProps> = ({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {canAdmin && onOpenStorageSettings && (
-            <Button variant="ghost" size="sm" onClick={onOpenStorageSettings}>
-              <Settings size={13} />
-              <span className="hidden sm:inline">配额设置</span>
-            </Button>
-          )}
           <Button variant="outline" size="sm" onClick={onNavigateHome}>
             <ArrowLeft size={13} />
-            <span>返回工作台</span>
+            <span>返回知识库首页</span>
           </Button>
         </div>
       </header>
@@ -83,10 +79,13 @@ export const WorkspaceFilesView: React.FC<WorkspaceFilesViewProps> = ({
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-8 sm:py-8">
           <StorageQuotaView
+            libraryView
             workspaceId={workspace?.id}
             canViewStats={canAdmin}
             canEditFiles={canEditFiles}
             onSelectDoc={onSelectDoc}
+            onOpenQuotaSettings={onOpenQuotaSettings}
+            onReturnToLogin={onReturnToLogin}
           />
         </div>
       </ScrollArea>

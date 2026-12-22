@@ -66,6 +66,7 @@ export interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTab?: SettingsTab;
+  focusQuota?: boolean;
   activeWorkspace?: WorkspaceSummary | null;
   onProfileUpdated?: (user: UserProfile) => void;
   onWorkspaceUpdated?: (ws: WorkspaceSummary) => void;
@@ -75,7 +76,7 @@ export interface SettingsModalProps {
 }
 
 export function SettingsModal({
-  isOpen, onClose, initialTab = 'general', activeWorkspace: propWorkspace,
+  isOpen, onClose, initialTab = 'general', focusQuota, activeWorkspace: propWorkspace,
   onProfileUpdated, onWorkspaceUpdated, onWorkspaceDeleted, onMembershipChanged, onSelectDoc,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
@@ -174,6 +175,7 @@ export function SettingsModal({
                 <WorkspaceGeneral
                   key={workspace?.id}
                   workspace={workspace}
+                  focusQuota={focusQuota}
                   onWorkspaceUpdated={onWorkspaceUpdated}
                   onWorkspaceDeleted={(id) => { onWorkspaceDeleted?.(id); onClose(); }}
                 />

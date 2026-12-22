@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Check,
   Lock,
@@ -20,6 +20,8 @@ import {
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 import { cn } from '../../lib/utils';
 import { splitQuoteAndBody } from './commentHelpers';
+import { DiscussionComposer } from './DiscussionComposer';
+import { createDiscussionSession, type DiscussionSession } from './discussionSession';
 import {
   Avatar,
   Badge,
@@ -33,6 +35,11 @@ import {
 
 export type QAFilterMode = 'all' | 'open' | 'resolved';
 
+export interface DiscussionFocusRequest {
+  threadId?: string;
+  reply?: boolean;
+}
+
 export interface DocumentQASectionProps {
   docId: string;
   comments: CommentDto[];
@@ -40,10 +47,17 @@ export interface DocumentQASectionProps {
   currentUserId?: string;
   isLocked?: boolean;
   canComment: boolean;
-  onCreateComment: (content: string) => Promise<void>;
-  onAddReply: (parentId: string, content: string) => Promise<void>;
-  onToggleResolve: (commentId: string) => Promise<void>;
-  onDeleteComment: (commentId: string, anchorMarkId?: string | null) => Promise<void>;
+  localDiscussion?: boolean;
+  session?: DiscussionSession;
+  onPublish?: () => Promise<boolean>;
+  onCreateComment?: (content: string) => Promise<void>;
+  onAddReply: (parentId: string, content: string) => Promise<boolean | void>;
+  onToggleResolve: (commentId: string) => Promise<boolean | void>;
+  onDeleteComment: (commentId: string, anchorMarkId?: string | null) => Promise<boolean | void>;
+  commentSync?: 'idle' | 'loading' | 'error';
+  onRefresh?: () => void;
+  focusRequest?: DiscussionFocusRequest;
+  hasLiveAnchor?: (anchorMarkId: string) => boolean;
   onJumpToAnchor?: (anchorMarkId: string) => boolean | void;
   embedded?: boolean;
   canCreate?: boolean;
@@ -70,15 +84,20 @@ function formatQATime(iso?: string | null): string {
 }
 
 export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
+  docId,
   comments,
   effectivePermission,
   currentUserId,
   isLocked = false,
   canComment,
+  localDiscussion,
+  session: providedSession,
+  onPublish,
   onCreateComment,
   onAddReply,
   onToggleResolve,
   onDeleteComment,
+  hasLiveAnchor,
   onJumpToAnchor,
   embedded = false,
   canCreate = true,
@@ -86,84 +105,99 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
   syncError = false,
   pendingQuote,
   onClearPendingQuote,
+  commentSync = 'idle',
+  onRefresh,
+  focusRequest,
 }) => {
   const [filter, setFilter] = useState<QAFilterMode>('all');
-  const [draft, setDraft] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
-  const [replyDraft, setReplyDraft] = useState('');
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const composerId = useId();
+  const standalone = useMemo(createDiscussionSession, [docId, currentUserId]);
+  const session = providedSession || standalone;
+  const { pending, replies, draft, error: draftError } = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+  const sectionRef = useRef<HTMLElement>(null);
+  const appliedFocusRequest = useRef<DiscussionFocusRequest>();
   const replyInputBaseId = useId();
 
+  const threads = useMemo(() => comments.filter((item) => !item.parentId), [comments]);
   const counts = useMemo(() => {
-    const resolved = comments.filter((c) => Boolean(c.isResolved)).length;
-    const open = comments.length - resolved;
-    return { all: comments.length, open, resolved };
-  }, [comments]);
+    const resolved = threads.filter((item) => Boolean(item.isResolved)).length;
+    return { all: threads.length, open: threads.length - resolved, resolved };
+  }, [threads]);
 
   const filteredComments = useMemo(() => {
-    if (filter === 'open') return comments.filter((c) => !c.isResolved);
-    if (filter === 'resolved') return comments.filter((c) => Boolean(c.isResolved));
-    return comments;
-  }, [comments, filter]);
+    if (filter === 'open') return threads.filter((item) => !item.isResolved);
+    if (filter === 'resolved') return threads.filter((item) => Boolean(item.isResolved));
+    return threads;
+  }, [threads, filter]);
 
-  const handleCreateSubmit = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const content = draft.trim();
-    if (!content || !canComment || submitting) return;
-    setSubmitting(true);
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!focusRequest || !section || appliedFocusRequest.current === focusRequest) return;
+    if (focusRequest.threadId && filter !== 'all') {
+      setFilter('all');
+      return;
+    }
+    const thread = Array.from(section.querySelectorAll<HTMLElement>('[data-discussion-thread]'))
+      .find((element) => element.dataset.discussionThread === focusRequest.threadId);
+    if (thread && focusRequest.reply && canComment && replyingToId !== focusRequest.threadId) {
+      setReplyingToId(focusRequest.threadId!);
+      return;
+    }
+    appliedFocusRequest.current = focusRequest;
+    const target = focusRequest.reply ? thread?.querySelector<HTMLElement>('input') || thread || section : thread || section;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [focusRequest, filter, replyingToId, canComment]);
+
+  const publish = async () => {
+    if (!canComment || (embedded && !canCreate)) return false;
+    if (onPublish) {
+      const completed = await onPublish();
+      if (completed && filter === 'resolved') setFilter('all');
+      return completed;
+    }
+    if (!onCreateComment) return false;
+    const ticket = session.begin({ kind: 'post' });
+    if (!ticket) return false;
     try {
-      await onCreateComment(content);
-      setDraft('');
+      await onCreateComment(ticket.draft.text.trim());
+      session.settle(ticket, { ok: true });
       if (filter === 'resolved') setFilter('all');
-    } catch (err) {
-      toast.error(
-        `${pendingQuote ? '发表批注失败' : '发表讨论失败'}：${formatApiErrorMessage(err, '请稍后重试')}`,
-      );
-    } finally {
-      setSubmitting(false);
+      return true;
+    } catch (error) {
+      session.settle(ticket, { ok: false, message: formatApiErrorMessage(error, '讨论未发布，请稍后重试。') });
+      return false;
     }
   };
 
-  const handleReplySubmit = async (e: React.FormEvent, parentId: string) => {
-    e.preventDefault();
-    const content = replyDraft.trim();
-    if (!content || !canComment || busyId) return;
-    setBusyId(parentId);
-    try {
-      await onAddReply(parentId, content);
-      setReplyDraft('');
-      setReplyingToId(null);
-    } catch {
-      // toast handled by caller
-    } finally {
-      setBusyId(null);
+  const handleReplySubmit = async (event: React.FormEvent, parentId: string) => {
+    event.preventDefault();
+    const text = session.getSnapshot().replies[parentId]?.text.trim();
+    if (!text || !canComment || pending) return;
+    if (providedSession) {
+      const completed = await onAddReply(parentId, text);
+      if (completed !== false && !session.getSnapshot().replies[parentId]?.text.trim()) {
+        setReplyingToId((value) => value === parentId ? null : value);
+      }
+      return;
     }
-  };
-
-  const handleResolveClick = async (commentId: string) => {
-    if (busyId) return;
-    setBusyId(commentId);
+    const ticket = session.begin({ kind: 'reply', id: parentId });
+    if (!ticket) return;
     try {
-      await onToggleResolve(commentId);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDeleteClick = async (commentId: string, anchorMarkId?: string | null) => {
-    if (busyId) return;
-    setBusyId(commentId);
-    try {
-      await onDeleteComment(commentId, anchorMarkId);
-    } finally {
-      setBusyId(null);
+      await onAddReply(parentId, text);
+      session.settle(ticket, { ok: true });
+      if (!session.getSnapshot().replies[parentId]?.text.trim()) setReplyingToId(null);
+    } catch (error) {
+      session.settle(ticket, { ok: false, message: '' });
+      toast.error(formatApiErrorMessage(error, '回复未发送，请稍后重试。'));
     }
   };
 
   return (
     <section
+      id={embedded ? undefined : 'noter-document-discussion'}
+      ref={sectionRef}
+      tabIndex={-1}
       aria-label={embedded ? '本页批注区' : '文档问答与讨论区'}
       data-testid="document-qa-section"
       className={cn(
@@ -213,15 +247,22 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
         >
         {embedded
           ? '文稿已定稿锁定，正文禁止写入；您仍可在此回复批注及标注解决状态。'
-          : '文稿已定稿锁定，正文禁止写入；您仍可在此发表提问、回复及标注解决状态。'}
+          : '文稿已定稿锁定，正文只读。仍可按权限发起讨论、回复和处理讨论状态。'}
         </Banner>
       )}
 
+      {commentSync === 'error' && (
+        <div role="status" className="mb-3 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+          {embedded ? '批注暂未更新。' : '讨论暂未更新。'}{onRefresh && <Button variant="outline" size="sm" onClick={onRefresh}>重试读取</Button>}
+        </div>
+      )}
       {loading && comments.length === 0 ? (
         <p role="status" className="py-8 text-center text-xs text-ink-muted">
           {embedded ? '正在读取本页批注…' : '正在读取本页讨论…'}
         </p>
-      ) : syncError && comments.length === 0 ? null : filteredComments.length === 0 ? (
+      ) : syncError && comments.length === 0 ? null : commentSync === 'loading' && !threads.length ? (
+        <p className="my-4 text-xs text-ink-muted" role="status">正在读取本页讨论…</p>
+      ) : commentSync === 'error' && !threads.length ? null : filteredComments.length === 0 ? (
         <div className="mb-5 rounded-lg border border-dashed border-line bg-surface/50">
           <EmptyState
             compact
@@ -245,7 +286,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                   ? '当前还没有页内划词批注。'
                   : '当前访问权限仅支持查阅现有批注。'
                 : canComment
-                  ? '可在下方提出疑问、补充审阅建议或记录讨论结论。'
+                  ? '可在下方提出疑问，或补充你对本页的建议。'
                   : '当前访问权限仅支持查阅现有讨论内容。'
             }
           />
@@ -260,12 +301,16 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
             const allowDelete = isAtLeastEdit(effectivePermission) || isAuthor;
             const authorLabel = item.authorName || item.guestName || '访客协作者';
             const { quote, body } = splitQuoteAndBody(item.content);
+            const canLocate = Boolean(item.anchorMarkId && (hasLiveAnchor?.(item.anchorMarkId) ?? true));
             const isReplying = replyingToId === item.id;
-            const isBusy = busyId === item.id;
+            const isBusy = Boolean(pending);
+            const replyDraft = replies[item.id]?.text || '';
 
             return (
               <article
                 key={item.id}
+                data-discussion-thread={item.id}
+                tabIndex={-1}
                 className="rounded-lg border border-line bg-surface p-3.5 shadow-ambient transition-colors"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -279,10 +324,13 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                     <span className="truncate text-xs font-semibold text-ink">
                       {authorLabel}
                     </span>
-                    {item.anchorMarkId && (
+                    {canLocate && (
                       <Badge variant="warning" className="gap-1 px-1.5 py-0 text-[10px]">
                         正文划词批注
                       </Badge>
+                    )}
+                    {quote && item.anchorMarkId && !canLocate && (
+                      <span className="text-[11px] text-ink-muted">引用已保留，暂不可定位</span>
                     )}
                     {item.isResolved && (
                       <Badge variant="ready" className="gap-1 px-1.5 py-0 text-[10px]">
@@ -293,7 +341,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {item.anchorMarkId && onJumpToAnchor && (
+                    {canLocate && onJumpToAnchor && (
                       <Button
                         type="button"
                         variant="ghost"
@@ -363,10 +411,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                         size="sm"
                         disabled={isBusy}
                         aria-expanded={isReplying}
-                        onClick={() => {
-                          setReplyingToId((prev) => (prev === item.id ? null : item.id));
-                          setReplyDraft('');
-                        }}
+                        onClick={() => setReplyingToId((prev) => prev === item.id ? null : item.id)}
                         className="h-6 px-2 text-[11px] [@media(pointer:coarse)]:min-h-10"
                       >
                         <MessageSquare size={11} />
@@ -379,7 +424,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                         variant="ghost"
                         size="sm"
                         disabled={isBusy}
-                        onClick={() => void handleResolveClick(item.id)}
+                        onClick={() => void onToggleResolve(item.id)}
                         className="h-6 px-2 text-[11px] text-accent hover:text-accent [@media(pointer:coarse)]:min-h-10"
                       >
                         {item.isResolved ? <RotateCcw size={11} /> : <Check size={11} />}
@@ -392,7 +437,7 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                         variant="ghost"
                         size="sm"
                         disabled={isBusy}
-                        onClick={() => void handleDeleteClick(item.id, item.anchorMarkId)}
+                        onClick={() => void onDeleteComment(item.id, item.anchorMarkId)}
                         aria-label="删除批注"
                         className="h-6 px-2 text-[11px] text-ink-subtle hover:bg-status-danger/10 hover:text-status-danger [@media(pointer:coarse)]:min-h-10"
                       >
@@ -415,9 +460,9 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
                       id={`${replyInputBaseId}-${item.id}`}
                       uiSize="sm"
                       value={replyDraft}
-                      onChange={(e) => setReplyDraft(e.target.value)}
+                      onChange={(e) => session.changeReply(item.id, e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                        if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
                       }}
                       placeholder="输入回复内容…"
                       className="flex-1"
@@ -452,74 +497,75 @@ export const DocumentQASection: React.FC<DocumentQASectionProps> = ({
         </p>
       )}
 
-      {canComment && (!embedded || (pendingQuote && canCreate)) && (
+      {embedded && canComment && pendingQuote && canCreate && (
         <form
-          onSubmit={handleCreateSubmit}
-          className={cn(
-            'space-y-2.5 rounded-lg border border-line bg-surface',
-            embedded ? 'p-2.5' : 'p-3.5 shadow-ambient',
-          )}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void publish();
+          }}
+          className="space-y-2.5 rounded-lg border border-line bg-surface p-2.5"
         >
-          {pendingQuote && (
-            <div className="flex items-start justify-between gap-2 border-l-2 border-accent pl-2.5 font-serif-editorial text-[11.5px] italic text-ink-muted">
-              <span className="line-clamp-2">“{pendingQuote}”</span>
-              {onClearPendingQuote && (
-                <button
-                  type="button"
-                  onClick={onClearPendingQuote}
-                  className="shrink-0 text-ink-subtle hover:text-ink"
-                  title="取消引用"
-                  aria-label="取消引用"
-                >
-                  <X size={11} />
-                </button>
-              )}
-            </div>
-          )}
-          <label htmlFor={composerId} className="block text-xs font-medium text-ink">
-            {embedded ? '添加批注' : '发起文末提问或讨论'}
+          <div className="flex items-start justify-between gap-2 border-l-2 border-accent pl-2.5 font-serif-editorial text-[11.5px] italic text-ink-muted">
+            <span className="line-clamp-2">“{pendingQuote}”</span>
+            {onClearPendingQuote && (
+              <button
+                type="button"
+                onClick={onClearPendingQuote}
+                className="shrink-0 text-ink-subtle hover:text-ink"
+                title="取消引用"
+                aria-label="取消引用"
+              >
+                <X size={11} />
+              </button>
+            )}
+          </div>
+          <label htmlFor={`${replyInputBaseId}-annotation`} className="block text-xs font-medium text-ink">
+            添加批注
           </label>
           <Textarea
-            id={composerId}
+            id={`${replyInputBaseId}-annotation`}
             rows={2}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
+            value={draft.text}
+            onChange={(event) => session.changeText(event.target.value)}
+            onKeyDown={(event) => {
               if (
-                e.key === 'Enter' &&
-                (e.ctrlKey || e.metaKey) &&
-                !e.nativeEvent.isComposing &&
-                e.keyCode !== 229
+                event.key === 'Enter' &&
+                (event.ctrlKey || event.metaKey) &&
+                !event.nativeEvent.isComposing &&
+                event.keyCode !== 229
               ) {
-                e.preventDefault();
-                void handleCreateSubmit();
+                event.preventDefault();
+                void publish();
               }
             }}
-            placeholder={
-              embedded
-                ? '填写批注内容…'
-                : '对文档内容有疑问、补充建议或待办结论？在此写下讨论（Ctrl+Enter 发送）…'
-            }
+            placeholder="填写批注内容…"
             className="resize-none"
           />
+          {draftError && (
+            <p role="alert" className="text-xs text-status-danger">
+              {draftError}
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-ink-subtle">
-              {embedded
-                ? '将标注到所选正文'
-                : '支持 Ctrl+Enter 快捷发表 · 仅发布到本页讨论区'}
+              {localDiscussion ? '本地体验批注，不会同步到团队。' : '将标注到所选正文'}
             </span>
             <Button
               type="submit"
               variant="accent"
               size="sm"
-              disabled={!draft.trim() || submitting}
+              disabled={!draft.text.trim() || Boolean(pending)}
               className="[@media(pointer:coarse)]:min-h-10"
             >
               <Send size={12} />
-              <span>{submitting ? '发送中…' : pendingQuote ? '发布批注' : '发布讨论'}</span>
+              <span>{pending?.kind === 'post' ? '发送中…' : '发布批注'}</span>
             </Button>
           </div>
         </form>
+      )}
+
+      {!embedded && canComment && (onPublish || onCreateComment) && (
+        <DiscussionComposer session={session} onPublish={publish} localOnly={localDiscussion} />
       )}
     </section>
   );

@@ -60,6 +60,7 @@ export interface DocumentMetaBarProps {
   attachedTagIds: string[];
   ownerName?: string;
   workspaceId?: string;
+  /** Space identity is rendered only by the breadcrumb. */
   workspaceName?: string;
   isRestricted?: boolean;
   canViewHistory?: boolean;
@@ -106,7 +107,6 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   attachedTagIds,
   ownerName,
   workspaceId,
-  workspaceName,
   isRestricted = false,
   onUpdateReviewAt,
   onSelectEmoji,
@@ -159,13 +159,16 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
 
   return (
     <div className="noter-doc-heading">
-      <div className="noter-doc-provenance">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="noter-doc-title-row">
+        {isEditorReadOnly ? (
+          <span className="noter-doc-emblem" aria-hidden="true">
+            <DocEmblemIcon icon={docEmoji} size={16} />
+          </span>
+        ) : (
           <Popover open={emblemOpen} onOpenChange={setEmblemOpen}>
             <PopoverTrigger asChild>
               <button
                 type="button"
-                disabled={isEditorReadOnly}
                 aria-label="更换文稿徽章"
                 title="更换文稿徽章"
                 className="noter-doc-emblem"
@@ -173,90 +176,117 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                 <DocEmblemIcon icon={docEmoji} size={16} />
               </button>
             </PopoverTrigger>
-            {!isEditorReadOnly && (
-              <PopoverContent align="start" className="w-64 space-y-2.5">
-                <div className="text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
-                  几何徽章
+            <PopoverContent align="start" className="w-64 space-y-2.5">
+              <div className="text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
+                几何徽章
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {GEOMETRIC_EMBLEMS.map((em) => {
+                  const active = docEmoji === em.value;
+                  return (
+                    <button
+                      key={em.id}
+                      type="button"
+                      aria-label={`选择徽章 ${em.label}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        onSelectEmoji(em.value);
+                        setEmblemOpen(false);
+                      }}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs transition-colors',
+                        active
+                          ? 'border-accent-border bg-accent-soft font-medium text-accent'
+                          : 'border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink',
+                      )}
+                    >
+                      <DocEmblemIcon icon={em.value} size={13} />
+                      <span>{em.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="border-t border-line pt-2">
+                <div className="mb-1.5 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
+                  印记符号
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {GEOMETRIC_EMBLEMS.map((em) => {
-                    const active = docEmoji === em.value;
+                <div className="grid grid-cols-6 gap-1">
+                  {SYMBOL_OPTIONS.map((sym) => {
+                    const active = docEmoji === sym;
                     return (
                       <button
-                        key={em.id}
+                        key={sym}
                         type="button"
-                        aria-label={`选择徽章 ${em.label}`}
+                        aria-label={`选择符号 ${sym}`}
                         aria-pressed={active}
                         onClick={() => {
-                          onSelectEmoji(em.value);
+                          onSelectEmoji(sym);
                           setEmblemOpen(false);
                         }}
                         className={cn(
-                          'flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs transition-colors',
+                          'font-serif-editorial flex h-7 items-center justify-center rounded-[5px] text-sm transition-colors',
                           active
-                            ? 'border-accent-border bg-accent-soft font-medium text-accent'
-                            : 'border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink',
+                            ? 'bg-accent-soft font-medium text-accent'
+                            : 'text-ink hover:bg-hover',
                         )}
                       >
-                        <DocEmblemIcon icon={em.value} size={13} />
-                        <span>{em.label}</span>
+                        {sym}
                       </button>
                     );
                   })}
                 </div>
-                <div className="border-t border-line pt-2">
-                  <div className="mb-1.5 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
-                    印记符号
-                  </div>
-                  <div className="grid grid-cols-6 gap-1">
-                    {SYMBOL_OPTIONS.map((sym) => {
-                      const active = docEmoji === sym;
-                      return (
-                        <button
-                          key={sym}
-                          type="button"
-                          aria-label={`选择符号 ${sym}`}
-                          aria-pressed={active}
-                          onClick={() => {
-                            onSelectEmoji(sym);
-                            setEmblemOpen(false);
-                          }}
-                          className={cn(
-                            'font-serif-editorial flex h-7 items-center justify-center rounded-[5px] text-sm transition-colors',
-                            active
-                              ? 'bg-accent-soft font-medium text-accent'
-                              : 'text-ink hover:bg-hover',
-                          )}
-                        >
-                          {sym}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </PopoverContent>
-            )}
+              </div>
+            </PopoverContent>
           </Popover>
+        )}
 
-          <span className="truncate text-xs font-medium text-ink-muted" title={workspaceName}>
-            {workspaceName || '团队知识库'}
-          </span>
+        <div className="noter-doc-title-stack">
+          {isEditorReadOnly ? (
+            <h1 className="noter-doc-title">{localTitle || '无标题知识页'}</h1>
+          ) : (
+            <textarea
+              ref={titleTextareaRef}
+              rows={1}
+              value={localTitle}
+              aria-label="文档标题"
+              onChange={(e) => {
+                onTitleChange(e.target.value);
+                if (!window.CSS?.supports?.('field-sizing', 'content')) {
+                  e.target.style.height = 'auto';
+                  e.target.style.height = `${e.target.scrollHeight}px`;
+                }
+              }}
+              onFocus={onTitleFocus}
+              onBlur={onTitleBlur}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onTitleEnter();
+                }
+              }}
+              placeholder="无标题知识页"
+              className="noter-doc-title noter-doc-title-input"
+            />
+          )}
           {isRestricted && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-muted">
-              <ShieldAlert size={13} aria-hidden="true" /><span>受限访问</span>
+            <span className="noter-doc-access">
+              <ShieldAlert size={13} aria-hidden="true" />受限访问
             </span>
           )}
         </div>
 
-        {!isEditorReadOnly && !coverGradient && (
+        {!isEditorReadOnly && (
           <Popover open={coverOpen} onOpenChange={setCoverOpen}>
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-[5px] px-2 py-1 text-[11.5px] text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
+                aria-label={coverGradient ? '更换封面' : '添加封面'}
+                title={coverGradient ? '更换封面' : '添加封面'}
+                className="noter-doc-cover-action"
               >
-                <ImageIcon size={12.5} />
-                <span className="whitespace-nowrap">封面</span>
+                <ImageIcon size={15} aria-hidden="true" />
+                <span>{coverGradient ? '更换封面' : '添加封面'}</span>
               </button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
@@ -289,37 +319,26 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                   );
                 })}
               </div>
+              {coverGradient && (
+                <div className="mt-2 border-t border-line pt-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      onSelectCover(null);
+                      setCoverOpen(false);
+                    }}
+                  >
+                    <X size={14} aria-hidden="true" />
+                    移除封面
+                  </Button>
+                </div>
+              )}
             </PopoverContent>
           </Popover>
         )}
       </div>
-
-      {isEditorReadOnly ? (
-        <h1 className="noter-doc-title">{localTitle || '无标题知识页'}</h1>
-      ) : (
-        <textarea
-          ref={titleTextareaRef}
-          rows={1}
-          value={localTitle}
-          aria-label="文档标题"
-          onChange={(e) => {
-            onTitleChange(e.target.value);
-            e.target.style.height = 'auto';
-            e.target.style.height = `${e.target.scrollHeight}px`;
-          }}
-          onFocus={onTitleFocus}
-          onBlur={onTitleBlur}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              onTitleEnter();
-            }
-          }}
-          placeholder="无标题知识页"
-          className="noter-doc-title noter-doc-title-input"
-        />
-      )}
 
       {lockState.isLocked && (
         <div className="noter-doc-lock" aria-label="定稿锁定章节">

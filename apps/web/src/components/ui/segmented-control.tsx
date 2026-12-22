@@ -91,7 +91,7 @@ export function SegmentedControl<T extends string = string>({
             }}
             onKeyDown={(e) => handleKeyDown(e, index)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[4px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:pointer-events-none disabled:opacity-45 select-none',
+              'nt-focus inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[4px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 select-none',
               ITEM_SIZE_CLASSES[size],
               fullWidth && 'flex-1',
               active

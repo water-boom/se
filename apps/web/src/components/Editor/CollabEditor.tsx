@@ -1,5 +1,5 @@
 import './documentWorkbench.css';
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import Collaboration from '@tiptap/extension-collaboration';
 import CollaborationCaret from '@tiptap/extension-collaboration-caret';
@@ -17,6 +17,7 @@ import {
 } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
+import { deriveDocumentNavigation, type VisibleDocumentDirectory } from '../../services/sidebarDirectoryProjection';
 import { CalloutType } from './extensions/CalloutExtension';
 import { buildContentExtensions } from './extensions';
 import { DocumentOutline, InspectorTab } from '../Outline/DocumentOutline';
@@ -31,15 +32,15 @@ import { BubbleToolbar } from './BubbleToolbar';
 import { BlockDragHandle } from './BlockDragHandle';
 import { getTopLevelBlockRanges } from './blockReorder';
 import { EditorHeader } from './EditorHeader';
-import { FormattingToolbar } from './FormattingToolbar';
+import { FormattingToolbar, readFormattingToolbarInset } from './FormattingToolbar';
 import { InlineCommentThreadCard } from './InlineCommentPopover';
-import { DocumentQASection } from './DocumentQASection';
+import { DocumentQASection, type DiscussionFocusRequest } from './DocumentQASection';
 import { splitDocumentAndAnchoredComments } from './commentHelpers';
 import { SaveTemplateDialog } from './SaveTemplateDialog';
 import { CodeBlockCopyOverlay } from './CodeBlockCopyOverlay';
 import { DocumentAccessFallback } from './DocumentAccessFallback';
 import { useTheme } from '../../stores/themeStore';
-import { CoverPlateArt, COVER_PLATE_OPTIONS } from './coverPlates';
+import { CoverPlateArt } from './coverPlates';
 import { resolveCollabWsUrl } from '../../config/endpoints';
 import { Banner, Button } from '../ui';
 import { useCollabConnection, type CollabUser } from './hooks/useCollabConnection';
@@ -81,6 +82,7 @@ const defaultWsUrl = resolveCollabWsUrl();
 
 export interface CollabEditorProps {
   docId: string;
+  visibleDirectory?: VisibleDocumentDirectory;
   title: string;
   currentUser: CollabUser;
   currentUserRole?: UserRole;
@@ -100,6 +102,8 @@ export interface CollabEditorProps {
   onToggleFavorite?: () => void;
   onTitleChange?: (newTitle: string) => boolean | void | Promise<boolean | void>;
   onOpenShare?: () => void;
+  onInspectorFocus?: (target: HTMLElement) => void;
+  shareAvailabilityNote?: string;
   onOpenVersions?: (versionId?: string | null, showDiff?: boolean, create?: boolean) => void;
   onOpenComments?: () => void;
   onOpenAttachments?: () => void;
@@ -119,10 +123,12 @@ export interface CollabEditorProps {
   onOpenTemplates?: (parentId?: string | null) => void;
   onOpenTopology?: () => void;
   onDocumentAccessLost?: () => void;
+  onDocumentOpened?: (entry: { workspaceId: string; docId: string }) => void;
 }
 
 export const CollabEditor: React.FC<CollabEditorProps> = ({
   docId,
+  visibleDirectory,
   title,
   currentUser,
   currentUserRole = UserRole.EDITOR,
@@ -142,6 +148,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onToggleFavorite,
   onTitleChange,
   onOpenShare,
+  onInspectorFocus,
+  shareAvailabilityNote,
   onOpenVersions,
   onOpenComments,
   onOpenAttachments,
@@ -160,6 +168,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   onOpenTemplates,
   onOpenTopology,
   onDocumentAccessLost,
+  onDocumentOpened,
 }) => {
   const [readFirstEnabled, setReadFirstEnabled] = useState<boolean>(() => getReadFirstPreference());
   const [isViewOnlyMode, setIsViewOnlyMode] = useState<boolean>(() =>
@@ -205,6 +214,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     onTitleChange,
   });
 
+  // Navigation metadata changes on its own; it is not part of the editor or WS identity.
+  const scopedNavigation = useMemo(
+    () => visibleDirectory ? deriveDocumentNavigation(visibleDirectory, docId) : undefined,
+    [visibleDirectory, docId],
+  );
+  const breadcrumbs = scopedNavigation?.breadcrumbs ?? meta.breadcrumbs;
+  const adjacentDocs = scopedNavigation?.adjacent ?? meta.adjacentDocs;
+
   const currentIdentity =
     collab.documentIdentity?.docId === docId ? collab.documentIdentity : undefined;
   const cachedDocument = kbStore.findDoc(docId);
@@ -228,6 +245,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const effectivePerm = collab.docEffectivePerm || kbStore.getDocEffectivePermission(docId);
   const canViewHistory = canViewHistoryOrAudit(effectivePerm, false);
   const canComment = effectivePerm !== DocPermission.NONE;
+  const localDiscussion = !token && kbStore.getIsDemoMode();
 
   const isLocked = Boolean(lock.lockState.isLocked);
   const isLockedByMe =
@@ -274,6 +292,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     isViewOnlyMode ||
     (token ? !collab.isSynced || !collab.isOnline || !collab.draftChecked : false);
   isEditorReadOnlyRef.current = isEditorReadOnly;
+  const showDocumentFormatting = !isEditorReadOnly && meta.showFormattingBar;
 
   // A per-document ACL can unlock editing even for a workspace viewer. It does
   // not grant the workspace capability of creating a document underneath it.
@@ -332,6 +351,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       editorProps: {
         attributes: { spellcheck: 'false' },
         handleKeyDown: (view, event) => slashKeyDownRef.current(view, event),
+        handleScrollToSelection: (view) => {
+          const scroll = canvasScrollRef.current;
+          if (!scroll || scroll.dataset.formattingToolbar !== 'true' || !scroll.scrollTop) return false;
+          // ProseMirror scrolls its selection against the scroller's physical edges.
+          // Keep the caret in the part still visible below our sticky controls.
+          const visibleTop = scroll.getBoundingClientRect().top + readFormattingToolbarInset(scroll);
+          const coveredBy = visibleTop - view.coordsAtPos(view.state.selection.head).top;
+          if (coveredBy > 0) scroll.scrollTop -= Math.ceil(coveredBy);
+          return false; // Still allow normal bottom/horizontal scrolling.
+        },
       },
       onUpdate: ({ editor: ed }) => {
         setCharCount(ed.state.doc.textContent.length);
@@ -373,10 +402,13 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
   const comments = useInlineComments({
     docId,
+    workspaceId: rosterWorkspaceId,
+    actorId: myUserId,
     token,
     editor,
     isEditorReadOnly,
     canComment,
+    effectivePermission: effectivePerm,
     onOpenCommentsInspector: () => {
       if (isFocusMode && !onInspectorDrawerChange) onToggleFocusMode?.();
       setActiveInspector('comments');
@@ -386,6 +418,34 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   const { documentComments, anchoredComments } = splitDocumentAndAnchoredComments(
     comments.docComments,
   );
+  const [discussionFocus, setDiscussionFocus] = useState<DiscussionFocusRequest>();
+  const activeCommentId = comments.activeComment?.id;
+  const activeThread = activeCommentId ? comments.docComments.find(
+    (item) => item.anchorMarkId === activeCommentId || item.id === activeCommentId,
+  ) : undefined;
+  const activeReplyText = useSyncExternalStore(
+    comments.session.subscribe,
+    () => activeThread ? comments.session.getSnapshot().replies[activeThread.id]?.text || '' : '',
+    () => '',
+  );
+  const discussionBusy = useSyncExternalStore(
+    comments.session.subscribe,
+    () => Boolean(comments.session.getSnapshot().pending),
+    () => false,
+  );
+
+  const reportedOpen = useRef<string>();
+  useEffect(() => {
+    if (!onDocumentOpened || !token || !currentUser.id || kbStore.getIsDemoMode()
+      || !currentIdentity?.workspaceId || !collab.docEffectivePerm || collab.docEffectivePerm === DocPermission.NONE
+      || !collab.hasSyncedBody || !collab.isSynced || !collab.isOnline || collab.openIssue
+      || !editor || editor.isDestroyed || !editor.view.dom.isConnected) return;
+    const key = JSON.stringify([currentUser.id, currentIdentity.workspaceId, docId]);
+    if (reportedOpen.current === key) return;
+    reportedOpen.current = key;
+    onDocumentOpened({ workspaceId: currentIdentity.workspaceId, docId });
+  }, [onDocumentOpened, token, currentUser.id, currentIdentity, docId, editor,
+    collab.docEffectivePerm, collab.hasSyncedBody, collab.isSynced, collab.isOnline, collab.openIssue]);
 
   const saveTemplate = useSaveAsTemplate({
     docId,
@@ -621,7 +681,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         docEmoji={meta.docEmoji}
         localTitle={meta.localTitle}
         workspaceName={workspaceName}
-        breadcrumbs={meta.breadcrumbs}
+        breadcrumbs={breadcrumbs}
         isSidebarOpen={isSidebarOpen}
         isFocusMode={isFocusMode}
         isFullWidth={meta.isFullWidth}
@@ -681,12 +741,18 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             : undefined
         }
         onOpenShare={onOpenShare}
+        shareAvailabilityNote={shareAvailabilityNote}
         onToggleFavorite={onToggleFavorite}
         onToggleFormattingBar={meta.toggleFormattingBar}
         onToggleFullWidth={meta.toggleFullWidth}
         onToggleFocusMode={onToggleFocusMode}
         onToggleOutline={toggleOutline}
-        onOpenComments={canComment ? toggleDiscussion : undefined}
+        onOpenComments={canComment && (token || localDiscussion) ? toggleDiscussion : undefined}
+        discussionAvailable={canComment && Boolean(token) && collab.isOnline && comments.commentSync === 'idle'}
+        localDiscussion={localDiscussion}
+        onDiscussSelection={
+          canComment && !isEditorReadOnly ? comments.openSelectionDiscussion : undefined
+        }
         onExport={onExport}
         onOpenAttachments={kbStore.getIsDemoMode() ? undefined : onOpenAttachments}
         onTriggerImportMarkdown={attachments.triggerImportMarkdown}
@@ -738,15 +804,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         </div>
       ) : null}
 
-      {!isEditorReadOnly && meta.showFormattingBar && (
-        <FormattingToolbar
-          editor={editor}
-          isUploadingAttachment={attachments.isUploadingAttachment}
-          onTriggerAttachmentUpload={attachments.openAttachmentPicker}
-          onOpenTablePicker={(anchor) => slash.openInsertMenu(anchor, null, true)}
-        />
-      )}
-
       {token && (!collab.isOnline || !collab.isConnected || collab.openIssue === 'retryable') && (
         <div
           role="status"
@@ -768,7 +825,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       )}
 
       <div className="sn-editor-workspace flex-1 flex min-h-0 overflow-hidden relative">
-        <div ref={canvasScrollRef} className="noter-editor-scroll relative overflow-y-auto">
+        <div
+          ref={canvasScrollRef}
+          className="noter-editor-scroll relative overflow-y-auto"
+          data-formatting-toolbar={showDocumentFormatting || undefined}
+        >
           <BlockDragHandle
             editor={editor}
             scrollContainerRef={canvasScrollRef}
@@ -780,37 +841,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               slash.openInsertMenu(anchorRect, block.pos + block.node.nodeSize);
             }}
           />
-          <div
-            className={`cover-stage group ${
-              meta.coverGradient ? 'h-[168px] opacity-100' : 'h-0 opacity-0 border-b-transparent'
-            }`}
-          >
-            {meta.coverGradient && (
-              <CoverPlateArt coverValue={meta.coverGradient} isDark={resolvedTheme === 'dark'} />
-            )}
-            {!isEditorReadOnly && meta.coverGradient && (
-              <div className="cover-controls opacity-0 group-hover:opacity-100 transition-opacity">
-                {COVER_PLATE_OPTIONS.filter((o) => o.kind === 'plate').map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => meta.handleCoverSelect(opt.value)}
-                    className={`cover-plate-btn ${meta.coverGradient === opt.value ? 'active' : ''}`}
-                  >
-                    {opt.name}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => meta.handleCoverSelect(null)}
-                  className="cover-plate-btn"
-                >
-                  移除封面
-                </button>
-              </div>
-            )}
-          </div>
-
           {attachments.isUploadingAttachment && (
             <div
               role="status"
@@ -835,6 +865,11 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           )}
 
           <div className="sn-editor-canvas noter-editor-canvas" data-wide={meta.isFullWidth}>
+            {meta.coverGradient && (
+              <div className="cover-stage noter-doc-cover print:hidden" aria-hidden="true">
+                <CoverPlateArt coverValue={meta.coverGradient} isDark={resolvedTheme === 'dark'} />
+              </div>
+            )}
             <DocumentMetaBar
               docEmoji={meta.docEmoji}
               coverGradient={meta.coverGradient}
@@ -858,7 +893,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               attachedTagIds={meta.attachedTagIds}
               ownerName={docCreatorName}
               workspaceId={rosterWorkspaceId}
-              workspaceName={workspaceName}
               isRestricted={meta.isRestrictedDoc}
               canViewHistory={canViewHistory}
               onOpenAttachments={onOpenAttachments}
@@ -880,6 +914,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               onUnlock={() => void lock.handleUnlock()}
             />
 
+            {showDocumentFormatting && (
+              <FormattingToolbar
+                editor={editor}
+                isUploadingAttachment={attachments.isUploadingAttachment}
+                onTriggerAttachmentUpload={attachments.openAttachmentPicker}
+                onOpenTablePicker={(anchor) => slash.openInsertMenu(anchor, null, true)}
+                tablePickerOpen={slash.showSlashMenu && slash.tablePickerOnly}
+              />
+            )}
+
             <div
               className={`relative pb-4 ${isEditorReadOnly ? 'noter-reader-content' : 'min-h-[220px]'}`}
               onMouseMove={codeHover.handleEditorMouseMove}
@@ -891,7 +935,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               {!isEditorReadOnly && isPlainEmptyParagraph && (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-0 top-[0.45rem] select-none text-[15.5px] leading-[1.82] text-ink-subtle/75"
+                  className="pointer-events-none absolute left-0 top-[0.45rem] select-none text-[15.5px] leading-[1.82] text-ink-subtle"
                 >
                   输入正文，或键入 / 插入内容
                 </span>
@@ -943,29 +987,35 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
 
             <SubpageGallery
               docId={docId}
+              visibleSubpages={scopedNavigation?.children}
               onSelectDoc={onSelectDoc}
               onOpenTemplates={canCreateSubpages && onOpenTemplates ? () => onOpenTemplates(docId) : undefined}
               canCreateSubpages={canCreateSubpages}
             />
 
-            <RelatedTagDocs docId={docId} onSelectDoc={onSelectDoc} onOpenTopology={onOpenTopology} />
+            <RelatedTagDocs
+              docId={docId}
+              directory={visibleDirectory}
+              onSelectDoc={onSelectDoc}
+              onOpenTopology={onOpenTopology}
+            />
 
-            {(meta.adjacentDocs.prev || meta.adjacentDocs.next) && onSelectDoc && (
+            {(adjacentDocs.prev || adjacentDocs.next) && onSelectDoc && (
               <nav
                 aria-label="章节翻页"
                 className="mt-8 grid select-none grid-cols-1 gap-3 border-t border-line pt-5 sm:grid-cols-2"
               >
-                {meta.adjacentDocs.prev ? (
+                {adjacentDocs.prev ? (
                   <button
                     type="button"
-                    onClick={() => onSelectDoc(meta.adjacentDocs.prev!.id)}
+                    onClick={() => onSelectDoc(adjacentDocs.prev!.id)}
                     className="group flex items-center gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-accent-border hover:bg-hover"
                   >
                     <ChevronLeft size={15} className="shrink-0 text-ink-subtle transition-transform group-hover:-translate-x-0.5 group-hover:text-accent" />
                     <span className="min-w-0">
                       <span className="block text-[10.5px] text-ink-subtle">上一章节</span>
                       <strong className="block truncate text-xs font-medium text-ink">
-                        {meta.adjacentDocs.prev.title || '无标题知识页'}
+                        {adjacentDocs.prev.title || '无标题知识页'}
                       </strong>
                     </span>
                   </button>
@@ -973,16 +1023,16 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                   <div className="hidden sm:block" aria-hidden="true" />
                 )}
 
-                {meta.adjacentDocs.next && (
+                {adjacentDocs.next && (
                   <button
                     type="button"
-                    onClick={() => onSelectDoc(meta.adjacentDocs.next!.id)}
+                    onClick={() => onSelectDoc(adjacentDocs.next!.id)}
                     className="group flex items-center justify-end gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-right transition-colors hover:border-accent-border hover:bg-hover"
                   >
                     <span className="min-w-0">
                       <span className="block text-[10.5px] text-ink-subtle">下一章节</span>
                       <strong className="block truncate text-xs font-medium text-ink">
-                        {meta.adjacentDocs.next.title || '无标题知识页'}
+                        {adjacentDocs.next.title || '无标题知识页'}
                       </strong>
                     </span>
                     <ChevronRight size={15} className="shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
@@ -999,16 +1049,24 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
                 currentUserId={myUserId}
                 isLocked={isLocked}
                 canComment={canComment}
-                onCreateComment={comments.handleCreateDocComment}
-                onAddReply={(parentId, content) => comments.handleAddInlineReply(parentId, content)}
-                onToggleResolve={comments.handleToggleResolveInline}
-                onDeleteComment={comments.handleDeleteInlineComment}
+                session={comments.session}
+                localDiscussion={localDiscussion}
+                onPublish={comments.publish}
+                onAddReply={comments.reply}
+                onToggleResolve={comments.toggleResolved}
+                onDeleteComment={comments.remove}
+                hasLiveAnchor={comments.hasLiveAnchor}
+                onJumpToAnchor={comments.scrollToCommentAnchor}
+                commentSync={comments.commentSync}
+                onRefresh={comments.refreshComments}
+                focusRequest={discussionFocus}
               />
             )}
           </div>
         </div>
 
         <DocumentOutline
+          directoryNavigation={scopedNavigation}
           editor={editor}
           isOpen={isOutlineOpen && !isFocusMode}
           docId={docId}
@@ -1021,16 +1079,17 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           effectivePermission={effectivePerm}
           currentUserId={myUserId}
           canViewHistory={canViewHistory}
+          onPanelFocus={onInspectorFocus}
+          onOpenShare={canViewHistory ? onOpenShare : undefined}
+          shareAvailabilityNote={shareAvailabilityNote}
           activeTab={inspectorTab}
           onTabChange={setActiveInspector}
           watermarkEnabled={meta.watermarkEnabled}
           onToggleWatermark={meta.setWatermarkEnabled}
           onExportMarkdown={() => onExport?.('markdown')}
-          pendingQuote={comments.selectedCommentRange?.text}
-          onClearPendingQuote={() => comments.setSelectedCommentRange(null)}
-          onCreateCommentWithMark={comments.handleCreateInlineComment}
-          onToggleResolveComment={comments.handleToggleResolveInline}
-          onDeleteComment={comments.handleDeleteInlineComment}
+          discussion={comments}
+          localDiscussion={localDiscussion}
+          onViewDiscussion={setDiscussionFocus}
           onSelectDoc={onSelectDoc}
           onCreateSubpage={canCreateSubpages ? onCreateSubpage : undefined}
           onNavigateHome={onNavigateHome}
@@ -1041,7 +1100,6 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           onOpen={toggleOutline}
           onClose={() => {
             setActiveInspector(null);
-            comments.setSelectedCommentRange(null);
             onDismissRequestedInspectorTab?.();
           }}
           scrollContainerRef={canvasScrollRef}
@@ -1086,12 +1144,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
       <input type="file" ref={attachments.fileInputRef} multiple className="hidden" onChange={attachments.handleFileInputChange} />
       <input type="file" ref={attachments.mdImportInputRef} accept=".md,.markdown,text/markdown" className="hidden" onChange={attachments.handleImportMarkdown} />
 
-      {comments.activeCommentId &&
-        comments.activeCommentPos &&
+      {comments.activeComment &&
         (() => {
-          const activeComment = comments.docComments.find(
-            (c) => c.anchorMarkId === comments.activeCommentId || c.id === comments.activeCommentId,
-          );
+          const activeComment = activeThread;
           const isActiveAuthor = Boolean(
             myUserId && activeComment?.authorId && activeComment.authorId === myUserId,
           );
@@ -1100,20 +1155,21 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           return (
             <InlineCommentThreadCard
               cardRef={comments.commentThreadCardRef}
-              position={comments.activeCommentPos}
+              position={comments.activeComment.position}
               comment={activeComment}
               isEditorReadOnly={isEditorReadOnly}
               canComment={canComment}
               canResolve={allowResolveActive}
               canDelete={allowDeleteActive}
-              replyText={comments.activeReplyText}
-              onChangeReplyText={comments.setActiveReplyText}
-              onAddReply={(commentId) => void comments.handleAddInlineReply(commentId)}
-              onToggleResolve={(commentId) => void comments.handleToggleResolveInline(commentId)}
+              replyText={activeReplyText}
+              busy={discussionBusy}
+              onChangeReplyText={(text) => { if (activeComment) comments.session.changeReply(activeComment.id, text); }}
+              onAddReply={(commentId) => void comments.reply(commentId)}
+              onToggleResolve={(commentId) => void comments.toggleResolved(commentId)}
               onDelete={(commentId, anchorMarkId) =>
-                void comments.handleDeleteInlineComment(commentId, anchorMarkId)
+                void comments.remove(commentId, anchorMarkId)
               }
-              onClose={() => comments.setActiveCommentId(null)}
+              onClose={comments.closeActiveComment}
             />
           );
         })()}

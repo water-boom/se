@@ -72,8 +72,11 @@ export interface EditorHeaderProps {
   onDuplicateDoc?: () => void;
   onCopyPageLink?: () => void;
   onOpenShare?: () => void;
+  shareAvailabilityNote?: string;
   onToggleFavorite?: () => void;
   onOpenComments?: () => void;
+  discussionAvailable?: boolean;
+  localDiscussion?: boolean;
   onDiscussSelection?: () => void;
   onOpenVersions?: () => void;
   onToggleFormattingBar: () => void;
@@ -141,8 +144,11 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
     onDuplicateDoc,
     onCopyPageLink,
     onOpenShare,
+    shareAvailabilityNote,
     onToggleFavorite,
     onOpenComments,
+    discussionAvailable = false,
+    localDiscussion = false,
     onToggleFormattingBar,
     onToggleFullWidth,
     onToggleFocusMode,
@@ -155,6 +161,9 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
   const moreButtonRef = React.useRef<HTMLButtonElement>(null);
   const documentTitle = localTitle || breadcrumbs[breadcrumbs.length - 1]?.title || '无标题知识页';
   const ancestorPages = breadcrumbs.slice(0, -1);
+  const hasModeAction = Boolean(canSwitchReadMode && onToggleViewOnlyMode);
+  const discussionIsPrimary =
+    !hasModeAction && isEditorReadOnly && discussionAvailable && !localDiscussion;
 
   const handleCopyPageLink = async () => {
     if (onCopyPageLink) {
@@ -201,14 +210,17 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
         {onOpenComments && (
           <Button
             type="button"
-            variant="ghost"
+            variant={discussionIsPrimary ? 'default' : 'ghost'}
             size="sm"
             onClick={onOpenComments}
-            className="noter-docbar-control noter-discussion-trigger"
+            data-noter-primary-action={discussionIsPrimary ? 'discussion' : undefined}
+            className={'noter-docbar-control noter-discussion-trigger' + (discussionIsPrimary ? ' noter-docbar-primary' : '')}
             aria-label="本页批注"
             aria-expanded={commentsOpen}
             aria-controls={commentsOpen ? 'noter-doc-context' : undefined}
-            title={commentCount ? `本页批注 · ${commentCount} 条未解决批注` : '本页批注'}
+            title={localDiscussion
+              ? '本地体验讨论，不会同步到团队'
+              : commentCount ? `本页批注 · ${commentCount} 条未解决批注` : '本页批注'}
           >
             <MessageSquare size={16} aria-hidden="true" />
             <span className="noter-docbar-label">批注</span>
@@ -225,9 +237,9 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
           </Button>
         )}
         {canViewHistory && onOpenShare && (
-          <Button type="button" variant="accent" size="sm" onClick={onOpenShare} aria-label="分享" className="noter-docbar-control noter-docbar-share" title="分享与访问权限">
+          <Button type="button" variant="ghost" size="sm" onClick={onOpenShare} aria-label="分享" className="noter-docbar-control noter-docbar-share" title={shareAvailabilityNote || (isLocked ? '查看已有链接与权限；本页已定稿' : '分享与访问权限')}>
             <Share2 size={15} aria-hidden="true" />
-            <span className="noter-docbar-label">分享</span>
+            <span className="noter-docbar-label">{shareAvailabilityNote ? '分享条件' : '分享'}</span>
           </Button>
         )}
         <Button type="button" variant="ghost" size="icon" onClick={onToggleOutline} aria-label="上下文检查器" aria-expanded={isOutlineOpen} className="noter-docbar-control noter-docbar-extra" title="本页大纲与信息">

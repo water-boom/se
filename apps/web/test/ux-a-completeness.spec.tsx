@@ -111,7 +111,7 @@ describe('Wave UX-A: Functional Completeness, Demo Seed & Responsive UX', () => 
   });
 
   it('renders friendly offline empty state in DocAttachmentsDrawer without calling API', () => {
-    vi.spyOn(kbStore, 'isOnline').mockReturnValue(false);
+    vi.spyOn(apiClient, 'getToken').mockReturnValue('');
     const apiSpy = vi.spyOn(apiClient, 'getDocumentAttachments');
 
     const html = renderToStaticMarkup(
@@ -127,7 +127,8 @@ describe('Wave UX-A: Functional Completeness, Demo Seed & Responsive UX', () => 
     );
 
     expect(apiSpy).not.toHaveBeenCalled();
-    expect(html).toContain('当前为本地离线体验模式，启动后端服务后可上传与管理文档附件');
+    expect(html).toContain('请先登录团队账号，再查看和管理文档附件。');
+    expect(html).not.toContain('文档附件 (0)');
   });
 
   it('excludes direct child subpages from RelatedTagDocs so they are never duplicated below SubpageGallery', () => {

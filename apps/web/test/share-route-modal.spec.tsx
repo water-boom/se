@@ -147,7 +147,8 @@ describe('Share routes, reverse-proxy subpaths, and ShareModal ACL draft state',
       <ShareModal isOpen={true} docId="doc-1" docTitle="代理路径文档" onClose={() => {}} />,
     );
     expect(modalHtml).toContain('代理路径文档');
-    expect(modalHtml).toContain('外部链接');
+    expect(modalHtml).toContain('请先登录团队账号，再管理分享与权限。');
+    expect(modalHtml).not.toContain('tok-sub-preview');
   });
 
   it('preserves selected memberId and grant when setDocumentAcls rejects, and clears only after add succeeds', async () => {

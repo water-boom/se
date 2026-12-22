@@ -507,7 +507,12 @@ export async function addComment(
     }
   }
   if (generation === ctx.sessionGeneration) {
-    ctx.comments[docId] = [...(ctx.comments[docId] || []), comment];
+    const current = ctx.comments[docId] || [];
+    // A successful list refresh can already contain this confirmed instance
+    // and newer reply/status fields while its POST response is still in flight.
+    const known = current.find((item) => item.id === comment.id);
+    if (known) return known;
+    ctx.comments[docId] = [...current, comment];
     notifyStore(ctx);
   }
   return comment;
@@ -543,9 +548,14 @@ export async function addReply(
     }
   }
   if (generation === ctx.sessionGeneration) {
-    const parent = (ctx.comments[docId] || []).find((item) => item.id === parentId);
-    if (parent) parent.replies = [...(parent.replies || []), reply];
-    ctx.comments[docId] = [...(ctx.comments[docId] || [])];
+    const current = ctx.comments[docId] || [];
+    const parent = current.find((item) => item.id === parentId);
+    if (!parent) return reply;
+    const known = parent.replies?.find((item) => item.id === reply.id);
+    if (known) return known;
+    ctx.comments[docId] = current.map((item) =>
+      item === parent ? { ...parent, replies: [...(parent.replies || []), reply] } : item,
+    );
     notifyStore(ctx);
   }
   return reply;

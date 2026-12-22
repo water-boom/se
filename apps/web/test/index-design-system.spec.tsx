@@ -71,6 +71,16 @@ function contrast(a: number[], b: number[]): number {
 }
 
 describe('Noter Index Design System', () => {
+  it('keeps the portal directory heading intact while its actions wrap on narrow screens', () => {
+    const portalCss = readFileSync(new URL('../src/components/Dashboard/portal.css', import.meta.url), 'utf8');
+    const header = portalCss.match(/\.nt-portal-index-header\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(header).toMatch(/flex-wrap:\s*wrap/);
+    expect(portalCss).toMatch(/\.nt-portal-index-header > :first-child\s*\{[^}]*flex-shrink:\s*0/);
+    expect(portalCss).toMatch(/\.nt-portal-index-header > :first-child\s*\{[^}]*white-space:\s*nowrap/);
+    const narrow = portalCss.match(/@container knowledge-portal \(max-width: 350px\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    expect(narrow).toMatch(/\.nt-portal-index-tabs\s*\{[^}]*gap:\s*0 4px/);
+  });
+
   it.each(['light', 'dark'] as const)('%s theme: chrome remains readable at small text sizes', (theme) => {
     for (const background of ['canvas', 'sidebar', 'surface', 'subtle-bg', 'popover']) {
       const bg = rgb(theme, background);

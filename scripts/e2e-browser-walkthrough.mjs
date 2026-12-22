@@ -197,13 +197,14 @@ async function login(page, origin, user, workspace) {
   await page.fill(element('form input[type="password"]'), user.password, "login password");
   await page.click(element('form button[type="submit"]'), "sign in");
   await switchTo(page, workspace);
-  await page.waitFor(contains("#main-content", "团队知识库门户"), "workspace portal");
+  await page.waitFor(contains("#main-content", "知识库首页"), "workspace portal");
 }
 
 async function searchBody(page, keyword) {
   const searchButton = `(${button("全局检索知识库", "#main-content")} || ${button("全局检索", "#main-content")})`;
   await page.click(searchButton, "portal global search");
   await page.click(button("全部空间", dialog), "all workspace search tab");
+  await page.click(button("筛选", dialog), "open search filters");
   await page.click(button("仅看已定稿", dialog), "locked documents search filter");
   await page.fill(element(`${dialog} input[aria-label="搜索知识库"], ${dialog} input[role="combobox"]`), keyword, "search body text");
 }
@@ -244,7 +245,7 @@ async function openPortal(page, origin, workspace) {
   // Use the application's explicit portal route rather than racing a cached reader.
   await page.navigate(url.href);
   await switchTo(page, workspace);
-  await page.waitFor(contains("#main-content", "团队知识库门户"), "workspace portal");
+  await page.waitFor(contains("#main-content", "知识库首页"), "workspace portal");
 }
 
 async function main() {
