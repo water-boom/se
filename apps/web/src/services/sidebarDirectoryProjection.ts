@@ -38,6 +38,11 @@ export function updateDirectoryExclusions(
   return excluded;
 }
 
+function isStrictDescendantPath(docPath: string, parentPath: string): boolean {
+  const normalizedParent = parentPath.endsWith('/') ? parentPath : `${parentPath}/`;
+  return docPath.length > normalizedParent.length && docPath.startsWith(normalizedParent);
+}
+
 function rebuildVisibleTree(rows: Iterable<ExtendedDocNode>, favoriteIds: ReadonlySet<string>): ExtendedDocNode[] {
   const available = new Map<string, ExtendedDocNode>();
   for (const doc of rows) available.set(doc.id, {
@@ -49,7 +54,7 @@ function rebuildVisibleTree(rows: Iterable<ExtendedDocNode>, favoriteIds: Readon
     if (
       parent && parent !== doc && typeof doc.treePath === 'string' &&
       typeof parent.treePath === 'string' && parent.treePath &&
-      doc.treePath.length > parent.treePath.length && doc.treePath.startsWith(parent.treePath)
+      isStrictDescendantPath(doc.treePath, parent.treePath)
     ) {
       parent.children!.push(doc);
     } else {
@@ -94,8 +99,8 @@ export function projectSidebarDirectory({
       if (!live && cachedAtCheck?.has(doc.id)) continue;
       // Membership always comes from the fresh response. An actual local write can update
       // a row already in that response (rename/move) without another read per interaction.
-      const hasNewerMetadata = live && live.workspaceId === workspaceId &&
-        Number.isFinite(Date.parse(live.updatedAt)) && Date.parse(live.updatedAt) > Date.parse(doc.updatedAt);
+      const liveMs = live && live.workspaceId === workspaceId ? Date.parse(live.updatedAt) : NaN;
+      const hasNewerMetadata = Number.isFinite(liveMs) && liveMs > Date.parse(doc.updatedAt);
       available.push(live && hasNewerMetadata ? live : doc);
     }
     roots = rebuildVisibleTree(available, favoriteIds);
