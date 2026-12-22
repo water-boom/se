@@ -27,6 +27,7 @@ import { AuditService } from '../audit/audit.service';
 import { RegisterRequestDto } from './dto/register.dto';
 import { LoginRequestDto } from './dto/login.dto';
 import { RefreshTokenRequestDto } from './dto/refresh-token.dto';
+import { StarterService } from '../starter/starter.service';
 import { JwtPayload } from './jwt.strategy';
 
 const BCRYPT_SALT_ROUNDS = 10;
@@ -48,6 +49,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly redis: RedisService,
     @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly starter?: StarterService,
   ) {
     const security = loadAuthSecurityConfig(this.configService);
     this.accessSecret = security.accessSecret;
@@ -83,6 +85,7 @@ export class AuthService {
       },
     });
 
+    await this.starter?.onRegistration(user.id);
     const tokens = await this.generateTokens(user);
     await this.auditService?.recordLog({
       workspaceId: null,
