@@ -349,6 +349,16 @@ export class ApiClient {
     });
   }
 
+  async duplicateDocument(
+    docId: string,
+    data: { includeChildren?: boolean; title?: string } = {},
+  ): Promise<DocumentDetailResponse> {
+    return this.request<DocumentDetailResponse>(`/documents/${docId}/duplicate`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async updateDocumentTitle(docId: string, title: string): Promise<DocumentDetailResponse> {
     return this.request<DocumentDetailResponse>(`/documents/${docId}/title`, {
       method: 'PATCH',
@@ -589,6 +599,7 @@ export class ApiClient {
     if (query.createdBy) params.set('createdBy', query.createdBy);
     if (query.updatedAfter) params.set('updatedAfter', query.updatedAfter);
     if (query.updatedBefore) params.set('updatedBefore', query.updatedBefore);
+    if (query.sort && query.sort !== 'relevance') params.set('sort', query.sort);
     return params.toString();
   }
 

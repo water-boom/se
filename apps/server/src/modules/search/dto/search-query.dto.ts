@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsIn,
   IsISO8601,
   IsInt,
   IsOptional,
@@ -8,7 +9,7 @@ import {
   Min,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
-import { SearchQueryDto } from '@syncnote/shared';
+import { SearchQueryDto, SearchSortOrder } from '@syncnote/shared';
 
 function trimOrUndefined(value: unknown): unknown {
   if (typeof value !== 'string') return value;
@@ -58,4 +59,11 @@ export class SearchQueryRequestDto implements SearchQueryDto {
   @Transform(({ value }) => trimOrUndefined(value))
   @IsISO8601({ strict: true }, { message: 'updatedBefore 必须为有效的 ISO-8601 日期' })
   updatedBefore?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrUndefined(value))
+  @IsIn(['relevance', 'updated_desc', 'updated_asc'], {
+    message: 'sort 仅支持 relevance、updated_desc 或 updated_asc',
+  })
+  sort?: SearchSortOrder;
 }

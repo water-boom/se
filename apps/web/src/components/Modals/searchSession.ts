@@ -1,3 +1,4 @@
+import type { SearchSortOrder } from "@syncnote/shared";
 import type { SearchUpdatedRange } from "./searchFilters";
 
 export type SearchScope = "workspace" | "all";
@@ -12,6 +13,7 @@ export interface SearchDraft {
   authorId: string;
   startDate: string;
   endDate: string;
+  sort: SearchSortOrder;
 }
 
 export const emptySearchFilters = {
@@ -21,6 +23,7 @@ export const emptySearchFilters = {
   authorId: "",
   startDate: "",
   endDate: "",
+  sort: "relevance",
 } satisfies Omit<SearchDraft, "workspaceId" | "query" | "scope">;
 
 /** Restore only the form. The mounted search must request authorized results again. */

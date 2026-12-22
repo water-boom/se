@@ -19,6 +19,7 @@ import {
   UserRole,
   type SearchQueryDto,
   type SearchResultItem,
+  type SearchSortOrder,
 } from "@syncnote/shared";
 import {
   kbStore,
@@ -112,6 +113,7 @@ export async function executeMultiFilterSearch(params: {
   authorId?: string;
   startDate?: string;
   endDate?: string;
+  sort?: SearchSortOrder;
   nowMs?: number;
 }): Promise<SearchResultItem[]> {
   const trimmed = params.query.trim();
@@ -131,6 +133,7 @@ export async function executeMultiFilterSearch(params: {
     ...(params.authorId ? { createdBy: params.authorId } : {}),
     ...(updatedAfter ? { updatedAfter } : {}),
     ...(updatedBefore ? { updatedBefore } : {}),
+    ...(params.sort && params.sort !== "relevance" ? { sort: params.sort } : {}),
     limit: 30,
   };
 
@@ -310,6 +313,7 @@ const SearchContent: React.FC<
     authorId,
     startDate,
     endDate,
+    sort,
   } = form;
   const { resolved, toggle: toggleTheme } = useTheme();
   const canCreate = Boolean(
@@ -366,7 +370,8 @@ const SearchContent: React.FC<
     authorId ||
     dateWindow.updatedAfter ||
     dateWindow.updatedBefore ||
-    dateWindow.error,
+    dateWindow.error ||
+    (sort && sort !== "relevance"),
   );
   const searchActive = Boolean(trimmed || hasActiveFilter);
   const canRequest =
@@ -380,6 +385,7 @@ const SearchContent: React.FC<
     authorId,
     dateWindow.updatedAfter,
     dateWindow.updatedBefore,
+    sort,
     attempt,
   ]);
   const matchingResponse = response?.key === requestKey ? response : undefined;
@@ -411,6 +417,7 @@ const SearchContent: React.FC<
         authorId,
         startDate,
         endDate,
+        sort,
         nowMs: searchDate,
       })
         .then((items) => {
@@ -793,19 +800,48 @@ const SearchContent: React.FC<
             onKeyDown={stopCommandKeys}
           >
             <div className="space-y-2">
-              <button
-                type="button"
-                aria-pressed={onlyLocked}
-                onClick={() => patchForm({ onlyLocked: !onlyLocked })}
-                className={`nt-focus inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs ${
-                  onlyLocked
-                    ? "border-accent-border bg-accent-soft text-accent"
-                    : "border-line bg-surface text-ink-muted"
-                }`}
-              >
-                <Lock size={10} aria-hidden="true" />
-                仅看已定稿
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={onlyLocked}
+                  onClick={() => patchForm({ onlyLocked: !onlyLocked })}
+                  className={`nt-focus inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs ${
+                    onlyLocked
+                      ? "border-accent-border bg-accent-soft text-accent"
+                      : "border-line bg-surface text-ink-muted"
+                  }`}
+                >
+                  <Lock size={10} aria-hidden="true" />
+                  仅看已定稿
+                </button>
+                <div className="ml-auto flex items-center gap-1.5 text-ink-muted">
+                  <span>排序</span>
+                  <Select
+                    value={sort || "relevance"}
+                    onValueChange={(value) =>
+                      patchForm({ sort: value as SearchSortOrder })
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label="排序方式"
+                      className="h-9 w-[124px] text-xs"
+                    >
+                      <SelectValue>
+                        {sort === "updated_desc"
+                          ? "最近更新优先"
+                          : sort === "updated_asc"
+                            ? "最早更新优先"
+                            : "相关度优先"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="relevance">相关度优先</SelectItem>
+                      <SelectItem value="updated_desc">最近更新优先</SelectItem>
+                      <SelectItem value="updated_asc">最早更新优先</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div className="grid min-w-0 gap-1 text-ink-muted">
                   <span>作者（页面创建者）</span>

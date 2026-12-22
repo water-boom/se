@@ -13,6 +13,7 @@ import {
   PolicyAclEntry,
   PolicyDocumentNode,
   SearchResultItem,
+  SearchSortOrder,
   UserRole,
   parseTreePathIds,
   resolveDocumentAccess,
@@ -39,6 +40,7 @@ interface ParsedSearchCriteria {
   updatedAfterTs?: number;
   updatedBeforeDate?: Date;
   updatedBeforeTs?: number;
+  sort: SearchSortOrder;
   hasFilters: boolean;
 }
 
@@ -195,6 +197,55 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
     return tagIdsByDocId;
   }
 
+  private async loadTagNamesByDocIds(
+    docs: any[],
+    tagIdsByDocId: Map<string, string[]>,
+  ): Promise<Map<string, string[]>> {
+    const tagNamesByDocId = new Map<string, string[]>();
+    const allTagIds = new Set<string>();
+
+    for (const doc of docs) {
+      const names: string[] = [];
+      if (Array.isArray(doc.tags)) {
+        for (const t of doc.tags) {
+          const name = t?.tag?.name || t?.name;
+          if (typeof name === 'string' && name.trim() && !names.includes(name.trim())) {
+            names.push(name.trim());
+          }
+        }
+      }
+      tagNamesByDocId.set(doc.id, names);
+      for (const tid of tagIdsByDocId.get(doc.id) ?? []) {
+        allTagIds.add(tid);
+      }
+    }
+
+    if (allTagIds.size > 0 && typeof (this.prisma as any).tag?.findMany === 'function') {
+      const tagRows = await (this.prisma as any).tag.findMany({
+        where: { id: { in: Array.from(allTagIds) } },
+        select: { id: true, name: true },
+      });
+      const nameById = new Map<string, string>();
+      for (const row of tagRows || []) {
+        if (row?.id && typeof row?.name === 'string' && row.name.trim()) {
+          nameById.set(row.id, row.name.trim());
+        }
+      }
+      for (const doc of docs) {
+        const names = tagNamesByDocId.get(doc.id) ?? [];
+        for (const tid of tagIdsByDocId.get(doc.id) ?? []) {
+          const resolved = nameById.get(tid);
+          if (resolved && !names.includes(resolved)) {
+            names.push(resolved);
+          }
+        }
+        tagNamesByDocId.set(doc.id, names);
+      }
+    }
+
+    return tagNamesByDocId;
+  }
+
   /**
    * 同步单篇文档至 Meilisearch 索引
    */
@@ -280,6 +331,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
           : [];
 
       const tagIdsByDocId = await this.loadTagIdsByDocIds(docs);
+      const tagNamesByDocId = await this.loadTagNamesByDocIds(docs, tagIdsByDocId);
 
       const records: DocumentSearchRecord[] = [];
       for (const doc of docs) {
@@ -299,6 +351,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
             isRestricted: visibility.isRestricted,
             allowedUserIds: visibility.allowedUserIds,
             tagIds: tagIdsByDocId.get(doc.id) ?? [],
+            tagNames: tagNamesByDocId.get(doc.id) ?? [],
             isLocked: Boolean(doc.isLocked),
             createdBy: doc.createdBy || '',
             updatedAt: toIsoString(doc.updatedAt),
@@ -397,6 +450,11 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
         updatedBeforeDate,
     );
 
+    const sort: SearchSortOrder =
+      query?.sort === 'updated_desc' || query?.sort === 'updated_asc'
+        ? query.sort
+        : 'relevance';
+
     return {
       keyword,
       limit,
@@ -408,6 +466,7 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       updatedAfterTs,
       updatedBeforeDate,
       updatedBeforeTs,
+      sort,
       hasFilters,
     };
   }
@@ -658,12 +717,23 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       where.OR = [
         { title: { contains: criteria.keyword, mode: 'insensitive' } },
         { contentMd: { contains: criteria.keyword, mode: 'insensitive' } },
+        {
+          tags: {
+            some: {
+              tag: {
+                name: { contains: criteria.keyword, mode: 'insensitive' },
+              },
+            },
+          },
+        },
       ];
     }
 
     const rawDocs = await this.prisma.document.findMany({
       where,
-      orderBy: { updatedAt: 'desc' },
+      orderBy: {
+        updatedAt: criteria.sort === 'updated_asc' ? 'asc' : 'desc',
+      },
       take: criteria.oversampleLimit,
     });
 
@@ -672,6 +742,9 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
     }
 
     const tagIdsByDocId = await this.loadTagIdsByDocIds(rawDocs);
+    const tagNamesByDocId = criteria.keyword
+      ? await this.loadTagNamesByDocIds(rawDocs, tagIdsByDocId)
+      : new Map<string, string[]>();
     const wsIdSet = new Set(wsIds);
     const keywordLower = criteria.keyword.toLowerCase();
 
@@ -682,13 +755,22 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
       if (keywordLower) {
         const titleMatch = (doc.title || '').toLowerCase().includes(keywordLower);
         const contentMatch = (doc.contentMd || '').toLowerCase().includes(keywordLower);
-        if (!titleMatch && !contentMatch) return false;
+        const tagMatch = (tagNamesByDocId.get(doc.id) ?? []).some((name) =>
+          name.toLowerCase().includes(keywordLower),
+        );
+        if (!titleMatch && !contentMatch && !tagMatch) return false;
       }
       return true;
     });
 
     if (filteredDocs.length === 0) {
       return [];
+    }
+
+    if (criteria.sort === 'updated_desc') {
+      filteredDocs.sort((a: any, b: any) => toTimestampMs(b.updatedAt) - toTimestampMs(a.updatedAt));
+    } else if (criteria.sort === 'updated_asc') {
+      filteredDocs.sort((a: any, b: any) => toTimestampMs(a.updatedAt) - toTimestampMs(b.updatedAt));
     }
 
     const allowedDocIds = await this.filterAuthorizedDocuments(
@@ -736,8 +818,15 @@ export class SearchService implements OnModuleInit, OnModuleDestroy {
 
     let searchResult: { hits: any[] };
     try {
+      const sort =
+        criteria.sort === 'updated_desc'
+          ? ['updatedAtTs:desc']
+          : criteria.sort === 'updated_asc'
+            ? ['updatedAtTs:asc']
+            : undefined;
       searchResult = await this.meiliSearchService.search(criteria.keyword, {
         filter,
+        ...(sort ? { sort } : {}),
         attributesToHighlight: ['title', 'contentMd'],
         attributesToCrop: ['contentMd'],
         cropLength: 30,

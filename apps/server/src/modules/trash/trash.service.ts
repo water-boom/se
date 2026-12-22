@@ -226,9 +226,11 @@ export class TrashService {
         ? doc.treePath
         : `${doc.treePath}/`;
 
+      const batchIds = await this.findLatestTrashBatchIds(tx, doc);
+
       return needRescue
-        ? this.executeOrphanRescueRestoration(tx, doc, normalizedOldTreePath)
-        : this.executeInPlaceRestoration(tx, doc, normalizedOldTreePath);
+        ? this.executeOrphanRescueRestoration(tx, doc, normalizedOldTreePath, batchIds)
+        : this.executeInPlaceRestoration(tx, doc, normalizedOldTreePath, batchIds);
     });
 
     const effectivePermission = await this.permissionGuard.resolveEffectivePermission(
@@ -251,6 +253,44 @@ export class TrashService {
     return this.mapToDetailResponse(updatedDoc.current, effectivePermission);
   }
 
+  private async findLatestTrashBatchIds(tx: any, doc: any): Promise<string[] | null> {
+    if (typeof tx?.auditLog?.findFirst !== 'function') {
+      return null;
+    }
+    const latestTrashLog = await tx.auditLog.findFirst({
+      where: {
+        workspaceId: doc.workspaceId,
+        docId: doc.id,
+        action: AuditAction.DOC_TRASH,
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { details: true },
+    });
+    const rawIds = latestTrashLog?.details?.affectedDocIds;
+    if (!Array.isArray(rawIds)) {
+      return null;
+    }
+    const ids = rawIds.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+    return ids.includes(doc.id) ? ids : null;
+  }
+
+  private buildRestoreDescendantWhere(
+    doc: any,
+    normalizedOldTreePath: string,
+    batchIds: string[] | null,
+  ) {
+    return {
+      workspaceId: doc.workspaceId,
+      treePath: {
+        startsWith: normalizedOldTreePath,
+      },
+      isDeleted: true,
+      id: batchIds
+        ? { in: batchIds.filter((id) => id !== doc.id) }
+        : { not: doc.id },
+    };
+  }
+
   private async isOrphanRescueNeeded(tx: any, doc: any): Promise<boolean> {
     if (!doc.parentId) return false;
     const parent = await tx.document.findUnique({
@@ -263,6 +303,7 @@ export class TrashService {
     tx: any,
     doc: any,
     normalizedOldTreePath: string,
+    batchIds: string[] | null,
   ): Promise<{ current: any; restoredIds: string[] }> {
     const lastRootDoc = await tx.document.findFirst({
       where: {
@@ -299,21 +340,16 @@ export class TrashService {
       });
     }
 
-    const descendants = await tx.document.findMany({
-      where: {
-        workspaceId: doc.workspaceId,
-        treePath: {
-          startsWith: normalizedOldTreePath,
-        },
-        id: {
-          not: doc.id,
-        },
-      },
-      select: {
-        id: true,
-        treePath: true,
-      },
-    });
+    const descendants =
+      batchIds && batchIds.length <= 1
+        ? []
+        : await tx.document.findMany({
+            where: this.buildRestoreDescendantWhere(doc, normalizedOldTreePath, batchIds),
+            select: {
+              id: true,
+              treePath: true,
+            },
+          });
 
     for (const descendant of descendants) {
       const descendantPath = descendant.treePath.endsWith('/')
@@ -332,6 +368,34 @@ export class TrashService {
       });
     }
 
+    // Reparent any still-trashed children outside this batch so their treePath stays valid
+    // under the rescued root without resurrecting them.
+    if (batchIds) {
+      const remainingTrashed = await tx.document.findMany({
+        where: {
+          workspaceId: doc.workspaceId,
+          treePath: { startsWith: normalizedOldTreePath },
+          isDeleted: true,
+          id: { notIn: batchIds },
+        },
+        select: { id: true, treePath: true },
+      });
+      for (const skipped of remainingTrashed) {
+        const skippedPath = skipped.treePath.endsWith('/')
+          ? skipped.treePath
+          : `${skipped.treePath}/`;
+        const suffix = skippedPath.startsWith(normalizedOldTreePath)
+          ? skippedPath.slice(normalizedOldTreePath.length)
+          : skippedPath.replace(/^\/+/, '');
+        await tx.document.update({
+          where: { id: skipped.id },
+          data: {
+            treePath: `${newTreePath}${suffix}`,
+          },
+        });
+      }
+    }
+
     return { current, restoredIds: [doc.id, ...descendants.map((d: any) => d.id)] };
   }
 
@@ -339,6 +403,7 @@ export class TrashService {
     tx: any,
     doc: any,
     normalizedOldTreePath: string,
+    batchIds: string[] | null,
   ): Promise<{ current: any; restoredIds: string[] }> {
     const current = await tx.document.update({
       where: { id: doc.id },
@@ -347,33 +412,24 @@ export class TrashService {
       },
     });
 
+    if (batchIds && batchIds.length <= 1) {
+      return { current, restoredIds: [doc.id] };
+    }
+
+    const where = this.buildRestoreDescendantWhere(doc, normalizedOldTreePath, batchIds);
     const descendants = await tx.document.findMany({
-      where: {
-        workspaceId: doc.workspaceId,
-        treePath: {
-          startsWith: normalizedOldTreePath,
-        },
-        id: {
-          not: doc.id,
-        },
-      },
+      where,
       select: { id: true },
     });
 
-    await tx.document.updateMany({
-      where: {
-        workspaceId: doc.workspaceId,
-        treePath: {
-          startsWith: normalizedOldTreePath,
+    if (descendants.length > 0) {
+      await tx.document.updateMany({
+        where,
+        data: {
+          isDeleted: false,
         },
-        id: {
-          not: doc.id,
-        },
-      },
-      data: {
-        isDeleted: false,
-      },
-    });
+      });
+    }
 
     return { current, restoredIds: [doc.id, ...descendants.map((d: any) => d.id)] };
   }

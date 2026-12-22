@@ -41,6 +41,7 @@ import { copyTextToClipboard } from "../../lib/clipboard";
 import { buildWorkspacePath } from "../../services/workspaceNavigation";
 import {
   Button,
+  ConfirmDialog,
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -69,7 +70,7 @@ export interface DirectoryTreeProps {
   onOpenTemplates?: () => void;
   creationUnavailable?: boolean;
   creationHint?: React.ReactNode;
-  onDuplicateDoc?: (docId: string) => void;
+  onDuplicateDoc?: (docId: string, includeChildren?: boolean) => void;
   isCreatingDoc?: boolean;
   onMoveDoc?: (
     docId: string,
@@ -266,6 +267,11 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   >({});
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null);
+  const [pendingDeleteNode, setPendingDeleteNode] = useState<{
+    id: string;
+    title: string;
+    descendantCount: number;
+  } | null>(null);
   const [parentCheck, setParentCheck] = useState<{
     key: string;
     allowed: boolean;
@@ -1002,19 +1008,36 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                   </DropdownMenuItem>
                 )}
                 {mayEdit(node) && onDuplicateDoc && (
-                  <DropdownMenuItem
-                    disabled={isCreatingDoc}
-                    onSelect={async () => {
-                      const parent = node.parentId
-                        ? findNodeInTree(nodes, node.parentId)
-                        : null;
-                      if (parent && !(await verifyWrite(parent))) return;
-                      onDuplicateDoc(node.id);
-                    }}
-                  >
-                    <CopyPlus size={13} aria-hidden="true" />
-                    复制为新页面
-                  </DropdownMenuItem>
+                  <>
+                    <DropdownMenuItem
+                      disabled={isCreatingDoc}
+                      onSelect={async () => {
+                        const parent = node.parentId
+                          ? findNodeInTree(nodes, node.parentId)
+                          : null;
+                        if (parent && !(await verifyWrite(parent))) return;
+                        onDuplicateDoc(node.id, false);
+                      }}
+                    >
+                      <CopyPlus size={13} aria-hidden="true" />
+                      复制为新页面
+                    </DropdownMenuItem>
+                    {Boolean(node.children && node.children.length > 0) && (
+                      <DropdownMenuItem
+                        disabled={isCreatingDoc}
+                        onSelect={async () => {
+                          const parent = node.parentId
+                            ? findNodeInTree(nodes, node.parentId)
+                            : null;
+                          if (parent && !(await verifyWrite(parent))) return;
+                          onDuplicateDoc(node.id, true);
+                        }}
+                      >
+                        <Copy size={13} aria-hidden="true" />
+                        复制目录及子页面
+                      </DropdownMenuItem>
+                    )}
+                  </>
                 )}
                 {mayEdit(node) && onOpenShare && (
                   <DropdownMenuItem
@@ -1082,9 +1105,24 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      onSelect={async () => {
-                        if (await verifyWrite(node)) onDeleteDoc(node.id);
-                      }}
+                        onSelect={async () => {
+                          if (!(await verifyWrite(node))) return;
+                          const countDescendants = (n: ExtendedDocNode): number =>
+                            (n.children || []).reduce(
+                              (sum, child) => sum + 1 + countDescendants(child),
+                              0,
+                            );
+                          const descendantCount = countDescendants(node);
+                          if (descendantCount > 0) {
+                            setPendingDeleteNode({
+                              id: node.id,
+                              title: node.title || "未命名知识页",
+                              descendantCount,
+                            });
+                            return;
+                          }
+                          onDeleteDoc(node.id);
+                        }}
                       className="text-rose-700 dark:text-rose-300"
                     >
                       <Trash2 size={13} aria-hidden="true" />
@@ -1266,6 +1304,22 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           setIsRestrictedSectionOpen,
           true,
         )}
+      {pendingDeleteNode && onDeleteDoc && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPendingDeleteNode(null);
+          }}
+          title={`将《${pendingDeleteNode.title}》及子页面移入回收站？`}
+          description={`此操作将同时把《${pendingDeleteNode.title}》及其下属的 ${pendingDeleteNode.descendantCount} 篇未删除子页面一并移入回收站。此前已被单独删除的子页面会继续保留在回收站中。`}
+          confirmText={`移入回收站（共 ${pendingDeleteNode.descendantCount + 1} 篇）`}
+          onConfirm={() => {
+            const targetId = pendingDeleteNode.id;
+            setPendingDeleteNode(null);
+            onDeleteDoc(targetId);
+          }}
+        />
+      )}
     </div>
   );
 };

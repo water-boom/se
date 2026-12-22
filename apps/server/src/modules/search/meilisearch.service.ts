@@ -12,6 +12,7 @@ export interface DocumentSearchRecord {
   isRestricted: boolean;
   allowedUserIds: string[];
   tagIds: string[];
+  tagNames?: string[];
   isLocked: boolean;
   createdBy: string;
   updatedAt: string;
@@ -54,7 +55,7 @@ export class MeiliSearchService implements OnModuleInit {
     const index = this.getIndex();
     if (typeof (index as any)?.updateSettings === 'function') {
       await index.updateSettings({
-        searchableAttributes: ['title', 'contentMd'],
+        searchableAttributes: ['title', 'contentMd', 'tagNames'],
         filterableAttributes: [
           'workspaceId',
           'isDeleted',
@@ -65,6 +66,7 @@ export class MeiliSearchService implements OnModuleInit {
           'createdBy',
           'updatedAtTs',
         ],
+        sortableAttributes: ['updatedAtTs'],
       });
     }
     this.settingsReady = true;
