@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { astToMarkdown, UserRole, type WorkspaceSummary } from '@syncnote/shared';
-import { markdownToHtml, type CollabUser } from '../components/Editor/CollabEditor';
+import type { CollabUser } from '../components/Editor/CollabEditor';
+import { markdownToHtml } from '../components/Editor/markdownToHtml';
 import type { SearchResultIntent } from '../components/Modals/searchSession';
 import type { KbTemplate } from '../config/kbTemplates';
 import { formatApiErrorMessage } from '../lib/errorMessage';
@@ -179,7 +180,7 @@ export function useWorkspaceActions(options: UseWorkspaceActionsOptions) {
   );
 
   const handleDuplicateDoc = useCallback(
-    async (docId: string) => {
+    async (docId: string, includeChildren = false) => {
       if (creatingDocRef.current || activeWorkspace?.role === UserRole.VIEWER) return;
       const source = kbStore.findDoc(docId);
       if (!source) return;
@@ -187,34 +188,48 @@ export function useWorkspaceActions(options: UseWorkspaceActionsOptions) {
       setIsCreatingDoc(true);
       const navigationBeforeCreate = getNavSeq();
       try {
-        let initialAst = kbStore.getDocContentAst(docId);
-        let contentMd = source.contentMd;
-        if (!initialAst && kbStore.isOnline()) {
-          try {
-            const detail = await apiClient.getDocument(docId);
-            initialAst = detail.contentAst;
-            contentMd = detail.contentMd || contentMd;
-          } catch {
-            // 详情拉取失败时回退本地元数据
+        let createdId: string;
+        let createdWorkspaceId: string;
+        if (kbStore.isOnline() && apiClient.getToken() && !kbStore.getIsDemoMode()) {
+          const duplicated = await apiClient.duplicateDocument(docId, {
+            includeChildren,
+          });
+          await kbStore.refreshWorkspaceData(duplicated.workspaceId, false);
+          createdId = duplicated.id;
+          createdWorkspaceId = duplicated.workspaceId;
+        } else {
+          let initialAst = kbStore.getDocContentAst(docId);
+          let contentMd = source.contentMd;
+          if (!initialAst && kbStore.isOnline()) {
+            try {
+              const detail = await apiClient.getDocument(docId);
+              initialAst = detail.contentAst;
+              contentMd = detail.contentMd || contentMd;
+            } catch {
+              // 详情拉取失败时回退本地元数据
+            }
           }
+          const duplicated = await kbStore.createDoc(
+            source.parentId ?? null,
+            `${source.title || '未命名知识页'} (副本)`,
+            Boolean(source.isRestricted),
+            {
+              ...(initialAst ? { initialAst } : {}),
+              ...(source.icon !== undefined ? { icon: source.icon } : {}),
+              ...(source.cover !== undefined ? { cover: source.cover } : {}),
+              ...(contentMd ? { contentMd } : {}),
+            },
+          );
+          createdId = duplicated.id;
+          createdWorkspaceId = duplicated.workspaceId;
         }
-        const duplicated = await kbStore.createDoc(
-          source.parentId ?? null,
-          `${source.title || '未命名知识页'} (副本)`,
-          Boolean(source.isRestricted),
-          {
-            ...(initialAst ? { initialAst } : {}),
-            ...(source.icon !== undefined ? { icon: source.icon } : {}),
-            ...(contentMd ? { contentMd } : {}),
-          },
-        );
-        if (kbStore.getActiveWorkspace()?.id === duplicated.workspaceId) {
+        if (kbStore.getActiveWorkspace()?.id === createdWorkspaceId) {
           refreshTree();
-          if (navigationBeforeCreate === getNavSeq() && kbStore.findDoc(duplicated.id)) {
-            navigateToWorkspace(duplicated.workspaceId, duplicated.id, true);
+          if (navigationBeforeCreate === getNavSeq() && kbStore.findDoc(createdId)) {
+            navigateToWorkspace(createdWorkspaceId, createdId, true);
           }
         }
-        toast.success('已复制为新页面');
+        toast.success(includeChildren ? '已复制目录及可见子页面' : '已复制为新页面');
       } catch (error) {
         toast.error(`复制页面失败：${error instanceof Error ? error.message : '请稍后重试'}`);
       } finally {

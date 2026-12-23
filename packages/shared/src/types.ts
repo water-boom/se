@@ -164,6 +164,11 @@ export interface UpdateMemberRoleDto {
   role: UserRole;
 }
 
+export interface DuplicateDocumentDto {
+  includeChildren?: boolean;
+  title?: string;
+}
+
 export interface CreateDocumentDto {
   isRestricted?: boolean;
   workspaceId: string;
@@ -543,6 +548,8 @@ export interface AttachmentDownloadResponse {
   filename: string;
 }
 
+export type SearchSortOrder = 'relevance' | 'updated_desc' | 'updated_asc';
+
 export interface SearchQueryDto {
   q?: string;
   limit?: number;
@@ -551,6 +558,7 @@ export interface SearchQueryDto {
   createdBy?: string;
   updatedAfter?: string;
   updatedBefore?: string;
+  sort?: SearchSortOrder;
 }
 
 export interface SearchResultItem {

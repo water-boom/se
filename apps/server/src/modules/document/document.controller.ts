@@ -14,6 +14,7 @@ import {
 import { CurrentUser } from '../auth/current-user.decorator';
 import { DocumentService } from './document.service';
 import { CreateDocumentRequestDto } from './dto/create-document.dto';
+import { DuplicateDocumentRequestDto } from './dto/duplicate-document.dto';
 import { UpdateDocumentTitleRequestDto } from './dto/update-document-title.dto';
 import { UpdateDocumentMetaRequestDto } from './dto/update-document-meta.dto';
 import { MoveDocumentRequestDto } from './dto/move-document.dto';
@@ -29,6 +30,15 @@ export class DocumentController {
     @Body() dto: CreateDocumentRequestDto,
   ): Promise<DocumentDetailResponse> {
     return this.documentService.create(userId, dto);
+  }
+
+  @Post('documents/:docId/duplicate')
+  async duplicate(
+    @Param('docId') docId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: DuplicateDocumentRequestDto,
+  ): Promise<DocumentDetailResponse> {
+    return this.documentService.duplicate(docId, userId, dto);
   }
 
   @Get('workspaces/:wsId/tree')

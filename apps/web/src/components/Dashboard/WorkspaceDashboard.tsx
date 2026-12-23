@@ -28,7 +28,7 @@ import { apiClient } from '../../services/apiClient';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { readDocumentVisits } from '../../services/recentDocumentVisits';
 import { useKnowledgeReviewIndex } from '../KnowledgeReview/useKnowledgeReviewIndex';
-import { workspaceTemplateToKbTemplate } from '../Modals/TemplatePickerModal';
+import { workspaceTemplateToKbTemplate } from '../../config/kbTemplates';
 import type { SettingsTab } from '../Settings/SettingsModal';
 import {
   Button,

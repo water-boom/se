@@ -1,4 +1,5 @@
 import './documentWorkbench.css';
+import 'katex/dist/katex.min.css';
 import React, { useEffect, useState, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -464,11 +465,12 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   });
 
   useEffect(() => {
-    if (editor && typeof window !== 'undefined') {
+    if (!import.meta.env.DEV || typeof window === 'undefined') return;
+    if (editor) {
       (window as any).__syncnoteEditor = editor;
     }
     return () => {
-      if (typeof window !== 'undefined' && (window as any).__syncnoteEditor === editor) {
+      if ((window as any).__syncnoteEditor === editor) {
         delete (window as any).__syncnoteEditor;
       }
     };

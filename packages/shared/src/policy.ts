@@ -310,11 +310,24 @@ export function resolveSearchVisibility(
   }
 
   const boundaryDoc = restrictedMap.get(boundaryId);
-  const allowed = new Set<string>();
-  if (boundaryDoc?.createdBy) allowed.add(boundaryDoc.createdBy);
+  const boundaryAcl = new Map<string, DocPermission>();
   for (const entry of aclEntries) {
     if (entry.docId === boundaryId && entry.userId) {
-      allowed.add(entry.userId);
+      boundaryAcl.set(
+        entry.userId,
+        normalizeDocPermission(entry.permission || DocPermission.READ),
+      );
+    }
+  }
+
+  // Enforce homomorphism with resolveDocumentAccess: explicit NONE on boundary overrides createdBy.
+  const allowed = new Set<string>();
+  if (boundaryDoc?.createdBy && boundaryAcl.get(boundaryDoc.createdBy) !== DocPermission.NONE) {
+    allowed.add(boundaryDoc.createdBy);
+  }
+  for (const [userId, permission] of boundaryAcl) {
+    if (permission !== DocPermission.NONE) {
+      allowed.add(userId);
     }
   }
   return {

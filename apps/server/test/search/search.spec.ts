@@ -346,7 +346,7 @@ describe('Task-22: Meilisearch Chinese Full-Text Search & ACL Security Filtering
       await meiliSearchService.initIndexSettings();
 
       expect(mockIndex.updateSettings).toHaveBeenCalledWith({
-        searchableAttributes: ['title', 'contentMd'],
+        searchableAttributes: ['title', 'contentMd', 'tagNames'],
         filterableAttributes: [
           'workspaceId',
           'isDeleted',
@@ -357,6 +357,7 @@ describe('Task-22: Meilisearch Chinese Full-Text Search & ACL Security Filtering
           'createdBy',
           'updatedAtTs',
         ],
+        sortableAttributes: ['updatedAtTs'],
       });
     });
 

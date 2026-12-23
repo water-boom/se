@@ -150,3 +150,32 @@ function generateMid(prev: string, next: string): string {
     }
   }
 }
+
+/**
+ * 为 count 个同级节点生成字典序严格递增、无冒号、最小等长且间距最大化的 Base-36 排序键，
+ * 用于在频繁头/尾/同点插入导致长度接近字段上限时执行空间重平衡。
+ */
+export function generateBalancedRanks(count: number): string[] {
+  if (!Number.isInteger(count) || count < 0) {
+    throw new RangeError(`count 必须为非负整数，收到: ${count}`);
+  }
+  if (count === 0) return [];
+
+  const base = 36n;
+  const slots = BigInt(count) + 1n;
+  // 选择最小长度 L >= 6，满足 36^L > count + 1（并保留至少 2 倍空间余量便于后续插入）
+  let length = 6;
+  let capacity = base ** BigInt(length);
+  while (capacity <= slots * 2n) {
+    length++;
+    capacity *= base;
+  }
+
+  const step = capacity / slots;
+  const ranks: string[] = [];
+  for (let i = 1; i <= count; i++) {
+    const value = step * BigInt(i);
+    ranks.push(value.toString(36).padStart(length, '0'));
+  }
+  return ranks;
+}

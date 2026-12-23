@@ -405,6 +405,65 @@ describe('Shared Domain Access Policy Engine', () => {
     expect(vis.allowedUserIds).toEqual(expect.arrayContaining(['user-alice', 'user-charlie']));
   });
 
+  it('preserves search visibility homomorphism with resolveDocumentAccess including explicit NONE denials', () => {
+    const deniedCreatorVis = resolveSearchVisibility(
+      {
+        id: 'child',
+        workspaceId: 'ws-1',
+        treePath: '/secret/child/',
+        isRestricted: false,
+        createdBy: 'user-bob',
+      },
+      [{ id: 'secret', workspaceId: 'ws-1', isRestricted: true, createdBy: 'user-alice' }],
+      [
+        { docId: 'secret', userId: 'user-alice', permission: 'NONE' },
+        { docId: 'secret', userId: 'user-charlie', permission: 'NONE' },
+        { docId: 'secret', userId: 'user-dana', permission: 'READ' },
+      ],
+    );
+    expect(deniedCreatorVis.isRestricted).toBe(true);
+    expect(deniedCreatorVis.allowedUserIds).toEqual(['user-dana']);
+
+    // Exhaustive lattice check across non-OWNER roles and ACL states
+    const roles = [UserRole.ADMIN, UserRole.EDITOR, UserRole.VIEWER];
+    const aclValues = [undefined, 'NONE', 'READ', 'EDIT'] as const;
+    const creators = ['user-target', 'user-other'];
+    for (const role of roles) {
+      for (const isCreator of creators) {
+        for (const boundaryAcl of aclValues) {
+          for (const childAcl of aclValues) {
+            const aclEntries = [
+              ...(boundaryAcl ? [{ docId: 'secret', userId: 'user-target', permission: boundaryAcl }] : []),
+              ...(childAcl ? [{ docId: 'child', userId: 'user-target', permission: childAcl }] : []),
+            ];
+            const doc = {
+              id: 'child',
+              workspaceId: 'ws-1',
+              treePath: '/secret/child/',
+              isRestricted: false,
+              isDeleted: false,
+              createdBy: 'user-other',
+            };
+            const ancestors = [
+              { id: 'secret', workspaceId: 'ws-1', isRestricted: true, createdBy: isCreator },
+            ];
+            const access = resolveDocumentAccess({
+              doc,
+              ancestors,
+              workspaceMember: { role },
+              aclEntries,
+              userId: 'user-target',
+            });
+            const visibility = resolveSearchVisibility(doc, ancestors, aclEntries);
+            expect(visibility.allowedUserIds.includes('user-target')).toBe(
+              access.permission !== DocPermission.NONE,
+            );
+          }
+        }
+      }
+    }
+  });
+
   it('enforces capability gates for history, ACLs, and comment resolution', () => {
     expect(canViewHistoryOrAudit(DocPermission.READ, false)).toBe(false);
     expect(canViewHistoryOrAudit(DocPermission.EDIT, false)).toBe(true);
