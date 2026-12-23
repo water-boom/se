@@ -172,12 +172,22 @@ export class AuthService {
       throw new UnauthorizedException('用户不存在或已失效');
     }
 
-    // Rotate session ID on refresh and revoke the consumed refresh session key.
+    // Rotate session ID on refresh and atomically revoke the consumed refresh session key.
     if (!testBypass) {
       const ttl = Math.max(1, payload.exp - Math.floor(Date.now() / MS_PER_SECOND));
       try {
-        await this.redis.set(`auth:revoked:${payload.sid}`, '1', 'EX', ttl);
-      } catch {
+        const claimed = await this.redis.set(
+          `auth:revoked:${payload.sid}`,
+          '1',
+          'EX',
+          ttl,
+          'NX',
+        );
+        if (claimed === null) {
+          throw new UnauthorizedException('会话已退出');
+        }
+      } catch (err) {
+        if (err instanceof UnauthorizedException) throw err;
         throw new UnauthorizedException('会话刷新失败，请重新登录');
       }
     }
@@ -206,6 +216,25 @@ export class AuthService {
     return this.formatUserProfile(user);
   }
 
+  private assertSafeAvatarUrl(avatarUrl: string): void {
+    // Allow single-slash relative paths (reject protocol-relative //host) or http/https URLs.
+    if (avatarUrl.startsWith('/')) {
+      if (avatarUrl.startsWith('//')) {
+        throw new BadRequestException('头像地址不支持协议相对路径');
+      }
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(avatarUrl);
+    } catch {
+      throw new BadRequestException('头像地址格式不正确');
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new BadRequestException('头像地址仅支持 http、https 或站内相对路径');
+    }
+  }
+
   async updateProfile(userId: string, dto: UpdateProfileDto): Promise<UserProfile> {
     if (userId.startsWith('guest_')) {
       throw new ForbiddenException('外链访客无法修改个人资料');
@@ -228,6 +257,9 @@ export class AuthService {
     }
     if (dto.avatarUrl !== undefined) {
       const trimmedAvatar = dto.avatarUrl ? dto.avatarUrl.trim() : null;
+      if (trimmedAvatar) {
+        this.assertSafeAvatarUrl(trimmedAvatar);
+      }
       data.avatarUrl = trimmedAvatar || null;
     }
 
@@ -264,6 +296,10 @@ export class AuthService {
       throw new BadRequestException('旧密码不正确');
     }
 
+    if (!dto.newPassword || dto.newPassword.length < MIN_PASSWORD_LENGTH) {
+      throw new BadRequestException(`新密码长度不能少于 ${MIN_PASSWORD_LENGTH} 位`);
+    }
+
     if (dto.newPassword === dto.oldPassword) {
       throw new BadRequestException('新密码不能与旧密码相同');
     }
@@ -271,10 +307,6 @@ export class AuthService {
     const isSameAsOld = await bcrypt.compare(dto.newPassword, user.passwordHash);
     if (isSameAsOld) {
       throw new BadRequestException('新密码不能与旧密码相同');
-    }
-
-    if (!dto.newPassword || dto.newPassword.length < MIN_PASSWORD_LENGTH) {
-      throw new BadRequestException(`新密码长度不能少于 ${MIN_PASSWORD_LENGTH} 位`);
     }
 
     const salt = await bcrypt.genSalt(BCRYPT_SALT_ROUNDS);
