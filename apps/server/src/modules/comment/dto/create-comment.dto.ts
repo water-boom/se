@@ -2,6 +2,12 @@ import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CreateCommentDto } from '@syncnote/shared';
 
 export class CreateCommentRequestDto implements CreateCommentDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  shareAccessToken?: string;
+
   @IsString()
   @IsNotEmpty({ message: '评论内容不能为空' })
   content: string;

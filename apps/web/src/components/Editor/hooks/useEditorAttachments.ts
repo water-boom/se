@@ -70,28 +70,25 @@ export function useEditorAttachments({
             const attachment = await apiClient.uploadAttachment(file, workspaceId, docId);
             confirmed = true;
             uploaded++;
-            if (!file.type.startsWith('image/')) {
-              hasStandaloneFiles = true;
-              continue;
-            }
-
+            const content = /^image\/(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.type)
+              ? { type: 'image', attrs: { alt: attachment.filename, attachmentId: attachment.attachmentId } }
+              : { type: 'attachmentFile', attrs: {
+                  filename: attachment.filename, attachmentId: attachment.attachmentId, mimeType: file.type,
+                } };
             const inserted =
               !editor.isDestroyed &&
               editor.isEditable &&
               editor
                 .chain()
                 .focus()
-                .insertContent({
-                  type: 'image',
-                  attrs: { alt: attachment.filename, attachmentId: attachment.attachmentId },
-                })
+                .insertContent(content)
                 .run();
             if (!inserted) hasStandaloneFiles = true;
           } catch (err) {
             if (confirmed) hasStandaloneFiles = true;
             const reason = err instanceof Error ? err.message : '请重试';
             failures.push(
-              confirmed ? `${file.name} 已上传，插入图片失败：${reason}` : `${file.name}：${reason}`,
+              confirmed ? `${file.name} 已上传，插入附件失败：${reason}` : `${file.name}：${reason}`,
             );
           }
         }

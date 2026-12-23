@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { useNarrowLayout } from '../components/Layout/workspaceChrome';
+import { useOverlaySidebar } from '../components/Layout/workspaceChrome';
 
 const SIDEBAR_WIDTH_KEY = 'noter:sidebar-width';
 const LEGACY_SIDEBAR_WIDTH_KEY = 'syncnote:sidebar-width';
@@ -55,7 +55,7 @@ export function useSidebarLayout(options: UseSidebarLayoutOptions) {
   const [sidebarPinned, setSidebarPinned] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isFocusMode, setIsFocusMode] = useState(false);
-  const isMobileViewport = useNarrowLayout();
+  const isMobileViewport = useOverlaySidebar();
   const isSidebarOpen = !isFocusMode && (isMobileViewport ? mobileSidebarOpen : sidebarPinned);
   const mobileSidebarOpenerRef = useRef<HTMLElement | null>(null);
 

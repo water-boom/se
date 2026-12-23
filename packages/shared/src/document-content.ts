@@ -147,6 +147,11 @@ export function astToMarkdown(node: any): string {
     const lines = body ? body.split('\n') : [''];
     return `> [!${type}]${icon}\n` + lines.map((l: string) => `> ${l}`).join('\n');
   }
+  if (node.type === 'attachmentFile') {
+    const name = String(node.attrs?.filename || '附件').replace(/[\[\]\r\n]/g, ' ').trim();
+    const id = node.attrs?.attachmentId;
+    return typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id) ? `[${name}](attachment://${id})` : name;
+  }
   if (node.type === 'image') {
     const safeAttrs = sanitizeImageAttrsForPersistence(node.attrs) || {};
     const target =

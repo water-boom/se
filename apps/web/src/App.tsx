@@ -1,3 +1,4 @@
+import { useVisualViewport } from './hooks/useVisualViewport';
 import { lazy, useEffect, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import type { UserProfile } from '@syncnote/shared';
@@ -13,6 +14,7 @@ import { buildAppPath, resolveAppBasePath } from './services/workspaceNavigation
 
 export { buildAppPath, resolveAppBasePath };
 
+const AcceptInvitation = lazy(() => import('./components/AcceptInvitation').then(m => ({ default: m.AcceptInvitation })));
 const WorkspaceApp = lazy(() => import('./WorkspaceApp'));
 const PublicSharePage = lazy(() => import('./components/Layout/PublicShareSurface'));
 
@@ -35,6 +37,7 @@ export function readShareToken(pathname: string): string | null | undefined {
 }
 
 export default function App() {
+  useVisualViewport();
   const shareToken = readShareToken(window.location.pathname);
   return (
     <TooltipProvider delayDuration={250}>
@@ -69,7 +72,17 @@ export default function App() {
   );
 }
 
+function invitationFromLocation() {
+  return new URLSearchParams(window.location.hash.slice(1)).get('invite');
+}
+
 function AuthenticatedApp() {
+  const [invitation, setInvitation] = useState(invitationFromLocation);
+  useEffect(() => {
+    const update = () => setInvitation(invitationFromLocation());
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
   const [authState, setAuthState] = useState<'checking' | 'login' | 'ready' | 'unavailable'>('checking');
   const [unavailableReason, setUnavailableReason] = useState('');
   const [retry, setRetry] = useState(0);
@@ -140,7 +153,12 @@ function AuthenticatedApp() {
     }
   };
 
-  if (authState === 'login') return <AuthScreen onAuthenticated={authenticate} />;
+  if (authState === 'login') return <AuthScreen onAuthenticated={authenticate} context={invitation ? 'invite' : undefined} />;
+  if (authState === 'ready' && invitation) return (
+    <ApplicationSurface context="空间邀请">
+      <AcceptInvitation key={invitation} token={invitation} onLogout={handleLogout} />
+    </ApplicationSurface>
+  );
   if (authState === 'ready') return (
     <ApplicationSurface context="知识库">
       <WorkspaceApp onLogout={handleLogout} />

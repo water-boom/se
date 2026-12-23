@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AttachmentDto } from '@syncnote/shared';
 import { ChevronDown, Download, FileText, Paperclip, Printer } from 'lucide-react';
+import { AttachmentPreview } from '../Files/AttachmentPreview';
 import { getShareAttachmentUrl, listShareAttachments, shareHeaders } from '../../services/publicShare';
 import { API_BASE_URL } from '../../services/apiClient';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
@@ -60,8 +61,10 @@ export function ShareExport({ token, docId, title }: PublicFileProps & { title: 
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" disabled={busy} className="h-10 px-2.5 sm:h-8" aria-label="导出当前页">
-            <Download size={15} aria-hidden="true" />{busy ? '导出中…' : '导出'}<ChevronDown size={13} aria-hidden="true" />
+          <Button variant="outline" disabled={busy} className="h-11 min-w-11 px-2 sm:h-8" aria-label="导出当前页">
+            <Download size={17} aria-hidden="true" className={busy ? 'animate-pulse' : ''} />
+            <span className="hidden min-[470px]:inline">{busy ? '导出中…' : '导出'}</span>
+            <ChevronDown size={13} aria-hidden="true" className="hidden min-[470px]:block" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" aria-label="导出当前页">
@@ -138,11 +141,11 @@ export function ShareAttachments({ token, docId }: PublicFileProps) {
       )}
       <ul className="divide-y divide-line">
         {files.map((file) => (
-          <li key={file.id}>
+          <li key={file.id} className="flex items-center gap-2">
+            <AttachmentPreview file={file} shareToken={token} className="flex-1" />
             <button type="button" disabled={Boolean(busy)} onClick={() => void download(file)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover disabled:opacity-60">
-              <FileText size={15} className="shrink-0 text-accent" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate" title={file.filename}>{file.filename}</span>
+              className="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover disabled:opacity-60">
+              <span className="sr-only">下载 {file.filename}</span>
               <span className="text-xs text-ink-muted">{file.id === busy ? '正在下载…' : formatShareFileSize(file.fileSize)}</span>
               <Download size={15} aria-hidden="true" className="shrink-0 text-ink-muted" />
             </button>

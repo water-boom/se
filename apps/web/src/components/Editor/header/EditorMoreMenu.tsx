@@ -1,6 +1,9 @@
 import React from 'react';
 import { CheckboxItem as MenuCheckboxItem, ItemIndicator as MenuItemIndicator } from '@radix-ui/react-dropdown-menu';
 import {
+  Focus,
+  Paperclip,
+  PanelRight,
   Check,
   Copy,
   CopyPlus,
@@ -27,6 +30,10 @@ import {
 } from '../../ui';
 
 export interface EditorMoreMenuProps {
+  onOpenAttachments?: () => void;
+  onToggleFocusMode?: () => void;
+  isFocusMode?: boolean;
+  onToggleOutline?: () => void;
   moreButtonRef: React.RefObject<HTMLButtonElement>;
   isFullWidth: boolean;
   showFormattingBar: boolean;
@@ -52,6 +59,7 @@ export interface EditorMoreMenuProps {
 }
 
 export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
+  onOpenAttachments, onToggleFocusMode, isFocusMode, onToggleOutline,
   moreButtonRef,
   isFullWidth,
   showFormattingBar,
@@ -87,6 +95,21 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
       data-noter-document-menu
     >
       <DropdownMenuLabel>本页查看</DropdownMenuLabel>
+      {onOpenAttachments && (
+        <DropdownMenuItem className="min-[390px]:hidden" onSelect={onOpenAttachments}>
+          <Paperclip size={16} />文档附件资产
+        </DropdownMenuItem>
+      )}
+      {onToggleOutline && (
+        <DropdownMenuItem className="md:hidden" onSelect={onToggleOutline}>
+          <PanelRight size={16} />本页大纲与信息
+        </DropdownMenuItem>
+      )}
+      {onToggleFocusMode && (
+        <DropdownMenuItem className="md:hidden" onSelect={onToggleFocusMode}>
+          <Focus size={16} />{isFocusMode ? '退出专注模式' : '进入专注模式'}
+        </DropdownMenuItem>
+      )}
       {onReadFirstPreferenceChange && (
         <MenuCheckboxItem
           checked={readFirstEnabled}

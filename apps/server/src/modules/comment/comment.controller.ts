@@ -1,5 +1,7 @@
 import {
   Body,
+  ForbiddenException,
+  Optional,
   Controller,
   Delete,
   Get,
@@ -10,13 +12,17 @@ import {
 import { CommentDto } from '@syncnote/shared';
 import { RateLimit } from '../../common/guards/rate-limit.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { JwtStrategy } from '../auth/jwt.strategy';
 import { CommentService } from './comment.service';
 import { CreateCommentRequestDto } from './dto/create-comment.dto';
 import { ResolveCommentRequestDto } from './dto/resolve-comment.dto';
 
 @Controller('api/v1')
 export class CommentController {
-  constructor(private readonly commentService: CommentService) {}
+  constructor(
+    private readonly commentService: CommentService,
+    @Optional() private readonly strategy?: JwtStrategy,
+  ) {}
 
   /**
    * POST /api/v1/documents/:docId/comments (API-44)
@@ -34,6 +40,13 @@ export class CommentController {
     @CurrentUser() user: any,
     @Body() dto: CreateCommentRequestDto,
   ): Promise<CommentDto> {
+    if (dto.shareAccessToken !== undefined) {
+      if (!this.strategy || user.isShareGuest || !dto.shareAccessToken) {
+        throw new ForbiddenException('请使用账号登录后评论');
+      }
+      const sharePayload = await this.strategy.verifyShareCredential(dto.shareAccessToken);
+      return this.commentService.createComment(docId, { ...user, sharePayload }, dto);
+    }
     return this.commentService.createComment(docId, user, dto);
   }
 

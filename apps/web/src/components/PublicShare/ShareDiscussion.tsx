@@ -1,13 +1,15 @@
+import { apiClient } from '../../services/apiClient';
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Check, MessageSquare, RotateCcw, Send } from 'lucide-react';
 import type { CommentDto } from '@syncnote/shared';
-import { addShareComment, getShareComments, resolveShareComment } from '../../services/publicShare';
+import { getShareAuthMeta, addShareComment, getShareComments, resolveShareComment } from '../../services/publicShare';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 import { Button, Input, Textarea } from '../ui';
 
 interface ShareDiscussionProps {
   token: string;
   docId: string;
+  accountName?: string;
   guestName: string;
   onGuestNameChange: (name: string) => void;
   switching: boolean;
@@ -47,7 +49,7 @@ function hasReplyDraft(drafts: Record<string, string>, acknowledgedReplyId?: str
 }
 
 function ChapterThread({
-  token, docId, guestName, onGuestNameChange, switching, onDraftChange, onWritePendingChange,
+  token, docId, accountName, guestName, onGuestNameChange, switching, onDraftChange, onWritePendingChange,
 }: ShareDiscussionProps) {
   const [items, setItems] = useState<CommentDto[] | null>(null);
   const [question, setQuestion] = useState('');
@@ -145,7 +147,12 @@ function ChapterThread({
     if (!content) return;
     void write(
       parentId ? 'reply:' + parentId : 'question',
-      () => addShareComment(token, docId, content, guestName.trim() || undefined, parentId),
+      () => {
+        if (!accountName) return addShareComment(token, docId, content, guestName.trim() || undefined, parentId);
+        const credential = getShareAuthMeta(token)?.shareAccessToken;
+        if (!credential) throw new Error('请重新打开分享链接');
+        return apiClient.createComment(docId, content, parentId, undefined, credential);
+      },
       () => {
         if (!parentId) {
           setQuestion('');
@@ -216,12 +223,12 @@ function ChapterThread({
         ))}
       </ol>
       <form onSubmit={(event) => submit(event)} className="mt-4 space-y-3 text-[13px]">
-        <div>
+        {accountName ? <p className="text-ink-muted">以 {accountName} 的身份评论</p> : <div>
           <label htmlFor={guestId} className="mb-1.5 block font-medium">访客昵称（可选）</label>
           <Input id={guestId} autoCorrect="off" autoComplete="off" spellCheck={false}
             maxLength={50} placeholder="默认显示为外链访客" value={guestName} className="max-w-xs"
             disabled={Boolean(mutation) || switching} onChange={(event) => onGuestNameChange(event.target.value)} />
-        </div>
+        </div>}
         <div>
           <label htmlFor={questionId} className="mb-1.5 block font-medium">评论内容</label>
           <Textarea id={questionId} required value={question} maxLength={10000}

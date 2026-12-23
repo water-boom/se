@@ -383,7 +383,7 @@ export function TemplatePickerModal({
   return (
     <>
       <Dialog open={isOpen} onOpenChange={(open) => !open && !busy && onClose()}>
-        <DialogContent className="flex max-h-[min(770px,calc(100dvh-2rem))] w-[calc(100vw-1rem)] max-w-[820px] flex-col overflow-hidden rounded-xl bg-surface p-0">
+        <DialogContent className="flex max-sm:h-dvh max-sm:w-full max-sm:rounded-none sm:max-h-[min(770px,calc(100dvh-2rem))] sm:w-[calc(100vw-1rem)] max-w-[820px] flex-col overflow-hidden bg-surface p-0">
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-start gap-2.5">
             <span
@@ -396,7 +396,7 @@ export function TemplatePickerModal({
               <DialogTitle className="break-words text-[16px] font-semibold text-ink">
                 按模板创建页面
               </DialogTitle>
-              <DialogDescription className="mt-0.5 text-xs text-ink-muted">
+              <DialogDescription className="mt-0.5 line-clamp-2 break-words text-xs text-ink-muted [@media(max-height:440px)]:sr-only">
                 {parentTitle
                   ? `新页面将建在「${parentTitle}」下面。`
                   : '选择模板、空白页或导入文件。套用后得到一份可独立编辑的页面。'}
@@ -409,9 +409,9 @@ export function TemplatePickerModal({
         </header>
 
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
-          <div className="grid min-h-0 flex-1 overflow-y-auto overscroll-contain sm:grid-cols-[minmax(224px,36%)_minmax(0,1fr)] sm:overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain sm:grid sm:grid-cols-[minmax(224px,36%)_minmax(0,1fr)] sm:overflow-hidden">
             <div
-              className="max-h-[min(240px,32dvh)] min-w-0 overflow-y-auto border-b border-line bg-sidebar p-2.5 sm:max-h-none sm:border-b-0 sm:border-r sm:p-3"
+              className="max-h-[min(240px,32dvh)] shrink-0 min-w-0 overflow-y-auto border-b border-line bg-sidebar p-2.5 sm:max-h-none sm:border-b-0 sm:border-r sm:p-3"
               aria-label="模板目录"
             >
               <ul className="space-y-0.5">
@@ -517,7 +517,7 @@ export function TemplatePickerModal({
               </section>
             </div>
 
-            <div className="min-w-0 p-4 sm:overflow-y-auto sm:p-5">
+            <div className="min-w-0 shrink-0 p-4 sm:overflow-y-auto sm:p-5">
               {isImportMode ? (
                 <section aria-label="Markdown 文件导入" className="space-y-2.5">
                   <h3 className="text-sm font-semibold text-ink">选择 Markdown 文件</h3>
@@ -614,7 +614,7 @@ export function TemplatePickerModal({
           </div>
 
           <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 sm:px-5">
-            <p className="min-w-0 break-words text-xs text-ink-muted">
+            <p className="hidden min-w-0 truncate text-xs text-ink-muted sm:block sm:flex-1">
               已选择：{isImportMode ? mdFile?.name || '导入 Markdown' : selectedTemplate.name}
             </p>
             <div className="ml-auto flex shrink-0 gap-2">

@@ -145,6 +145,18 @@ export interface WorkspaceSummary {
   createdAt: string;
 }
 
+export interface WorkspaceInvitation {
+  id: string;
+  role: UserRole.VIEWER | UserRole.EDITOR;
+  expiresAt: string;
+}
+
+export interface InvitationPreview extends WorkspaceInvitation {
+  workspaceName: string;
+  workspaceId: string;
+  alreadyMember: boolean;
+}
+
 export interface WorkspaceMemberDto {
   id: string;
   userId: string;
@@ -354,6 +366,7 @@ export interface TrashItemDto {
 }
 
 export interface CreateCommentDto {
+  shareAccessToken?: string;
   content: string;
   parentId?: string | null;
   anchorMarkId?: string | null;

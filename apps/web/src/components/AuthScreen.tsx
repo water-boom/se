@@ -64,7 +64,7 @@ function IndexFolio() {
   );
 }
 
-export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserProfile) => void }) {
+export function AuthScreen({ onAuthenticated, context }: { context?: 'invite' | 'share'; onAuthenticated: (user: UserProfile) => void }) {
   const [registering, setRegistering] = useState(false);
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -150,13 +150,15 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
           <div className="mb-8 lg:hidden"><Wordmark /></div>
           <p className="mb-3 flex items-center gap-2 text-xs font-semibold text-accent">
             <span aria-hidden="true" className="h-0.5 w-4 bg-accent" />
-            工作空间
+            {context === 'invite' ? '空间邀请' : context === 'share' ? '共享文档' : '工作空间'}
           </p>
           <h1 id="noter-auth-title" ref={modeHeading} tabIndex={-1} className="text-[clamp(1.75rem,2.5vw,2.25rem)] font-semibold leading-tight tracking-tight focus:outline-none">
             {registering ? '创建个人账号' : '登录 Noter'}
           </h1>
           <p className="mb-7 mt-2.5 text-sm leading-relaxed text-ink-muted">
-            {registering ? '要加入已有空间，请让空间管理员用你的注册邮箱添加你。' : '使用注册时的邮箱和密码。'}
+            {context === 'invite' ? '登录或创建账号后，查看邀请并确认加入空间。' :
+              context === 'share' ? '登录或创建账号后返回当前分享页。已有编辑权限的成员可进入编辑器。' :
+              registering ? '注册后可通过邀请链接加入已有空间。' : '使用注册时的邮箱和密码。'}
           </p>
 
           <form onSubmit={submit} className="space-y-4" aria-busy={busy}>
@@ -238,7 +240,7 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
             </Button>
           </form>
 
-          {isDemoEnabled && (
+          {!context && isDemoEnabled && (
             <Button
               type="button"
               disabled={busy}

@@ -10,6 +10,34 @@ input:not(.nt-bare-input):focus-visible,
   outline-offset: 2px;
 }
 
+[data-keyboard-open] .nt-dialog {
+  top: calc(var(--nt-visible-top) + var(--nt-visible-height) / 2);
+  max-height: var(--nt-visible-height);
+  overflow-y: auto;
+}
+[data-keyboard-open] .nt-sheet {
+  top: var(--nt-visible-top);
+  height: var(--nt-visible-height);
+}
+[data-keyboard-open] .sn-shell { height: var(--nt-visible-height); }
+
+/* A 16px input prevents focus zoom in mobile Safari without disabling pinch zoom. */
+@media screen and (max-width: 1023px) and (pointer: coarse) {
+  body :is(input:not([type=checkbox], [type=radio], [type=file], [type=range]), textarea:not(.noter-doc-title-input), select) {
+    font-size: 16px;
+  }
+  [role="dialog"] button.nt-focus:not([role="switch"]):not([role="checkbox"]),
+  .sn-auth button[type="submit"], .sn-auth input:not([type="checkbox"]) {
+    min-height: 40px;
+  }
+  [role="dialog"] button.nt-focus.w-6, [role="dialog"] button.nt-focus.w-7 {
+    min-width: 40px;
+  }
+  body [role="menuitem"], body [role="menuitemcheckbox"], body [role="option"] {
+    min-height: 42px;
+  }
+}
+
 @media (forced-colors: active) {
   :where(a[href], button, [role="button"], select, textarea, [tabindex="0"]):focus-visible,
   input:not(.nt-bare-input):focus-visible,

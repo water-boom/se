@@ -1,3 +1,5 @@
+import { useShareOrigin } from '../../hooks/useShareOrigin';
+import { InvitationPanel } from '../InvitationPanel';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
@@ -11,10 +13,11 @@ import {
   FileText,
   Globe,
 } from 'lucide-react';
-import { AclItemDto, SharePermission, WorkspaceMemberDto, canManageDocumentAcls, isAtLeastEdit } from '@syncnote/shared';
+import { UserRole, AclItemDto, SharePermission, WorkspaceMemberDto, canManageDocumentAcls, isAtLeastEdit } from '@syncnote/shared';
 import { kbStore, DocShareItem } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { teamRequirement, useTeamAvailability } from '../../hooks/useTeamAvailability';
+import { shareableOrigin, siteOrigin } from '../../config/shareOrigin';
 import { buildAppPath } from '../../services/workspaceNavigation';
 import { formatApiErrorMessage } from '../../lib/errorMessage';
 import { copyTextToClipboard } from '../../lib/clipboard';
@@ -40,9 +43,8 @@ import {
 } from '../ui';
 
 export function buildShareUrl(token: string, origin?: string, basePath?: string): string {
-  const resolvedOrigin = (
-    origin ?? (typeof window !== 'undefined' ? window.location.origin : '')
-  ).replace(/\/+$/, '');
+  const resolvedOrigin = origin === undefined ? siteOrigin() : shareableOrigin(origin);
+  if (!resolvedOrigin) return '';
   return `${resolvedOrigin}${buildAppPath(`share/${encodeURIComponent(token)}`, basePath)}`;
 }
 
@@ -58,6 +60,7 @@ export function buildShareSnippet(
   basePath?: string,
 ): string {
   const url = buildShareUrl(share.shareToken, origin, basePath);
+  if (!url) return '';
   const modeLabel = share.includeChildren ? '目录级帮助中心外链分享' : '团队文档外链分享';
   const permLabel = share.permission === SharePermission.COMMENT ? '阅读与评论' : '仅阅读';
   const exportLabel = share.allowExport ? '允许导出' : '禁止导出';
@@ -142,6 +145,8 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [copied, setCopied] = useState('');
   const [manualCopy, setManualCopy] = useState('');
+  const shareOrigin = useShareOrigin();
+  const workspace = kbStore.getActiveWorkspace();
   const [links, setLinks] = useState<DocShareItem[]>([]);
   const [restricted, setRestricted] = useState(Boolean(node?.isRestricted));
   const [whitelist, setWhitelist] = useState<AclItemDto[]>([]);
@@ -162,7 +167,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
     (id) => id && id !== docId && kbStore.findDoc(id)?.isRestricted,
   ));
   const accessible = online && !loading && !loadError && Boolean(docId);
-  const mayCreate = accessible && !ancestorRestricted && !restricted && !isLocked;
+  const mayCreate = Boolean(shareOrigin) && accessible && !ancestorRestricted && !restricted && !isLocked;
   const mayEditAcl = accessible && canSetAcls && !isLocked;
   const available = members.filter((m) => !whitelist.some((w) => w.userId === m.userId));
 
@@ -266,7 +271,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
     if (!accessible || shareIsExpired(link.expiresAt)) return;
     setManualCopy('');
     setError('');
-    const text = snippet ? buildShareSnippet(docTitle, link) : buildShareUrl(link.shareToken);
+    const text = snippet ? buildShareSnippet(docTitle, link, shareOrigin) : buildShareUrl(link.shareToken, shareOrigin);
     if (!await copyTextToClipboard(text)) {
       setManualCopy(text);
       setError('浏览器未允许复制，可在下方手动选择。');
@@ -302,7 +307,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
     <>
       <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
         <DialogContent
-          className="flex max-h-[min(90dvh,780px)] max-w-xl flex-col overflow-hidden rounded-xl bg-surface p-0"
+          className="flex max-sm:h-dvh max-sm:w-full max-sm:rounded-none sm:max-h-[min(90dvh,780px)] max-w-xl flex-col overflow-hidden sm:rounded-xl bg-surface p-0"
           aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
             event.preventDefault();
@@ -431,14 +436,17 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                       </form>
                     )}
 
+                    {!shareOrigin && <p role="status" className="mt-3 text-xs text-ink-muted">
+                      暂无可分享的地址。请从局域网 IP 或域名打开本站，或配置 VITE_PUBLIC_ORIGIN。
+                    </p>}
                     <section aria-label="已创建的分享链接" className="mt-5 border-t border-line pt-4">
                       <h3 className="text-sm font-semibold">已创建的链接 <span className="text-xs font-normal text-ink-muted">{links.length} 条</span></h3>
                       {!links.length && <p className="mt-2 text-xs text-ink-muted">此页暂无分享链接。</p>}
                       <ul className="divide-y divide-line">
                         {links.map((link, index) => {
                           const expired = shareIsExpired(link.expiresAt);
-                          const url = buildShareUrl(link.shareToken);
-                          const usable = accessible && !restricted && !ancestorRestricted && !expired;
+                          const url = buildShareUrl(link.shareToken, shareOrigin);
+                          const usable = Boolean(url) && accessible && !restricted && !ancestorRestricted && !expired;
                           return (
                             <li key={link.id} ref={index === 0 ? firstLink : undefined} className="space-y-2 py-3">
                               <div className="flex flex-wrap items-center gap-2">
@@ -464,7 +472,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                                     <Button variant="ghost" size="sm" className="h-9" disabled={busy} onClick={() => void copy(link, true)}>
                                       <FileText size={14} aria-hidden="true" />{copied === 'snippet:' + link.id ? '已复制文案' : '复制分享文案'}
                                     </Button>
-                                    <a href={buildAppPath(`share/${encodeURIComponent(link.shareToken)}`)} target="_blank" rel="noopener noreferrer"
+                                    <a href={url} target="_blank" rel="noopener noreferrer"
                                       className="inline-flex h-9 items-center gap-1 rounded-md px-2 text-xs font-medium text-accent hover:bg-accent-soft">
                                       <ExternalLink size={13} aria-hidden="true" />新窗口预览
                                     </a>
@@ -483,6 +491,10 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                   </TabsContent>
 
                   <TabsContent value="acl" className="space-y-5">
+                    {workspace && workspace.id === node?.workspaceId &&
+                      (workspace.role === UserRole.ADMIN || workspace.role === UserRole.OWNER) && (
+                        <InvitationPanel key={workspace.id} workspaceId={workspace.id} onRefreshMembers={setMembers} />
+                      )}
                     <div className="flex items-start gap-4">
                       <div className="min-w-0 flex-1 space-y-1">
                         <h3 className="font-semibold">限制此页及其子页的访问</h3>

@@ -151,7 +151,10 @@ export async function runWorkspaceAddressNavigation(
   const modalIntent = parseWorkspaceModalIntent(search, result.docId);
   const consumedModal = modalIntent ? deps.onConsumeModalIntent(modalIntent) : false;
   const cleanedSearch = consumedModal ? stripOneTimeWorkspaceParams(search) : search;
-  const canonicalPath = buildWorkspacePath(result.workspaceId, result.docId, cleanedSearch);
+  const params = new URLSearchParams(cleanedSearch);
+  const editFromShare = params.get('edit') === '1' && Boolean(route?.docId) && route?.docId === result.docId;
+  params.delete('edit');
+  const canonicalPath = buildWorkspacePath(result.workspaceId, result.docId, params.toString());
   deps.writePath(canonicalPath + hash, 'replace');
 
   const searchMatch =
@@ -166,7 +169,7 @@ export async function runWorkspaceAddressNavigation(
     previousWorkspaceId,
     docId: result.docId,
     isFilesView: !result.docId && new URLSearchParams(search).get('view') === 'files',
-    autoEditDocId: editNewDoc ? result.docId || '' : '',
+    autoEditDocId: editNewDoc || editFromShare ? result.docId || '' : '',
     searchMatch,
     canonicalPath,
   });

@@ -105,6 +105,12 @@
   box-shadow: inset 2px 0 var(--nt-focus);
 }
 .noter-docbar-menu-indicator { display: inline-flex; inline-size: 15px; }
+@container noter-workbench (max-width: 439px) {
+  .noter-docbar-path { display: none; }
+  .noter-docbar-start { min-inline-size: 44px; }
+  .noter-docbar-actions { gap: 1px; }
+  .noter-docbar .noter-docbar-primary { padding-inline: 7px; }
+}
 @container noter-workbench (max-width: 389px) {
   .noter-docbar .noter-discussion-trigger:not(.noter-docbar-primary) .noter-docbar-count { display: none; }
 }

@@ -31,7 +31,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line-strong bg-[var(--nt-popover)] text-ink shadow-modal focus:outline-none',
+        'nt-dialog fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line-strong bg-[var(--nt-popover)] text-ink shadow-modal focus:outline-none',
         className,
       )}
       {...props}
@@ -51,7 +51,7 @@ export const SheetContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l border-line-strong bg-canvas text-ink shadow-modal focus:outline-none',
+        'nt-sheet fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l border-line-strong bg-canvas text-ink shadow-modal focus:outline-none',
         widthClass,
         className,
       )}

@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { networkInterfaces } from "node:os";
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -376,15 +377,26 @@ async function main() {
       const [share] = await api(`/documents/${created.id}/shares`, { token: editor.token });
       assert.ok(share?.shareToken, "Share was not created");
       secrets.add(share.shareToken);
-      assert.ok(link.origin === origin && link.pathname === `/share/${share.shareToken}`,
+      const localAddress = Object.values(networkInterfaces()).flat().some(
+        address => address && !address.internal && address.address === link.hostname,
+      );
+      assert.ok(localAddress && link.protocol === new URL(origin).protocol && link.port === new URL(origin).port
+        && link.pathname === `/share/${share.shareToken}` && !link.search && !link.hash,
         "Clipboard did not contain the expected share URL");
       await editorPage.click(button("关闭分享设置", dialog), "close sharing dialog");
+      await editorPage.navigate(origin + link.pathname);
+      await editorPage.click(control("header a", "进入编辑"), "open shared page with member edit permissions");
+      await editorPage.waitFor('document.querySelector(".ProseMirror")?.isContentEditable === true',
+        "member can edit the original document");
+      assert.equal(await editorPage.evaluate('new URLSearchParams(location.search).get("docId")'), created.id);
       guestPage = await browser.newPage();
       await guestPage.send("Page.bringToFront");
       await guestPage.navigate(link.href);
       await guestPage.waitFor(contains("article", reuse), "public reader contains the saved template result");
       assert.ok(await guestPage.evaluate('localStorage.getItem("syncnote_access_token") === null'), "Guest page unexpectedly has a login");
-      return { documentId: created.id, clipboard: true, guestWithoutLogin: true };
+      await guestPage.waitFor(`Boolean(${button("登录 / 注册")})`, "guest can sign in from the reader");
+      assert.ok(!await guestPage.evaluate(`Boolean(${control("header a", "进入编辑")})`), "Guest has an edit action");
+      return { documentId: created.id, clipboard: true, guestWithoutLogin: true, memberCanEdit: true };
     });
     await record("guest_comments", async () => {
       const share = await api(`/documents/${created.id}/shares`, {
@@ -427,6 +439,7 @@ async function main() {
     });
     await record("narrow_sidebar", async () => {
       await editorPage.send("Page.bringToFront");
+      await editorPage.send("Emulation.setTouchEmulationEnabled", { enabled: true });
       await editorPage.viewport(390, 844, true);
       const sidebar = element("#noter-left-sidebar");
       await editorPage.waitFor(`Boolean(${sidebar})`, "responsive sidebar");
@@ -445,8 +458,31 @@ async function main() {
       })()`, "sidebar backdrop");
       await editorPage.mouseClick(backdrop.x, backdrop.y);
       await editorPage.waitFor(`(${sidebar}).getAttribute("aria-hidden") === "true"`, "backdrop closed sidebar");
+      const widths = [[320, 568], [390, 844], [844, 390]];
+      for (const [width, height] of widths) {
+        await editorPage.viewport(width, height, true);
+        await editorPage.waitFor(`(() => {
+          const bar = document.querySelector(".noter-docbar");
+          if (!bar || bar.scrollWidth > bar.clientWidth || document.documentElement.scrollWidth > innerWidth) return false;
+          const controls = Array.from(bar.querySelectorAll("button")).filter(button => button.offsetWidth);
+          return controls.some(button => button.getAttribute("aria-label") === "展开侧边栏") &&
+            controls.every(button => {
+              const box = button.getBoundingClientRect();
+              return box.left >= 0 && box.right <= innerWidth &&
+                button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+            });
+        })()`, `touch controls are reachable at ${width}x${height}`);
+        if (width === 320) {
+          await editorPage.click(button("更多文稿操作", "#main-content"), "mobile document actions");
+          await editorPage.click(control('[role="menuitem"]', "文档附件资产"), "open attachments from compact menu");
+          await editorPage.click(button("关闭文档附件"), "close mobile attachments");
+          await editorPage.click(button("展开侧边栏", "#main-content"), "open compact navigation");
+          await editorPage.click(button("收起侧边栏", "aside"), "close compact navigation");
+        }
+      }
+      await editorPage.send("Emulation.setTouchEmulationEnabled", { enabled: false });
       await editorPage.viewport(1280, 800);
-      return { viewport: "390x844", contentWidth: before };
+      return { viewport: "390x844", contentWidth: before, touchViewports: widths };
     });
 
     await record("review_state", async () => {

@@ -646,7 +646,7 @@ const SearchContent: React.FC<
 
   return (
     <DialogContent
-      className="flex max-h-[min(620px,86dvh)] w-[calc(100vw-1rem)] max-w-[680px] flex-col overflow-hidden rounded-xl bg-surface p-0 sm:w-[calc(100vw-2rem)]"
+      className="flex max-sm:h-dvh max-sm:w-full max-sm:rounded-none sm:max-h-[min(620px,86dvh)] max-w-[680px] flex-col overflow-hidden bg-surface p-0 sm:w-[calc(100vw-2rem)]"
       onOpenAutoFocus={(event) => {
         triggerRef.current =
           document.activeElement instanceof HTMLElement
@@ -1251,7 +1251,7 @@ const SearchContent: React.FC<
         </div>
 
         {/* Quiet Monospace Footer */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-sidebar px-3 py-2 text-xs text-ink-muted sm:px-4">
+        <div className="hidden md:flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-sidebar px-3 py-2 text-xs text-ink-muted sm:px-4">
           <div className="flex items-center gap-2 sm:gap-3">
             <span className="flex items-center gap-1">
               <Kbd>↑</Kbd>

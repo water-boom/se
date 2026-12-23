@@ -232,7 +232,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
           </Button>
         )}
         {onOpenAttachments && (
-          <Button type="button" variant="ghost" size="sm" onClick={onOpenAttachments} aria-label="文档附件资产" className="noter-docbar-control" title="查看与下载附件">
+          <Button type="button" variant="ghost" size="sm" onClick={onOpenAttachments} aria-label="文档附件资产" className="noter-docbar-control hidden min-[390px]:inline-flex" title="查看与下载附件">
             <Paperclip size={15} aria-hidden="true" />
           </Button>
         )}
@@ -253,13 +253,17 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
             onClick={onToggleFocusMode}
             aria-label={isFocusMode ? '退出专注模式' : '进入专注模式'}
             aria-pressed={isFocusMode}
-            className="noter-docbar-control"
+            className="noter-docbar-control hidden md:inline-flex"
             title={isFocusMode ? '退出专注模式 (Ctrl+.)' : '进入专注模式 (Ctrl+.)'}
           >
             <Focus size={16} aria-hidden="true" />
           </Button>
         )}
         <EditorMoreMenu
+          onOpenAttachments={onOpenAttachments}
+          onToggleFocusMode={onToggleFocusMode}
+          isFocusMode={isFocusMode}
+          onToggleOutline={onToggleOutline}
           moreButtonRef={moreButtonRef}
           isFullWidth={isFullWidth}
           showFormattingBar={showFormattingBar}

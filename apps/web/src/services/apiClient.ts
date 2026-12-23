@@ -13,6 +13,8 @@ import {
   AuthTokens,
   UserProfile,
   WorkspaceSummary,
+  WorkspaceInvitation,
+  InvitationPreview,
   WorkspaceMemberDto,
   DocumentTreeNode,
   DocumentDetailResponse,
@@ -273,7 +275,27 @@ export class ApiClient {
     }
   }
 
-    async listWorkspaces(): Promise<WorkspaceSummary[]> {
+  listInvitations(wsId: string) {
+    return this.request<WorkspaceInvitation[]>(`/workspaces/${wsId}/invitations`);
+  }
+
+  createInvitation(wsId: string, role: WorkspaceInvitation['role']) {
+    return this.request<WorkspaceInvitation & { token: string }>(`/workspaces/${wsId}/invitations`, {
+      method: 'POST', body: JSON.stringify({ role }),
+    });
+  }
+
+  revokeInvitation(wsId: string, id: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${wsId}/invitations/${id}`, { method: 'DELETE' });
+  }
+
+  resolveInvitation(token: string, action: 'preview' | 'accept') {
+    return this.request<InvitationPreview>(`/workspaces/invitations/${action}`, {
+      method: 'POST', body: JSON.stringify({ token }),
+    });
+  }
+
+  async listWorkspaces(): Promise<WorkspaceSummary[]> {
     return this.request<WorkspaceSummary[]>('/workspaces');
   }
 
@@ -546,6 +568,7 @@ export class ApiClient {
     content: string,
     parentId?: string,
     anchorMarkId?: string | null,
+    shareAccessToken?: string,
   ): Promise<CommentDto> {
     return this.request<CommentDto>(`/documents/${docId}/comments`, {
       method: 'POST',
@@ -553,6 +576,7 @@ export class ApiClient {
         content,
         parentId,
         anchorMarkId: anchorMarkId || undefined,
+        shareAccessToken,
       }),
     });
   }

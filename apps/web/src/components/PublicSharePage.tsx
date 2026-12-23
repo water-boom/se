@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import { AuthScreen } from './AuthScreen';
+import { useShareAccount } from './PublicShare/useShareAccount';
+import { Dialog, DialogContent, DialogTitle, DialogClose, DialogDescription } from './ui/dialog';
 import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, Clock, Lock, RefreshCw } from 'lucide-react';
 import { ShareDiscussion } from './PublicShare/ShareDiscussion';
 import { ShareAttachments } from './PublicShare/ShareFiles';
@@ -62,6 +66,8 @@ function PublicShareSession({ token }: { token: string }) {
     onDraftChange,
     onWritePendingChange,
   } = usePublicShareSession(token);
+  const { account, setAccount, member, external } = useShareAccount(doc?.id);
+  const [login, setLogin] = useState(false);
 
   return (
     <div className="nt-public min-h-dvh bg-canvas text-ink">
@@ -72,7 +78,18 @@ function PublicShareSession({ token }: { token: string }) {
         跳到主要内容
       </a>
 
+      <Dialog open={login} onOpenChange={setLogin}>
+        <DialogContent className="h-dvh w-full max-w-none overflow-auto border-0 bg-canvas p-0">
+          <DialogTitle className="sr-only">登录或注册</DialogTitle>
+          <DialogDescription className="sr-only">完成后回到当前分享页</DialogDescription>
+          <DialogClose className="absolute right-20 top-6 z-10 rounded-md bg-surface px-3 py-2 text-sm text-accent sm:right-24 sm:top-9">返回分享页</DialogClose>
+          <AuthScreen context="share" onAuthenticated={user => { setAccount(user); setLogin(false); }} />
+        </DialogContent>
+      </Dialog>
       <ShareHeader
+        accountName={account?.username}
+        member={member}
+        onLogin={() => setLogin(true)}
         token={token}
         metadata={metadata}
         doc={doc}
@@ -85,6 +102,12 @@ function PublicShareSession({ token }: { token: string }) {
         menuTriggerRef={menuTrigger}
         onOpenMobileNav={() => setMobileNavOpen(true)}
       />
+
+      {external && (
+        <p className="border-b border-line bg-surface px-4 py-2 text-center text-xs text-ink-muted print:hidden">
+          {account?.username}，你正在通过分享链接访问。如需编辑，请联系空间管理员邀请你加入并授权。
+        </p>
+      )}
 
       {chapterSwitchBlocked && (
         <p role="status" className="sticky top-[var(--nt-reader-header-height,53px)] z-20 border-b border-line bg-canvas px-4 py-2.5 text-center text-[13px] text-ink print:hidden">
@@ -213,7 +236,7 @@ function PublicShareSession({ token }: { token: string }) {
                 onContextMenu={protectCopy ? (event) => event.preventDefault() : undefined}
               >
                 {doc.contentAst?.content?.length ? (
-                  <ReadOnlyDocument ast={doc.contentAst} />
+                  <ReadOnlyDocument ast={doc.contentAst} shareToken={token} disableFiles={!canExport} />
                 ) : (
                   <div className="whitespace-pre-wrap">
                     <FormulaText text={doc.contentMd || '此文档暂无正文。'} />
@@ -256,6 +279,7 @@ function PublicShareSession({ token }: { token: string }) {
 
               {canDiscuss && (
                 <ShareDiscussion
+                  accountName={account?.username}
                   token={token}
                   docId={doc.id}
                   switching={Boolean(switchingDocId)}

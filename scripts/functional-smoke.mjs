@@ -501,6 +501,34 @@ await test("分享密码、防导出与吊销", async () => {
     401,
   );
 });
+await test("邀请加入空间、已有成员不提权、撤销和一次性使用", async () => {
+  const team = await request("/workspaces", owner, "POST", { name: "邀请回归", slug: run + "-invite" }, 201);
+  const path = `/workspaces/${team.id}/invitations`;
+  const accept = "/workspaces/invitations/accept";
+  const preview = "/workspaces/invitations/preview";
+  await request(path, owner, "POST", { role: "ADMIN" }, 400);
+  const first = await request(path, owner, "POST", { role: "VIEWER" }, 201);
+  const listed = await request(path, owner);
+  assert.equal(listed.length, 1);
+  assert.deepEqual(Object.keys(listed[0]).sort(), ["expiresAt", "id", "role"]);
+  await request(path + "/" + first.id, owner, "DELETE");
+  await request(preview, viewer, "POST", { token: first.token }, 404);
+  const link = await request(path, owner, "POST", { role: "VIEWER" }, 201);
+  const body = { token: link.token };
+  assert.equal((await request(preview, viewer, "POST", body, 201)).workspaceId, team.id);
+  await request(accept, viewer, "POST", body, 201);
+  await request(accept, editor, "POST", body, 404);
+  await request(path, viewer, "POST", { role: "EDITOR" }, 403);
+  const second = await request(path, owner, "POST", { role: "EDITOR" }, 201);
+  const next = { token: second.token };
+  assert.equal((await request(accept, viewer, "POST", next, 201)).alreadyMember, true);
+  const outcomes = await Promise.all([editor, users.outsider.accessToken].map(token =>
+    request(accept, token, "POST", next, [201, 404])));
+  assert.equal(outcomes.filter(Boolean).length, 1);
+  const members = await request(`/workspaces/${team.id}/members`, owner);
+  assert.equal(members.find(m => m.userId === users.viewer.user.id).role, "VIEWER");
+  assert.equal(members.filter(m => m.role === "EDITOR").length, 1);
+});
 await test("匿名外链评论与只读评论权限隔离", async () => {
   const share = await request(
     `/documents/${page.id}/shares`,
@@ -524,6 +552,13 @@ await test("匿名外链评论与只读评论权限隔离", async () => {
     201,
   );
   assert.equal(comment.content, "外部评审意见");
+  assert.equal(comment.isGuest, true);
+  const signed = await request(`/documents/${page.id}/comments`, users.outsider.accessToken, "POST",
+    { content: "实名意见", shareAccessToken: auth.shareAccessToken }, 201);
+  assert.equal(signed.isGuest, false);
+  assert.equal(signed.authorName, users.outsider.user.username);
+  await request(`/documents/${page.id}/comments`, users.outsider.accessToken, "POST",
+    { content: "失效凭据", shareAccessToken: "invalid" }, 401);
   const readonly = await request(
     `/documents/${page.id}/shares`,
     owner,
@@ -537,6 +572,10 @@ await test("匿名外链评论与只读评论权限隔离", async () => {
     "POST",
     {},
     201,
+  );
+  await request(
+    `/documents/${page.id}/comments`,
+    users.outsider.accessToken, "POST", { content: "禁止实名评论", shareAccessToken: readAuth.shareAccessToken }, 403,
   );
   await request(
     `/documents/${page.id}/comments`,

@@ -236,9 +236,9 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
             )}
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col sm:flex-row overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col sm:flex-row overflow-y-auto">
             {/* Left Versions Timeline */}
-            <div className="flex w-full sm:w-60 max-h-56 sm:max-h-none shrink-0 flex-col border-b sm:border-b-0 sm:border-r border-line bg-sidebar">
+            <div className="flex w-full sm:w-56 min-h-36 max-h-[min(224px,35dvh)] sm:max-h-none shrink-0 flex-col border-b sm:border-b-0 sm:border-r border-line bg-sidebar">
               <div className="border-b border-line p-3">
                 {isCreating ? (
                   <form onSubmit={handleCreateSnapshot} className="space-y-2">
@@ -312,12 +312,12 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
             </div>
 
             {/* Right Snapshot Preview */}
-            <div className="flex min-w-0 flex-1 flex-col bg-canvas">
+            <div key={selectedVersion?.id} className="min-h-40 min-w-0 flex-1 overflow-y-auto bg-canvas">
               {selectedVersion && (
                 <>
-                  <div className="flex shrink-0 items-center justify-between border-b border-line bg-surface px-5 py-3">
+                  <div className="flex flex-col gap-2 border-b border-line bg-surface px-3 py-3 sm:px-5">
                     <div className="min-w-0 pr-2">
-                      <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
                         <span>V{selectedVersion.versionNum} 快照</span>
                         <span className="font-mono-tabular text-[11px] font-normal text-ink-subtle">
                           {new Date(selectedVersion.createdAt).toLocaleString()}
@@ -328,7 +328,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {!canDiff && (
                         <span className="hidden text-[11px] text-ink-subtle lg:inline">
                           离线模式暂不支持版本对比
@@ -380,8 +380,8 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                     </div>
                   </div>
 
-                  <ScrollArea className="flex-1 min-h-0">
-                    <div className="p-6 font-mono text-xs leading-relaxed text-ink whitespace-pre-wrap">
+                  <div className="p-4 sm:p-6">
+                    <div className="font-mono text-xs leading-relaxed text-ink whitespace-pre-wrap [overflow-wrap:anywhere]">
                       {showDiff && !canDiff ? (
                         <p className="font-sans text-xs leading-relaxed text-ink-muted">
                           当前为本地离线体验模式，版本逐行对比需启动后端服务后使用；本地快照创建与恢复仍可使用。
@@ -418,7 +418,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                         />
                       )}
                     </div>
-                  </ScrollArea>
+                  </div>
                 </>
               )}
             </div>

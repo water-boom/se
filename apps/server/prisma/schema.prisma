@@ -66,8 +66,22 @@ model WorkspaceMember {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  invitations WorkspaceInvitation[]
+
   @@unique([workspaceId, userId], map: "uk_ws_user")
   @@map("workspace_member")
+}
+
+model WorkspaceInvitation {
+  id          String @id @default(uuid()) @db.VarChar(36)
+  issuerId    String @map("issuer_id") @db.VarChar(36)
+  tokenHash   String @unique @map("token_hash") @db.VarChar(64)
+  role        String @db.VarChar(20)
+  expiresAt   DateTime @map("expires_at")
+  issuer      WorkspaceMember @relation(fields: [issuerId], references: [id], onDelete: Cascade)
+
+  @@index([issuerId])
+  @@map("workspace_invitation")
 }
 
 model Document {

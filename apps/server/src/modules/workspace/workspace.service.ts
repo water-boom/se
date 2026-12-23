@@ -435,6 +435,9 @@ export class WorkspaceService {
         data: { role: dto.role },
         include: { user: true },
       });
+      if (targetMember.role === UserRole.ADMIN && dto.role !== UserRole.ADMIN) {
+        await tx.workspaceInvitation.deleteMany({ where: { issuerId: targetMember.id } });
+      }
       return { updated: updatedMember, previousRole: targetMember.role };
     });
 

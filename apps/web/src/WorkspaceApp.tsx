@@ -684,7 +684,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         )}
       </main>
 
-      <ThemeLampSwitch hidden={Boolean(activeDrawer)} />
+      <ThemeLampSwitch hidden={isMobileViewport || Boolean(activeDrawer)} />
 
       {overlay?.kind === 'search' && (
         <Suspense fallback={null}>

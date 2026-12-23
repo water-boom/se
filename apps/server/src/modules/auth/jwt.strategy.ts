@@ -1,4 +1,5 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
@@ -39,6 +40,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly jwt: JwtService = new JwtService(),
   ) {
     const security = loadAuthSecurityConfig(configService);
     super({
@@ -94,6 +96,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       }
       throw new UnauthorizedException('会话校验服务不可用');
     }
+  }
+
+  async verifyShareCredential(token: string) {
+    const { shareSecret } = loadAuthSecurityConfig(this.configService);
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwt.verifyAsync<JwtPayload>(token, { secret: shareSecret, algorithms: ['HS256'] });
+    } catch {
+      throw new UnauthorizedException('分享凭据已失效');
+    }
+    if (payload.tokenType !== 'share') throw new UnauthorizedException('无效的分享凭据');
+    const principal = await this.validate(payload);
+    if (!('sharePayload' in principal)) throw new UnauthorizedException('无效的分享凭据');
+    return principal.sharePayload;
   }
 
   async validate(payload: JwtPayload) {

@@ -261,7 +261,7 @@
   width: var(--sn-sidebar-width, 260px);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-width: 1023px) and (pointer: coarse) {
   .sn-sidebar-backdrop {
     display: block;
     position: fixed;
@@ -273,7 +273,7 @@
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
-    height: 100svh;
+    height: 100dvh;
     width: min(var(--sn-sidebar-width, 260px), 85dvw, calc(100dvw - 24px));
     max-width: 100%;
     z-index: 40;
@@ -292,6 +292,14 @@
     width: 100%;
     min-width: 0;
   }
+}
+
+/* Short phone screens need one scroll region for the rail, including its navigation. */
+@media (max-width: 767px) and (max-height: 560px),
+       (max-width: 1023px) and (max-height: 560px) and (pointer: coarse) {
+  .sn-sidebar-drawer-inner { overflow-y: auto; overscroll-behavior: contain; }
+  .sn-sidebar-drawer-inner > :first-child { flex: none; }
+  .sn-sidebar-tree { flex: none; height: max(160px, 55dvh); }
 }
 
 @media print {

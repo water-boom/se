@@ -1,7 +1,11 @@
+import { useOverlaySidebar } from "../Layout/workspaceChrome";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useTheme } from "../../stores/themeStore";
 import { toast } from "sonner";
 import { kbStore } from "../../services/knowledgeBaseStore";
 import {
+  Sun,
+  Moon,
   Search,
   Settings,
   Trash2,
@@ -178,28 +182,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onChangeSidebarWidth,
   onResetSidebarWidth,
 }) => {
-  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 767px)").matches
-      : false,
-  );
+  const isMobileViewport = useOverlaySidebar();
+  const { resolved: theme, toggle: toggleTheme } = useTheme();
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const wasMobileOpenRef = useRef(false);
-
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    )
-      return;
-    const mq = window.matchMedia("(max-width: 767px)");
-    const syncViewport = () => setIsMobileViewport(mq.matches);
-    syncViewport();
-    mq.addEventListener("change", syncViewport);
-    return () => mq.removeEventListener("change", syncViewport);
-  }, []);
 
   const [showWritableOnly, setShowWritableOnly] = useState(false);
 
@@ -415,7 +403,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         className={cn(
           "sn-sidebar-drawer relative flex h-full shrink-0 flex-col justify-between overflow-hidden bg-sidebar z-30",
           isMobileDrawerOpen &&
-            "fixed inset-y-0 left-0 z-50 h-[100svh] shadow-float",
+            "fixed inset-y-0 left-0 z-50 h-dvh shadow-float",
           isResizing
             ? "transition-none select-none"
             : "transition-[width] duration-200 ease-out",
@@ -436,7 +424,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   ref={closeBtnRef}
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 md:h-7 md:w-7"
+                  className="h-11 w-11 md:h-7 md:w-7 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                   onClick={onCloseSidebar}
                   aria-label="收起侧边栏"
                 >
@@ -607,7 +595,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             </nav>
 
             {/* Scrollable Directory Partition using Radix ScrollArea */}
-            <ScrollArea className="flex-1 min-h-0 px-2.5">
+            <ScrollArea className="sn-sidebar-tree flex-1 min-h-0 px-2.5">
               <div className="py-1.5 pb-4">
                 {/* Personal favorites */}
                 {uniqueFavorites.length > 0 && (
@@ -843,11 +831,17 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 </span>
               </button>
 
+              {isMobileViewport && (
+                <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" onClick={toggleTheme}
+                  aria-label={theme === "dark" ? "切换浅色主题" : "切换深色主题"}>
+                  {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+                </Button>
+              )}
               <DesktopRailHint narrow={isMobileViewport} label="系统与空间设置">
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="h-9 w-9 md:h-7 md:w-7"
+                  className="h-11 w-11 md:h-7 md:w-7 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                   onClick={() => openFromRail(() => onOpenSettings("general"))}
                   aria-label="系统与空间设置"
                 >
@@ -859,7 +853,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="h-9 w-9 md:h-7 md:w-7"
+                  className="h-11 w-11 md:h-7 md:w-7 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                   onClick={onLogout}
                   aria-label="退出登录"
                 >
@@ -871,7 +865,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         </div>
 
         {/* Hairline Resizable Splitter Handle */}
-        {isOpen && (
+        {isOpen && !isMobileViewport && (
           <div
             role="separator"
             tabIndex={0}

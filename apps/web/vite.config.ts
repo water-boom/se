@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type ViteDevServer, type PreviewServer } from 'vite';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 
 const backendTarget = process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:3000';
@@ -21,8 +22,22 @@ const gatewayProxy = {
 };
 
 // https://vitejs.dev/config/
+// Only advertise a LAN address Vite actually listens on, never a build machine's address.
+function serveLanOrigin(server: ViteDevServer | PreviewServer) {
+  server.middlewares.use('/__noter_lan_origin', (req, res) => {
+    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '');
+    const origin = local && server.resolvedUrls?.network
+      .map(value => new URL(value))
+      .find(url => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url.hostname))?.origin;
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(origin || ''));
+  });
+}
+
 export default defineConfig({
-  plugins: [react()],
+  envDir: fileURLToPath(new URL('../../', import.meta.url)),
+  plugins: [react(), { name: 'noter-lan-origin', configureServer: serveLanOrigin, configurePreviewServer: serveLanOrigin }],
   resolve: { dedupe: ['yjs', 'react', 'react-dom', '@tiptap/core', '@tiptap/pm'] },
   server: {
     host: true,

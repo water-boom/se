@@ -58,7 +58,6 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const narrow = useNarrowLayout();
-  const navRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const workspace = propWorkspace === undefined ? kbStore.getActiveWorkspace() : propWorkspace;
   const role = workspace?.role;
@@ -73,12 +72,6 @@ export function SettingsModal({
   useEffect(() => {
     if (!isOpen) return;
     if (panelRef.current) panelRef.current.scrollTop = 0;
-    if (narrow) {
-      navRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({
-        block: 'nearest',
-        inline: 'nearest',
-      });
-    }
   }, [isOpen, selected, narrow]);
 
   const item = (tab: SettingsTab) => {
@@ -97,12 +90,23 @@ export function SettingsModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex h-[min(690px,94dvh)] w-[calc(100vw-1rem)] max-w-[940px] flex-col overflow-hidden p-0 sm:w-[calc(100vw-3rem)]">
+      <DialogContent className="flex h-dvh w-full max-sm:rounded-none sm:h-[min(690px,94dvh)] max-w-[940px] flex-col overflow-hidden p-0 sm:w-[calc(100vw-3rem)]">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-4 sm:px-5">
           <Settings2 size={17} aria-hidden="true" className="shrink-0 text-accent" />
           <DialogTitle className="shrink-0 text-base font-semibold">设置</DialogTitle>
           <DialogDescription className="sr-only">管理个人账户和当前工作空间。</DialogDescription>
-          {workspace && (
+          {narrow ? (
+            <select
+              aria-label="设置分区"
+              className="h-11 min-w-0 flex-1 rounded-md border border-line bg-canvas px-2"
+              value={selected}
+              onChange={event => setActiveTab(parseSettingsTab(event.target.value))}
+            >
+              {tabs.map(tab => <option key={tab} value={tab}>
+                {tab === 'storage' && !canAdmin ? '空间文件' : TAB_LABELS[tab]}
+              </option>)}
+            </select>
+          ) : workspace && (
             <span title={workspace.name} className="ml-1 min-w-0 flex-1 truncate border-l border-line pl-3 text-xs text-ink-muted">
               {workspace.name}
             </span>
@@ -117,7 +121,7 @@ export function SettingsModal({
           orientation={narrow ? 'horizontal' : 'vertical'}
           className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row"
         >
-          <div className="shrink-0 border-b border-line bg-sidebar md:w-[202px] md:overflow-y-auto md:border-b-0 md:border-r">
+          <div className="hidden shrink-0 border-b border-line bg-sidebar md:block md:w-[202px] md:overflow-y-auto md:border-b-0 md:border-r">
             {workspace && (
               <div className="mx-3 mt-3 hidden min-w-0 items-center gap-2 border-b border-line px-1 pb-3 md:flex">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-accent-soft text-accent">
@@ -130,7 +134,6 @@ export function SettingsModal({
               </div>
             )}
             <TabsList
-              ref={navRef}
               aria-label="设置分区"
               className="flex h-auto min-w-0 max-w-full gap-1 overflow-x-auto overscroll-x-contain rounded-none border-0 bg-transparent px-2 py-1.5 md:w-full md:flex-col md:items-stretch md:overflow-visible md:p-3"
             >
@@ -145,7 +148,7 @@ export function SettingsModal({
             </TabsList>
           </div>
           <div ref={panelRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-canvas">
-            <TabsContent value={selected} className="mx-auto min-w-0 max-w-[780px] p-4 pb-8 sm:p-6 sm:pb-10">
+            <TabsContent value={selected} aria-label={TAB_LABELS[selected]} className="mx-auto min-w-0 max-w-[780px] p-4 pb-8 sm:p-6 sm:pb-10">
               {selected === 'profile' && <ProfileSettings onProfileUpdated={onProfileUpdated} />}
               {selected === 'security' && <SecuritySettings />}
               {selected === 'general' && (

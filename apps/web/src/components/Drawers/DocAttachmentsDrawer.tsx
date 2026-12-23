@@ -4,12 +4,11 @@ import {
   Paperclip,
   Download,
   Trash2,
-  FileText,
   Upload,
-  Image as ImageIcon,
   Loader2,
   Lock,
 } from 'lucide-react';
+import { AttachmentPreview, downloadAttachment } from '../Files/AttachmentPreview';
 import { AttachmentDto } from '@syncnote/shared';
 import { apiClient } from '../../services/apiClient';
 import { teamRequirement, useTeamAvailability } from '../../hooks/useTeamAvailability';
@@ -91,13 +90,7 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
     setBusyId(att.id);
     setError('');
     try {
-      const { downloadUrl, filename } = await apiClient.getAttachmentDownloadUrl(att.id);
-      const a = document.createElement('a');
-      a.href = downloadUrl;
-      a.download = filename || att.filename;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.click();
+      await downloadAttachment(att);
     } catch (err) {
       setError(err instanceof Error ? err.message : '获取下载链接失败');
     } finally {
@@ -256,15 +249,8 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
                 className="p-3 rounded-xl border border-[var(--nt-line)] bg-[var(--nt-surface)] flex items-center justify-between gap-3 text-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  {att.mimeType?.startsWith('image/') ? (
-                    <ImageIcon size={16} className="text-[var(--nt-accent)] flex-shrink-0" />
-                  ) : (
-                    <FileText size={16} className="text-[var(--nt-accent)] flex-shrink-0" />
-                  )}
                   <div className="min-w-0">
-                    <div className="font-medium text-[var(--nt-ink)] truncate" title={att.filename}>
-                      {att.filename}
-                    </div>
+                    <AttachmentPreview file={att} />
                     <div className="text-[11px] text-[var(--nt-muted)]">
                       {formatBytes(att.fileSize)} · {att.uploaderName || '成员'}
                     </div>

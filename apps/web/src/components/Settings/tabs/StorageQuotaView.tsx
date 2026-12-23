@@ -5,14 +5,6 @@ import {
   Search,
   Download,
   Trash2,
-  File,
-  FileText,
-  Image as ImageIcon,
-  FileCode,
-  FileArchive,
-  FileSpreadsheet,
-  Film,
-  Music,
   CheckCircle2,
   AlertCircle,
   Database,
@@ -20,6 +12,7 @@ import {
   Upload,
   FolderOpen,
 } from 'lucide-react';
+import { AttachmentPreview, downloadAttachment } from '../../Files/AttachmentPreview';
 import { toast } from 'sonner';
 import {
   AttachmentCategory,
@@ -279,31 +272,10 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
     }
   };
 
-  const getFileIcon = (mimeType: string) => {
-    const lower = (mimeType || '').toLowerCase();
-    if (lower.startsWith('image/')) return <ImageIcon size={15} className="text-emerald-500" />;
-    if (lower.startsWith('video/')) return <Film size={15} className="text-purple-500" />;
-    if (lower.startsWith('audio/')) return <Music size={15} className="text-amber-500" />;
-    if (lower.includes('excel') || lower.includes('spreadsheet') || lower.includes('csv')) {
-      return <FileSpreadsheet size={15} className="text-emerald-600" />;
-    }
-    if (lower.includes('pdf')) return <FileText size={15} className="text-red-500" />;
-    if (lower.includes('zip') || lower.includes('tar') || lower.includes('compressed')) {
-      return <FileArchive size={15} className="text-orange-500" />;
-    }
-    if (lower.includes('json') || lower.includes('javascript') || lower.includes('typescript')) {
-      return <FileCode size={15} className="text-sky-500" />;
-    }
-    return <File size={15} className="text-gray-400" />;
-  };
-
   // Download attachment
   const handleDownload = async (att: AttachmentDto) => {
     try {
-      const res = await apiClient.getAttachmentDownloadUrl(att.id);
-      if (res?.downloadUrl) {
-        window.open(res.downloadUrl, '_blank', 'noopener,noreferrer');
-      }
+      await downloadAttachment(att);
     } catch (err: any) {
       setErrorMsg(`下载附件失败: ${err.message || '网络异常'}`);
     }
@@ -565,11 +537,8 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
           <ul aria-label="文件列表" className="divide-y divide-line border-y border-line">
             {attachments.map((att) => (
               <li key={att.id} className="flex min-w-0 items-start gap-2 py-2.5 sm:gap-3">
-                <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-subtle">
-                  {getFileIcon(att.mimeType)}
-                </span>
                 <div className="min-w-0 flex-1 space-y-1">
-                  <p className="truncate text-[13px] font-medium text-ink" title={att.filename}>{att.filename}</p>
+                  <AttachmentPreview file={att} />
                   {att.docId ? (
                     onSelectDoc ? (
                       <button type="button" onClick={() => onSelectDoc(att.docId!)}

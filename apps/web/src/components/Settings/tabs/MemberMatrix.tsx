@@ -1,3 +1,4 @@
+import { InvitationPanel } from '../../InvitationPanel';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, Check, Crown, MoreHorizontal, Search, Trash2, UserPlus, Users } from 'lucide-react';
 import { UserRole, type WorkspaceMemberDto } from '@syncnote/shared';
@@ -151,6 +152,9 @@ export function MemberMatrix({ workspaceId, onMembershipChanged }: MemberMatrixP
         </p>
       </header>
 
+      {canManage && currentWsId && !kbStore.getIsDemoMode() && (
+        <InvitationPanel key={currentWsId} workspaceId={currentWsId} onRefreshMembers={setMembers} />
+      )}
       {canManage && (
         <form onSubmit={addMember} className="space-y-2 rounded-lg border border-line bg-surface p-3.5 sm:p-4">
           <h4 className="flex items-center gap-2 text-sm font-semibold"><UserPlus size={15} className="text-accent" aria-hidden="true" /> 添加成员</h4>

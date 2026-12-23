@@ -81,3 +81,12 @@ describe('Task-32: Image AST & Markdown Serialization in Collab Service', () => 
     expect(firstElement.getAttribute('alt')).toBe('测试图');
   });
 });
+
+it('preserves a file block without persisting temporary download URLs', () => {
+  const attrs = { attachmentId: 'file-1', filename: '讲义.pdf', mimeType: 'application/pdf' };
+  const doc = proseMirrorAstToYDoc({ type: 'doc', content: [{ type: 'attachmentFile', attrs }] });
+  const { ast, md } = yDocToProseMirrorAstAndMd(doc);
+  expect(ast.content?.[0]).toMatchObject({ type: 'attachmentFile', attrs });
+  expect(md).toContain('[讲义.pdf](attachment://file-1)');
+  doc.destroy();
+});
