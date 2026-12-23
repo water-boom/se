@@ -126,7 +126,7 @@ async function seed(api) {
       method: "POST", body: { email, password, username: `浏览器合成${role}` }, expected: 201,
     });
     secrets.add(tokens.accessToken).add(tokens.refreshToken);
-    return { email, password, token: tokens.accessToken, id: user.id };
+    return { email, password, token: tokens.accessToken, id: user.id, username: user.username };
   }
   const owner = await account("owner");
   const editor = await account("editor");
@@ -461,17 +461,12 @@ async function main() {
       await readDocument(ownerPage, library, manual.title, reuse);
       await ownerPage.waitFor(`(${heading})?.closest('section')?.innerText.includes("未核验")`, "UNVERIFIED in reader");
       await ownerPage.click(summary, "review management");
-      const select = element(`${panel} select`);
-      await ownerPage.waitFor(`[...((${select})?.options || [])].some(option => option.value === ${q(owner.id)})`,
-        "maintainer picker includes the eligible owner");
-      await ownerPage.evaluate(`(() => {
-        const select = ${select};
-        select.value = ${q(owner.id)};
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      })()`);
+      await ownerPage.click(element(`${panel} button[aria-label="指派维护人"]`), "open maintainer list");
+      await ownerPage.click(control('[role="option"]', owner.username), "choose eligible owner");
       await ownerPage.click(button("保存维护人", panel), "save maintainer selection");
       await ownerPage.waitFor(`(${heading})?.closest('section')?.innerText.includes("维护人设置已保存")`, "maintainer saved in the reader");
-      const { reviewableSnapshotId } = await api(route, auth);
+      const { reviewableSnapshotId, knowledgeReview } = await api(route, auth);
+      assert.equal(knowledgeReview.maintainerId, owner.id, "Selected owner is the saved maintainer");
       assert.ok(reviewableSnapshotId, "No matching persisted snapshot is eligible for review");
       await ownerPage.click(button("确认仍有效（90 天）", panel), "confirm saved snapshot is still valid");
       await ownerPage.waitFor(`(${heading})?.closest('section')?.innerText.includes("已核验")`, "owner reader is VERIFIED");
@@ -504,7 +499,13 @@ async function main() {
       await editorPage.waitFor(verifiedReader, "review status after reloading the same reader");
       await assertSingleBodyMarker(editorPage, reuse);
       await openPortal(editorPage, origin, library);
-      const verifiedTab = button("已核验知识", "#main-content");
+      const catalog = '#main-content section[aria-label="知识目录"]';
+      const expand = button("浏览知识目录", catalog);
+      const verifiedTab = button("已核验知识", catalog);
+      await editorPage.waitFor(`Boolean(${expand} || (${verifiedTab})?.getClientRects().length)`, "catalog ready");
+      if (await editorPage.evaluate(`Boolean(${expand})`)) {
+        await editorPage.click(expand, "expand knowledge catalog");
+      }
       await editorPage.click(verifiedTab, "show only verified sources in the knowledge index");
       await editorPage.waitFor(
         (` (${verifiedTab})?.getAttribute("aria-pressed") === "true" && ${contains('section[aria-label="知识目录"]', manual.title)} `),
