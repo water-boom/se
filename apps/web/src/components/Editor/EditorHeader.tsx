@@ -1,10 +1,17 @@
 import React from 'react';
-import { PanelRight, MessageSquare, Share2, Paperclip, Search, Focus } from 'lucide-react';
-import { toast } from 'sonner';
+import {
+  History,
+  Lock,
+  MessageSquare,
+  PanelRight,
+  Paperclip,
+  Search,
+  Share2,
+  Star,
+  Unlock,
+} from 'lucide-react';
 import { BreadcrumbItem, LockState } from '../../services/knowledgeBaseStore';
 import type { CollabUser } from './hooks/useCollabConnection';
-import { copyTextToClipboard } from '../../lib/clipboard';
-import { buildWorkspacePath } from '../../services/workspaceNavigation';
 import { Button } from '../ui';
 import { EditorBreadcrumbs } from './header/EditorBreadcrumbs';
 import { EditorSyncStatus } from './header/EditorSyncStatus';
@@ -95,15 +102,11 @@ export interface EditorHeaderProps {
 
 export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
   const {
-    docId,
-    workspaceId,
     localTitle,
     workspaceName,
     breadcrumbs,
     isSidebarOpen,
     isFocusMode,
-    isFullWidth,
-    showFormattingBar,
     isOutlineOpen,
     isConnected,
     isSynced,
@@ -142,19 +145,16 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
     onOpenSaveAsTemplate,
     canDuplicate = false,
     onDuplicateDoc,
-    onCopyPageLink,
     onOpenShare,
     shareAvailabilityNote,
     onToggleFavorite,
     onOpenComments,
     discussionAvailable = false,
     localDiscussion = false,
-    onToggleFormattingBar,
-    onToggleFullWidth,
-    onToggleFocusMode,
     onToggleOutline,
     onExport,
     onOpenAttachments,
+    onOpenVersions,
     onTriggerImportMarkdown,
   } = props;
 
@@ -164,19 +164,6 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
   const hasModeAction = Boolean(canSwitchReadMode && onToggleViewOnlyMode);
   const discussionIsPrimary =
     !hasModeAction && isEditorReadOnly && discussionAvailable && !localDiscussion;
-
-  const handleCopyPageLink = async () => {
-    if (onCopyPageLink) {
-      onCopyPageLink();
-      return;
-    }
-    const targetUrl = docId
-      ? `${window.location.origin}${buildWorkspacePath(workspaceId, docId)}`
-      : window.location.href;
-    const copied = await copyTextToClipboard(targetUrl);
-    if (copied) toast.success('已复制页面链接');
-    else toast.error('复制失败：请检查浏览器剪贴板权限或手动复制地址栏链接');
-  };
 
   return (
     <header className="noter-docbar">
@@ -193,7 +180,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
       <div className="noter-docbar-actions">
         {!isSidebarOpen && onOpenSearch && (
           <Button variant="ghost" size="icon" onClick={onOpenSearch} aria-label="全局检索" title="全局检索 (Ctrl+K)" className="noter-docbar-control noter-docbar-extra">
-            <Search size={16} aria-hidden="true" />
+            <Search size={15} aria-hidden="true" />
           </Button>
         )}
         <EditorSyncStatus
@@ -207,11 +194,46 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
         {canSwitchReadMode && onToggleViewOnlyMode && (
           <EditorModeSwitch isViewOnlyMode={isViewOnlyMode} onToggleViewOnlyMode={onToggleViewOnlyMode} />
         )}
+        {canViewHistory && onOpenShare && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpenShare}
+            aria-label="分享"
+            className="noter-docbar-control noter-docbar-share"
+            title={shareAvailabilityNote || (isLocked ? '查看已有链接与权限；本页已定稿' : '分享与访问权限')}
+          >
+            <Share2 size={14} aria-hidden="true" />
+            <span className="noter-docbar-label">{shareAvailabilityNote ? '分享条件' : '分享'}</span>
+          </Button>
+        )}
+        {(onToggleFavorite || onOpenComments || onOpenAttachments || (canViewHistory && onOpenVersions) || canViewHistory || isLocked) && (
+          <span className="noter-docbar-divider" aria-hidden="true" />
+        )}
+        {onToggleFavorite && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onToggleFavorite}
+            aria-label={isFavorite ? '取消星标收藏' : '加入星标收藏'}
+            aria-pressed={isFavorite}
+            title={isFavorite ? '取消星标收藏' : '加入星标收藏'}
+            className="noter-docbar-control hidden sm:inline-flex"
+          >
+            <Star
+              size={15}
+              aria-hidden="true"
+              className={isFavorite ? 'fill-accent text-accent' : undefined}
+            />
+          </Button>
+        )}
         {onOpenComments && (
           <Button
             type="button"
             variant={discussionIsPrimary ? 'default' : 'ghost'}
-            size="sm"
+            size={discussionIsPrimary ? 'sm' : commentCount ? 'sm' : 'icon'}
             onClick={onOpenComments}
             data-noter-primary-action={discussionIsPrimary ? 'discussion' : undefined}
             className={'noter-docbar-control noter-discussion-trigger' + (discussionIsPrimary ? ' noter-docbar-primary' : '')}
@@ -222,8 +244,8 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
               ? '本地体验讨论，不会同步到团队'
               : commentCount ? `本页批注 · ${commentCount} 条未解决批注` : '本页批注'}
           >
-            <MessageSquare size={16} aria-hidden="true" />
-            <span className="noter-docbar-label">批注</span>
+            <MessageSquare size={15} aria-hidden="true" />
+            {discussionIsPrimary && <span className="noter-docbar-label">批注</span>}
             {Boolean(commentCount) && (
               <span className="noter-docbar-count" aria-hidden="true">
                 {commentCount! > 99 ? '99+' : commentCount}
@@ -232,41 +254,75 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
           </Button>
         )}
         {onOpenAttachments && (
-          <Button type="button" variant="ghost" size="sm" onClick={onOpenAttachments} aria-label="文档附件资产" className="noter-docbar-control hidden min-[390px]:inline-flex" title="查看与下载附件">
-            <Paperclip size={15} aria-hidden="true" />
-          </Button>
-        )}
-        {canViewHistory && onOpenShare && (
-          <Button type="button" variant="ghost" size="sm" onClick={onOpenShare} aria-label="分享" className="noter-docbar-control noter-docbar-share" title={shareAvailabilityNote || (isLocked ? '查看已有链接与权限；本页已定稿' : '分享与访问权限')}>
-            <Share2 size={15} aria-hidden="true" />
-            <span className="noter-docbar-label">{shareAvailabilityNote ? '分享条件' : '分享'}</span>
-          </Button>
-        )}
-        <Button type="button" variant="ghost" size="icon" onClick={onToggleOutline} aria-label="上下文检查器" aria-expanded={isOutlineOpen} className="noter-docbar-control noter-docbar-extra" title="本页大纲与信息">
-          <PanelRight size={16} aria-hidden="true" />
-        </Button>
-        {onToggleFocusMode && (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            onClick={onToggleFocusMode}
-            aria-label={isFocusMode ? '退出专注模式' : '进入专注模式'}
-            aria-pressed={isFocusMode}
-            className="noter-docbar-control hidden md:inline-flex"
-            title={isFocusMode ? '退出专注模式 (Ctrl+.)' : '进入专注模式 (Ctrl+.)'}
+            onClick={onOpenAttachments}
+            aria-label="文档附件资产"
+            className="noter-docbar-control hidden min-[390px]:inline-flex"
+            title="查看与下载附件"
           >
-            <Focus size={16} aria-hidden="true" />
+            <Paperclip size={15} aria-hidden="true" />
           </Button>
         )}
+        {canViewHistory && onOpenVersions && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onOpenVersions}
+            aria-label="版本历史"
+            title="版本历史"
+            className="noter-docbar-control hidden md:inline-flex"
+          >
+            <History size={15} aria-hidden="true" />
+          </Button>
+        )}
+        {!isLocked && canViewHistory && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => onToggleLockPopover()}
+            aria-label="定稿锁定"
+            title="定稿锁定"
+            className="noter-docbar-control hidden md:inline-flex"
+          >
+            <Lock size={15} aria-hidden="true" />
+          </Button>
+        )}
+        {isLocked && canUnlock && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onUnlock}
+            aria-label="解除定稿锁定"
+            title="解除定稿锁定"
+            className="noter-docbar-control hidden text-accent-deep hover:bg-accent-soft md:inline-flex"
+          >
+            <Unlock size={15} aria-hidden="true" />
+          </Button>
+        )}
+        {isLocked && !canUnlock && (
+          <span
+            aria-label="已定稿锁定"
+            title="已定稿只读"
+            className="noter-docbar-lock-badge hidden md:inline-flex"
+          >
+            <Lock size={14} aria-hidden="true" />
+          </span>
+        )}
+        <span className="noter-docbar-divider noter-docbar-extra" aria-hidden="true" />
+        <Button type="button" variant="ghost" size="icon" onClick={onToggleOutline} aria-label="上下文检查器" aria-expanded={isOutlineOpen} className="noter-docbar-control noter-docbar-extra" title="本页大纲与信息">
+          <PanelRight size={15} aria-hidden="true" />
+        </Button>
         <EditorMoreMenu
           onOpenAttachments={onOpenAttachments}
-          onToggleFocusMode={onToggleFocusMode}
-          isFocusMode={isFocusMode}
+          onOpenVersions={canViewHistory ? onOpenVersions : undefined}
           onToggleOutline={onToggleOutline}
           moreButtonRef={moreButtonRef}
-          isFullWidth={isFullWidth}
-          showFormattingBar={showFormattingBar}
           isLocked={isLocked}
           canUnlock={canUnlock}
           canViewHistory={canViewHistory}
@@ -276,13 +332,10 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
           canSaveAsTemplate={canSaveAsTemplate}
           canDuplicate={canDuplicate}
           onReadFirstPreferenceChange={onReadFirstPreferenceChange}
-          onToggleFullWidth={onToggleFullWidth}
           onToggleLockPopover={onToggleLockPopover}
           onUnlock={onUnlock}
           onToggleFavorite={onToggleFavorite}
-          onCopyPageLink={() => void handleCopyPageLink()}
           onDuplicateDoc={onDuplicateDoc}
-          onToggleFormattingBar={onToggleFormattingBar}
           onOpenSaveAsTemplate={onOpenSaveAsTemplate}
           onExport={onExport}
           onTriggerImportMarkdown={onTriggerImportMarkdown}

@@ -7,7 +7,15 @@ import { buildAppPath } from '../services/workspaceNavigation';
 import { useShareOrigin } from '../hooks/useShareOrigin';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { formatApiErrorMessage } from '../lib/errorMessage';
-import { Button, Input } from './ui';
+import {
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './ui';
 
 export function InvitationPanel({
   workspaceId,
@@ -96,16 +104,22 @@ export function InvitationPanel({
         持链接的人可登录或注册后加入整个空间。受限页面仍需单独授权。链接 7 天内仅限一人使用。
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="邀请角色"
-          className="h-9 rounded-md border border-line bg-canvas px-2"
+        <Select
           value={role}
           disabled={busy}
-          onChange={(e) => setRole(e.target.value as WorkspaceInvitation['role'])}
+          onValueChange={(value) => setRole(value as WorkspaceInvitation['role'])}
         >
-          <option value={UserRole.VIEWER}>只读成员</option>
-          <option value={UserRole.EDITOR}>编辑成员</option>
-        </select>
+          <SelectTrigger
+            aria-label="邀请角色"
+            className="h-8 w-[124px] shrink-0 text-[13px]"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={UserRole.VIEWER}>只读成员</SelectItem>
+            <SelectItem value={UserRole.EDITOR}>编辑成员</SelectItem>
+          </SelectContent>
+        </Select>
         <Button type="button" disabled={!origin || busy} onClick={() => void perform(create)}>
           <Link2 size={15} />
           生成并复制邀请链接

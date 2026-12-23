@@ -122,7 +122,7 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
               onChange={(e) => setOldPassword(e.target.value)}
               placeholder="请输入当前正在使用的密码"
               required
-              className="nt-input w-full pl-9 pr-10 py-1.5 text-xs"
+              className="nt-input h-9 w-full pl-9 pr-10 py-1.5 text-xs"
             />
             <button
               type="button"
@@ -154,7 +154,7 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
               placeholder="输入不少于 8 位的新密码"
               required
               minLength={8}
-              className="nt-input w-full pl-9 pr-10 py-1.5 text-xs"
+              className="nt-input h-9 w-full pl-9 pr-10 py-1.5 text-xs"
             />
             <button
               type="button"
@@ -186,7 +186,7 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onSuccess })
               placeholder="再次输入新密码以确认"
               required
               minLength={8}
-              className="nt-input w-full pl-9 pr-10 py-1.5 text-xs"
+              className="nt-input h-9 w-full pl-9 pr-10 py-1.5 text-xs"
             />
             <button
               type="button"

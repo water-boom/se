@@ -4,14 +4,14 @@ import { useTheme } from '../../stores/themeStore';
 import { cn } from '../../lib/utils';
 
 export interface ThemeLampSwitchProps {
-  /** Hide while a right-side drawer/inspector occupies the blank margin. */
+  /** Hide while a right-side drawer/inspector occupies the right margin or on mobile. */
   hidden?: boolean;
 }
 
 /**
- * Persistent vintage pull-cord theme switch: a long braided cord hanging into
- * the blank reading margin below the topbar, with a sun/moon pendant at the end
- * that reflects the current theme (sun = light, moon = dark).
+ * Refined pull-cord theme switch anchored flush beneath the 48px topbar border.
+ * Pulling stretches the slender cord gently, flips between light/dark theme,
+ * and lets the porcelain/brass medallion pendant settle back into place.
  */
 export const ThemeLampSwitch: React.FC<ThemeLampSwitchProps> = ({ hidden = false }) => {
   const { resolved, toggle } = useTheme();
@@ -40,7 +40,7 @@ export const ThemeLampSwitch: React.FC<ThemeLampSwitchProps> = ({ hidden = false
     timerRef.current = window.setTimeout(() => {
       setPulling(false);
       timerRef.current = null;
-    }, 740);
+    }, 560);
   };
 
   const isDark = resolved === 'dark';
@@ -59,12 +59,13 @@ export const ThemeLampSwitch: React.FC<ThemeLampSwitchProps> = ({ hidden = false
       data-pendant={isDark ? 'moon' : 'sun'}
       onClick={handleClick}
     >
+      <span className="nt-theme-lamp-anchor" aria-hidden="true" />
       <span className="nt-theme-lamp-cord" aria-hidden="true" />
       <span className="nt-theme-lamp-pendant" aria-hidden="true">
         {isDark ? (
-          <Moon size={20} strokeWidth={1.8} />
+          <Moon size={12.5} strokeWidth={1.9} />
         ) : (
-          <Sun size={20} strokeWidth={1.8} />
+          <Sun size={12.5} strokeWidth={1.9} />
         )}
       </span>
     </button>

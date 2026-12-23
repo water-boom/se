@@ -8,6 +8,7 @@ import { useNarrowLayout } from '../Layout/workspaceChrome';
 import { DocEmblemIcon } from '../Editor/emblems';
 import {
   Button, Dialog, DialogContent, DialogDescription, DialogTitle,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from '../ui';
 import { ProfileSettings } from './tabs/ProfileSettings';
@@ -96,16 +97,18 @@ export function SettingsModal({
           <DialogTitle className="shrink-0 text-base font-semibold">设置</DialogTitle>
           <DialogDescription className="sr-only">管理个人账户和当前工作空间。</DialogDescription>
           {narrow ? (
-            <select
-              aria-label="设置分区"
-              className="h-11 min-w-0 flex-1 rounded-md border border-line bg-canvas px-2"
-              value={selected}
-              onChange={event => setActiveTab(parseSettingsTab(event.target.value))}
-            >
-              {tabs.map(tab => <option key={tab} value={tab}>
-                {tab === 'storage' && !canAdmin ? '空间文件' : TAB_LABELS[tab]}
-              </option>)}
-            </select>
+            <Select value={selected} onValueChange={(value) => setActiveTab(parseSettingsTab(value))}>
+              <SelectTrigger aria-label="设置分区" className="h-9 min-w-0 flex-1 text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {tabs.map((tab) => (
+                  <SelectItem key={tab} value={tab}>
+                    {tab === 'storage' && !canAdmin ? '空间文件' : TAB_LABELS[tab]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : workspace && (
             <span title={workspace.name} className="ml-1 min-w-0 flex-1 truncate border-l border-line pl-3 text-xs text-ink-muted">
               {workspace.name}

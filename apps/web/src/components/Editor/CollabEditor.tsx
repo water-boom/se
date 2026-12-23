@@ -8,6 +8,7 @@ import MarkdownIt from 'markdown-it';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { Plus, ChevronLeft, ChevronRight } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   DocPermission,
   UserRole,
@@ -33,6 +34,7 @@ import { BubbleToolbar } from './BubbleToolbar';
 import { BlockDragHandle } from './BlockDragHandle';
 import { getTopLevelBlockRanges } from './blockReorder';
 import { EditorHeader } from './EditorHeader';
+import { EditorStatusBar } from './EditorStatusBar';
 import { FormattingToolbar, readFormattingToolbarInset } from './FormattingToolbar';
 import { InlineCommentThreadCard } from './InlineCommentPopover';
 import { DocumentQASection, type DiscussionFocusRequest } from './DocumentQASection';
@@ -43,6 +45,8 @@ import { DocumentAccessFallback } from './DocumentAccessFallback';
 import { useTheme } from '../../stores/themeStore';
 import { CoverPlateArt } from './coverPlates';
 import { resolveCollabWsUrl } from '../../config/endpoints';
+import { copyTextToClipboard } from '../../lib/clipboard';
+import { buildWorkspacePath } from '../../services/workspaceNavigation';
 import { Banner, Button } from '../ui';
 import { useCollabConnection, type CollabUser } from './hooks/useCollabConnection';
 import {
@@ -274,6 +278,15 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     !isLocked &&
     (token ? collab.isSynced && collab.draftChecked && collab.isOnline : true);
   canSaveSnapshotRef.current = canSwitchReadMode;
+
+  const handleCopyPageLink = useCallback(async () => {
+    const targetUrl = docId
+      ? `${window.location.origin}${buildWorkspacePath(workspaceId, docId)}`
+      : window.location.href;
+    const copied = await copyTextToClipboard(targetUrl);
+    if (copied) toast.success('已复制页面链接');
+    else toast.error('复制失败：请检查浏览器剪贴板权限或手动复制地址栏链接');
+  }, [docId, workspaceId]);
 
   const changeReadMode = useCallback(
     (nextReadOnly: boolean) => {
@@ -743,6 +756,8 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
             : undefined
         }
         onOpenShare={onOpenShare}
+        onCopyPageLink={() => void handleCopyPageLink()}
+        onOpenVersions={onOpenVersions ? () => onOpenVersions() : undefined}
         shareAvailabilityNote={shareAvailabilityNote}
         onToggleFavorite={onToggleFavorite}
         onToggleFormattingBar={meta.toggleFormattingBar}
@@ -877,7 +892,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               coverGradient={meta.coverGradient}
               localTitle={meta.localTitle}
               isEditorReadOnly={isEditorReadOnly}
-              canEdit={!isEditorReadOnly}
+              canEdit={canSwitchReadMode}
               charCount={charCount}
               isConnected={collab.isConnected}
               isSynced={collab.isSynced}
@@ -1107,6 +1122,19 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           scrollContainerRef={canvasScrollRef}
         />
       </div>
+
+      <EditorStatusBar
+        charCount={charCount}
+        isLocked={isLocked}
+        isEditorReadOnly={isEditorReadOnly}
+        showFormattingBar={meta.showFormattingBar}
+        isFullWidth={meta.isFullWidth}
+        isFocusMode={isFocusMode}
+        onToggleFormattingBar={meta.toggleFormattingBar}
+        onToggleFullWidth={meta.toggleFullWidth}
+        onToggleFocusMode={onToggleFocusMode}
+        onCopyPageLink={() => void handleCopyPageLink()}
+      />
 
       {slash.showSlashMenu && slash.slashMenuPos && !isEditorReadOnly && (
         <SlashMenu

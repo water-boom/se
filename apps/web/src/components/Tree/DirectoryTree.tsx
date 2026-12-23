@@ -1183,24 +1183,27 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
     const tabStop = directoryTabStop(visible, focusedId, selectedDocId);
     return (
       <section aria-label={label} className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-0.5 px-1">
+        <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1 px-1">
           <button
             type="button"
             aria-expanded={expanded}
             aria-controls={id}
             onClick={() => setOpen(!expanded)}
-            className="nt-focus flex min-h-9 shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink hover:bg-hover"
+            className="nt-focus flex h-7 min-w-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink hover:bg-hover"
           >
             {expanded ? (
-              <ChevronDown size={12} aria-hidden="true" />
+              <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
             ) : (
-              <ChevronRight size={12} aria-hidden="true" />
+              <ChevronRight size={12} className="shrink-0" aria-hidden="true" />
             )}
-            {label}
+            <span className="truncate">{label}</span>
           </button>
           {!restricted && (
-            <div className="ml-auto flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-0.5">
               {directoryFilter}
+              {directoryFilter && canWrite && onAddDoc && (
+                <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-line" />
+              )}
               {canWrite && onAddDoc && (
                 <div className="inline-flex shrink-0 items-center gap-0.5">
                   <Button

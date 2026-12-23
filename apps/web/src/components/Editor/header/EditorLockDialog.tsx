@@ -2,10 +2,12 @@ import React from 'react';
 import type { LockReviewPreset } from '../EditorHeader';
 import {
   Button,
+  DateTimeField,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
+  Input,
 } from '../../ui';
 
 export interface EditorLockDialogProps {
@@ -53,8 +55,9 @@ export const EditorLockDialog: React.FC<EditorLockDialogProps> = ({
         </DialogDescription>
         <label className="block space-y-1.5 text-sm">
           <span>定稿备注（可选）</span>
-          <input
-            className="nt-input w-full"
+          <Input
+            className="h-9 text-[13px]"
+            placeholder="如：经评审通过，作为正式基线"
             value={lockReasonInput ?? ''}
             maxLength={200}
             onChange={(event) => onLockReasonChange?.(event.target.value)}
@@ -85,12 +88,13 @@ export const EditorLockDialog: React.FC<EditorLockDialogProps> = ({
             ))}
           </div>
           {lockReviewPreset === 'custom' && (
-            <input
+            <DateTimeField
               type="date"
               aria-label="自定义复审到期日"
-              className="nt-input mt-2 w-full"
+              placeholder="选择复审日期"
+              className="mt-2 w-full"
               value={lockReviewDateInput}
-              onChange={(event) => onLockReviewDateChange?.(event.target.value)}
+              onChange={(value) => onLockReviewDateChange?.(value)}
             />
           )}
         </fieldset>

@@ -134,6 +134,7 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   const isReviewOverdue = isDocReviewDue(effectiveReviewAt);
   const canEditReview =
     (canEdit ?? !isEditorReadOnly) && !lockState.isLocked && Boolean(onUpdateReviewAt);
+  const canChangeEmblem = (canEdit ?? !isEditorReadOnly) && !lockState.isLocked;
 
   const attachedTags = workspaceTags.filter((t) => attachedTagIds.includes(t.id));
   const availableTags = workspaceTags.filter((t) => !attachedTagIds.includes(t.id));
@@ -160,7 +161,7 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   return (
     <div className="noter-doc-heading">
       <div className="noter-doc-title-row">
-        {isEditorReadOnly ? (
+        {!canChangeEmblem ? (
           <span className="noter-doc-emblem" aria-hidden="true">
             <DocEmblemIcon icon={docEmoji} size={16} />
           </span>

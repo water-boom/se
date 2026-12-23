@@ -454,7 +454,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
               </label>
               <Search
                 size={13}
-                className="pointer-events-none absolute left-2.5 top-2 text-[var(--nt-subtle)]"
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--nt-subtle)]"
                 aria-hidden="true"
               />
               <input
@@ -465,7 +465,7 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
                 placeholder="按文件名筛选附件..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="nt-input w-full pl-8 pr-3 py-1 text-xs"
+                className="nt-input h-8 w-full pl-8 pr-3 py-1 text-xs"
               />
             </div>
           </div>

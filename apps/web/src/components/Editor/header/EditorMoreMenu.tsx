@@ -1,19 +1,15 @@
 import React from 'react';
 import { CheckboxItem as MenuCheckboxItem, ItemIndicator as MenuItemIndicator } from '@radix-ui/react-dropdown-menu';
 import {
-  Focus,
-  Paperclip,
-  PanelRight,
   Check,
-  Copy,
   CopyPlus,
   Download,
+  History,
   LayoutTemplate,
   Lock,
-  Maximize2,
-  Minimize2,
   MoreHorizontal,
-  Pilcrow,
+  PanelRight,
+  Paperclip,
   Printer,
   Star,
   Unlock,
@@ -31,12 +27,9 @@ import {
 
 export interface EditorMoreMenuProps {
   onOpenAttachments?: () => void;
-  onToggleFocusMode?: () => void;
-  isFocusMode?: boolean;
+  onOpenVersions?: () => void;
   onToggleOutline?: () => void;
   moreButtonRef: React.RefObject<HTMLButtonElement>;
-  isFullWidth: boolean;
-  showFormattingBar: boolean;
   isLocked: boolean;
   canUnlock: boolean;
   canViewHistory: boolean;
@@ -46,23 +39,20 @@ export interface EditorMoreMenuProps {
   canSaveAsTemplate: boolean;
   canDuplicate: boolean;
   onReadFirstPreferenceChange?: (enabled: boolean) => void;
-  onToggleFullWidth: () => void;
   onToggleLockPopover: (e?: React.MouseEvent) => void;
   onUnlock: () => void;
   onToggleFavorite?: () => void;
-  onCopyPageLink: () => void;
   onDuplicateDoc?: () => void;
-  onToggleFormattingBar: () => void;
   onOpenSaveAsTemplate?: () => void;
   onExport?: (format: 'markdown' | 'html' | 'pdf' | 'docx') => void;
   onTriggerImportMarkdown: () => void;
 }
 
 export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
-  onOpenAttachments, onToggleFocusMode, isFocusMode, onToggleOutline,
+  onOpenAttachments,
+  onOpenVersions,
+  onToggleOutline,
   moreButtonRef,
-  isFullWidth,
-  showFormattingBar,
   isLocked,
   canUnlock,
   canViewHistory,
@@ -72,13 +62,10 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
   canSaveAsTemplate,
   canDuplicate,
   onReadFirstPreferenceChange,
-  onToggleFullWidth,
   onToggleLockPopover,
   onUnlock,
   onToggleFavorite,
-  onCopyPageLink,
   onDuplicateDoc,
-  onToggleFormattingBar,
   onOpenSaveAsTemplate,
   onExport,
   onTriggerImportMarkdown,
@@ -105,11 +92,6 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
           <PanelRight size={16} />本页大纲与信息
         </DropdownMenuItem>
       )}
-      {onToggleFocusMode && (
-        <DropdownMenuItem className="md:hidden" onSelect={onToggleFocusMode}>
-          <Focus size={16} />{isFocusMode ? '退出专注模式' : '进入专注模式'}
-        </DropdownMenuItem>
-      )}
       {onReadFirstPreferenceChange && (
         <MenuCheckboxItem
           checked={readFirstEnabled}
@@ -121,25 +103,26 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
           以阅读模式打开文档
         </MenuCheckboxItem>
       )}
-      <DropdownMenuItem onSelect={onToggleFullWidth}>
-        {isFullWidth ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
-        <span>{isFullWidth ? '恢复标准阅读宽度' : '切换宽幅阅读'}</span>
-      </DropdownMenuItem>
 
       <DropdownMenuSeparator />
       <DropdownMenuLabel>文稿操作</DropdownMenuLabel>
+      {canViewHistory && onOpenVersions && (
+        <DropdownMenuItem className="md:hidden" onSelect={onOpenVersions}>
+          <History size={15} aria-hidden="true" /><span>版本历史</span>
+        </DropdownMenuItem>
+      )}
       {!isLocked && canViewHistory && (
-        <DropdownMenuItem onSelect={() => onToggleLockPopover()}>
+        <DropdownMenuItem className="md:hidden" onSelect={() => onToggleLockPopover()}>
           <Lock size={15} aria-hidden="true" /><span>定稿锁定</span>
         </DropdownMenuItem>
       )}
       {isLocked && canUnlock && (
-        <DropdownMenuItem onSelect={onUnlock}>
+        <DropdownMenuItem className="md:hidden" onSelect={onUnlock}>
           <Unlock size={15} aria-hidden="true" /><span>解除定稿锁定</span>
         </DropdownMenuItem>
       )}
       {onToggleFavorite && (
-        <DropdownMenuItem onSelect={onToggleFavorite}>
+        <DropdownMenuItem className="sm:hidden" onSelect={onToggleFavorite}>
           <Star
             size={13}
             className={isFavorite ? 'text-accent fill-accent' : 'text-ink-muted'}
@@ -148,22 +131,10 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
         </DropdownMenuItem>
       )}
 
-      <DropdownMenuItem onSelect={onCopyPageLink}>
-        <Copy size={13} className="text-ink-muted" />
-        <span>复制页面链接</span>
-      </DropdownMenuItem>
-
       {canDuplicate && onDuplicateDoc && (
         <DropdownMenuItem onSelect={onDuplicateDoc}>
           <CopyPlus size={13} className="text-ink-muted" />
           <span>复制为新页面</span>
-        </DropdownMenuItem>
-      )}
-
-      {!isEditorReadOnly && (
-        <DropdownMenuItem onSelect={onToggleFormattingBar}>
-          <Pilcrow size={13} className="text-ink-muted" />
-          <span>{showFormattingBar ? '隐藏顶部格式栏' : '显示顶部格式栏'}</span>
         </DropdownMenuItem>
       )}
 

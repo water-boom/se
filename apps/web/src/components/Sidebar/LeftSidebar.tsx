@@ -702,19 +702,24 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         <DropdownMenuTrigger asChild>
                           <Button
                             ref={filterButtonRef}
-                            variant={activeTag ? "subtle" : "ghost"}
+                            variant="ghost"
                             size="icon-sm"
                             aria-label="按标签筛选"
                             aria-describedby={activeTag ? activeFilterNoticeId : undefined}
                             title={activeTag ? `已筛选：${activeTag.name}` : "按标签筛选"}
-                            className="h-8 w-8 shrink-0 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                            className={cn(
+                              "h-6 w-6 shrink-0 rounded-md [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9",
+                              activeTag
+                                ? "bg-accent-soft text-accent hover:bg-accent-soft"
+                                : "text-ink-muted hover:text-ink",
+                            )}
                           >
-                            <Filter size={13} aria-hidden="true" />
+                            <Filter size={12} aria-hidden="true" />
                             {activeTag && <span className="sr-only">已筛选</span>}
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent
-                          align="start"
+                          align="end"
                           className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-56 overflow-y-auto"
                         >
                           <DropdownMenuLabel className="text-xs normal-case tracking-normal">
@@ -832,8 +837,14 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               </button>
 
               {isMobileViewport && (
-                <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" onClick={toggleTheme}
-                  aria-label={theme === "dark" ? "切换浅色主题" : "切换深色主题"}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-11 w-11 shrink-0"
+                  onClick={toggleTheme}
+                  aria-label={theme === "dark" ? "切换浅色模式" : "切换深色模式"}
+                  aria-pressed={theme === "dark"}
+                >
                   {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
                 </Button>
               )}
