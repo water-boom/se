@@ -288,12 +288,12 @@ export class PersistenceManager {
     }
   }
 
-  public async flushNow(docId: string, ydoc: Y.Doc): Promise<void> {
+  public async flushNow(docId: string, ydoc: Y.Doc): Promise<void | false> {
     if (this.timers.has(docId)) {
       clearTimeout(this.timers.get(docId)!);
       this.timers.delete(docId);
     }
-    await this.saveDocument(docId, ydoc);
+    return await this.saveDocument(docId, ydoc);
   }
 
   public cleanup(): void {

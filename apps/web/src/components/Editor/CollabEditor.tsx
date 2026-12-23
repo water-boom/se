@@ -624,7 +624,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
           danger: { nextType: 'info', nextIcon: '💡' },
         };
         const next = typeCycle[currentType] || typeCycle.info;
-        (editor.chain().focus() as any)
+        editor.chain().focus()
           .updateCalloutAttrs({ type: next.nextType, icon: next.nextIcon })
           .run();
       }
@@ -671,9 +671,21 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         <Banner
           variant="warning"
           role="alert"
-          className="rounded-none border-x-0 border-t-0 px-4 py-2 text-sm"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-none border-x-0 border-t-0 px-4 py-2 text-sm"
         >
-          文档暂时无法保存到服务器，请保留此页面并检查服务状态。
+          <span>文档暂时无法保存到服务器，请保留此页面并检查服务状态。</span>
+          {!isEditorReadOnly && collab.isConnected && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={collab.retryingSave}
+              onClick={collab.retrySave}
+              className="h-7 shrink-0 px-2.5 text-xs"
+            >
+              {collab.retryingSave ? '重试保存中…' : '重试保存'}
+            </Button>
+          )}
         </Banner>
       )}
 

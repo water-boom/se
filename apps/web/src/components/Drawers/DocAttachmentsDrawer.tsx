@@ -35,6 +35,48 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+export interface FailedAttachmentUpload {
+  id: string;
+  file: File;
+  error: string;
+}
+
+export interface AttachmentUploadProgress {
+  current: number;
+  total: number;
+  name: string;
+}
+
+export interface AttachmentBatchUploadResult {
+  succeededCount: number;
+  failures: FailedAttachmentUpload[];
+}
+
+export async function executeAttachmentUploadBatch(
+  files: File[],
+  uploadFn: (file: File) => Promise<unknown>,
+  onProgress?: (progress: AttachmentUploadProgress) => void,
+  formatError: (err: unknown, fallback: string) => string = formatApiErrorMessage,
+): Promise<AttachmentBatchUploadResult> {
+  let succeededCount = 0;
+  const failures: FailedAttachmentUpload[] = [];
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]!;
+    onProgress?.({ current: i + 1, total: files.length, name: file.name });
+    try {
+      await uploadFn(file);
+      succeededCount++;
+    } catch (err) {
+      failures.push({
+        id: `${Date.now()}-${i}-${file.name}`,
+        file,
+        error: formatError(err, '上传附件失败，请稍后重试'),
+      });
+    }
+  }
+  return { succeededCount, failures };
+}
+
 export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
   isOpen,
   docId,
@@ -49,14 +91,24 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
   const [listLoaded, setListLoaded] = useState(false);
   const [attempt, retry] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<AttachmentUploadProgress | null>(null);
+  const [failedUploads, setFailedUploads] = useState<FailedAttachmentUpload[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [confirmDeleteAtt, setConfirmDeleteAtt] = useState<AttachmentDto | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeDocIdRef = useRef(docId);
+  activeDocIdRef.current = docId;
   const workspaceId = kbStore.findDoc(docId)?.workspaceId || kbStore.getActiveWorkspace()?.id;
   const availability = useTeamAvailability(workspaceId);
   const isOfflineMode = availability !== 'ready';
+
+  useEffect(() => {
+    setFailedUploads([]);
+    setUploadProgress(null);
+    setUploading(false);
+  }, [docId]);
 
   useEffect(() => {
     if (!isOpen || !docId) return;
@@ -109,23 +161,55 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
     setConfirmDeleteAtt(att);
   };
 
-  const handleUploadFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !docId || isOfflineMode || !canEdit || isLocked) return;
+  const runUploadBatch = async (files: File[]) => {
+    if (files.length === 0 || !docId || isOfflineMode || !canEdit || isLocked) return;
+    const currentDocId = docId;
+    const targetWorkspaceId = workspaceId;
     setUploading(true);
     setError('');
+
     try {
-      const workspaceId = kbStore.getActiveWorkspace()?.id;
-      for (const file of Array.from(files)) {
-        await apiClient.uploadAttachment(file, workspaceId, docId);
+      const { succeededCount, failures: newFailures } = await executeAttachmentUploadBatch(
+        files,
+        (file) => apiClient.uploadAttachment(file, targetWorkspaceId, currentDocId),
+        (progress) => {
+          if (activeDocIdRef.current === currentDocId) {
+            setUploadProgress(progress);
+          }
+        },
+      );
+
+      if (activeDocIdRef.current !== currentDocId) return;
+
+      if (newFailures.length > 0) {
+        setFailedUploads((prev) => [...prev, ...newFailures]);
+        setError(
+          succeededCount > 0
+            ? `${succeededCount} 个文件上传成功，${newFailures.length} 个失败，可在下方单独重试`
+            : `${newFailures.length} 个文件上传失败，可在下方重试`,
+        );
       }
-      // Use the same loader so a successful read also recovers an unknown list.
-      retry((n) => n + 1);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '上传附件失败，请稍后重试');
+      if (succeededCount > 0) {
+        // Use the same loader so a successful read also recovers an unknown list.
+        retry((n) => n + 1);
+      }
     } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (activeDocIdRef.current === currentDocId) {
+        setUploading(false);
+        setUploadProgress(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
     }
+  };
+
+  const handleUploadFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    await runUploadBatch(Array.from(files));
+  };
+
+  const handleRetryFailedUpload = async (item: { id: string; file: File; error: string }) => {
+    setFailedUploads((prev) => prev.filter((entry) => entry.id !== item.id));
+    await runUploadBatch([item.file]);
   };
 
   const executeDelete = async (att: AttachmentDto) => {
@@ -207,7 +291,11 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
                   {uploading ? (
                     <>
                       <Loader2 size={12} className="animate-spin" />
-                      <span>上传中…</span>
+                      <span>
+                        {uploadProgress
+                          ? `上传 ${uploadProgress.current}/${uploadProgress.total}`
+                          : '上传中…'}
+                      </span>
                     </>
                   ) : (
                     <>
@@ -225,6 +313,60 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
                 </span>
               </span>
             )}
+          </div>
+        )}
+
+        {uploadProgress && (
+          <div
+            role="status"
+            className="border-b border-[var(--nt-line)] bg-[var(--nt-surface)] px-4 py-1.5 text-[11px] text-[var(--nt-muted)] truncate"
+          >
+            正在上传 ({uploadProgress.current}/{uploadProgress.total})：{uploadProgress.name}
+          </div>
+        )}
+
+        {failedUploads.length > 0 && canEdit && !isLocked && !isOfflineMode && (
+          <div className="border-b border-[var(--nt-line)] bg-rose-500/5 px-4 py-2 space-y-1.5">
+            <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
+              待重试文件（{failedUploads.length}）
+            </div>
+            {failedUploads.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/20 bg-[var(--nt-surface)] px-2.5 py-1.5 text-[11px]"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-[var(--nt-ink)]" title={item.file.name}>
+                    {item.file.name}
+                  </div>
+                  <div className="truncate text-rose-600 dark:text-rose-400" title={item.error}>
+                    {item.error}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={uploading}
+                    onClick={() => void handleRetryFailedUpload(item)}
+                    className="h-6 px-2 text-[11px]"
+                  >
+                    重试
+                  </Button>
+                  <button
+                    type="button"
+                    aria-label={`移除失败文件 ${item.file.name}`}
+                    onClick={() =>
+                      setFailedUploads((prev) => prev.filter((entry) => entry.id !== item.id))
+                    }
+                    className="nt-icon-btn p-1 text-[var(--nt-subtle)]"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
 

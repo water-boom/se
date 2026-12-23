@@ -40,7 +40,24 @@ export interface DecodedJwtPayload {
 
 dotenv.config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)) });
 dotenv.config();
-export let prisma = new PrismaClient();
+let prismaInstance: PrismaClient | null = null;
+let customPrismaClient: any = null;
+
+function getPrismaClient(): any {
+  if (customPrismaClient) return customPrismaClient;
+  if (!prismaInstance) {
+    prismaInstance = new PrismaClient();
+  }
+  return prismaInstance;
+}
+
+export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_target, prop) {
+    const client = getPrismaClient();
+    const value = Reflect.get(client, prop, client);
+    return typeof value === 'function' ? value.bind(client) : value;
+  },
+});
 
 function resolveJwtSecret(type?: string, override?: string): string {
   if (override) return override;
@@ -105,7 +122,7 @@ export async function isSessionActive(payload: DecodedJwtPayload): Promise<boole
 }
 
 export function setPrismaClient(client: any) {
-  prisma = client;
+  customPrismaClient = client;
 }
 
 export function createJwtToken(
