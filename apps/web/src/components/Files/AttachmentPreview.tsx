@@ -30,9 +30,9 @@ export function previewKind({ filename, mimeType }: Pick<Attachment, 'filename' 
   if (/^image\/(png|jpe?g|gif|webp|avif|bmp)$/.test(mime)) return 'image';
   if (mime === 'application/pdf' || /\.pdf$/i.test(filename)) return 'pdf';
   if (
-    mime === 'application/msword' ||
-    mime.endsWith('wordprocessingml.document') ||
-    /\.docx?$/i.test(filename)
+    (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      /\.docx$/i.test(filename)) &&
+    !/\.doc$/i.test(filename)
   )
     return 'word';
   if (
@@ -118,9 +118,14 @@ function PreviewBody({ file, shareToken }: Props) {
           if (blob.size > maxWordSize) throw new Error();
           const { wordText } = await import('./wordPreview');
           const text = wordText(new Uint8Array(await blob.arrayBuffer()));
-          if (!signal.aborted) setPreview({ text: 'Word 正文预览（纯文本）\n\n' + text });
-        } catch {
-          if (!signal.aborted) setPreview({ error: '无法提取 Word 正文，请下载后查看。' });
+          if (!signal.aborted)
+            setPreview({ text: 'Word (.docx) 纯文本预览（不含版式与图片，完整效果请下载查看）\n\n' + text });
+        } catch (err) {
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : '无法提取 .docx 正文，请下载后用本地应用打开。';
+          if (!signal.aborted) setPreview({ error: message });
         }
         return;
       }
@@ -171,12 +176,25 @@ function PreviewBody({ file, shareToken }: Props) {
         </p>
       )}
       <div className="grid min-h-0 flex-1 grid-cols-1 place-items-center overflow-auto bg-canvas text-sm [&>p]:py-10">
-        {kind === 'other' ? (
-          <p className="p-6">该格式暂不支持在线预览，请下载后用本地应用打开。</p>
-        ) : preview.error ? (
-          <p role="alert" className="p-6">
-            {preview.error}
-          </p>
+        {kind === 'other' || preview.error ? (
+          <div className="flex max-w-md flex-col items-center gap-4 p-8 text-center">
+            <AttachmentIcon file={file} />
+            {kind === 'other' ? (
+              <p className="text-ink-muted">该格式暂不支持在线预览，请下载后用本地应用打开。</p>
+            ) : (
+              <p role="alert" className="text-ink-muted">
+                {preview.error}
+              </p>
+            )}
+            <button
+              type="button"
+              className="nt-focus inline-flex min-h-10 items-center gap-2 rounded-md border border-line px-4 py-2 text-sm font-medium text-accent hover:underline"
+              onClick={() => void downloadAttachment(file, shareToken).catch(() => setDownloadError(true))}
+            >
+              <Download size={16} aria-hidden="true" />
+              下载原文件
+            </button>
+          </div>
         ) : preview.text !== undefined ? (
           <pre className="w-full min-w-0 self-start whitespace-pre-wrap [overflow-wrap:anywhere] p-4">
             {preview.text || '空文件'}
