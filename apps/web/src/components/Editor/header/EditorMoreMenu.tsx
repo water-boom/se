@@ -72,7 +72,7 @@ export const EditorMoreMenu: React.FC<EditorMoreMenuProps> = ({
 }) => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button ref={moreButtonRef} variant="ghost" size="icon" aria-label="更多文稿操作" className="noter-docbar-control">
+      <Button ref={moreButtonRef} variant="ghost" size="icon" aria-label="更多文稿操作" title="更多文稿操作" className="noter-docbar-control">
         <MoreHorizontal size={19} aria-hidden="true" />
       </Button>
     </DropdownMenuTrigger>

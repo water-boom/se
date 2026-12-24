@@ -72,6 +72,7 @@ export interface EditorHeaderProps {
   onLockReviewDateChange?: (dateStr: string) => void;
   onLockConfirm: (e: React.FormEvent) => void;
   onCloseLockPopover: () => void;
+  isLockSubmitting?: boolean;
   onUnlock: () => void;
   canSaveAsTemplate?: boolean;
   onOpenSaveAsTemplate?: () => void;
@@ -352,6 +353,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = (props) => {
         onLockReviewDateChange={onLockReviewDateChange}
         onLockConfirm={onLockConfirm}
         onCloseLockPopover={onCloseLockPopover}
+        isSubmitting={props.isLockSubmitting}
       />
     </header>
   );

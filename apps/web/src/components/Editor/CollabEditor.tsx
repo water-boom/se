@@ -421,6 +421,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     token,
     editor,
     isEditorReadOnly,
+    canEditContent: canSwitchReadMode,
     canComment,
     effectivePermission: effectivePerm,
     onOpenCommentsInspector: () => {
@@ -453,7 +454,14 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
     if (!onDocumentOpened || !token || !currentUser.id || kbStore.getIsDemoMode()
       || !currentIdentity?.workspaceId || !collab.docEffectivePerm || collab.docEffectivePerm === DocPermission.NONE
       || !collab.hasSyncedBody || !collab.isSynced || !collab.isOnline || collab.openIssue
-      || !editor || editor.isDestroyed || !editor.view.dom.isConnected) return;
+      || !editor || editor.isDestroyed) return;
+    let isViewConnected = false;
+    try {
+      isViewConnected = Boolean(editor.view?.dom?.isConnected);
+    } catch {
+      return;
+    }
+    if (!isViewConnected) return;
     const key = JSON.stringify([currentUser.id, currentIdentity.workspaceId, docId]);
     if (reportedOpen.current === key) return;
     reportedOpen.current = key;
@@ -530,6 +538,9 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
   useEffect(() => {
     if (editor) {
       editor.setEditable(!isEditorReadOnly);
+      if (!editor.isDestroyed && editor.view) {
+        editor.view.dispatch(editor.state.tr.setMeta('formula-editable-sync', true));
+      }
       setCharCount(editor.state.doc.textContent.length);
     }
   }, [editor, isEditorReadOnly]);
@@ -743,6 +754,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
         onToggleLockPopover={lock.toggleLockPopover}
         onLockConfirm={lock.handleLockConfirm}
         onCloseLockPopover={lock.closeLockPopover}
+        isLockSubmitting={lock.isLockSubmitting}
         onUnlock={() => void lock.handleUnlock()}
         canSaveAsTemplate={canSaveAsTemplate}
         onOpenSaveAsTemplate={saveTemplate.openSaveAsTemplate}
@@ -1006,6 +1018,7 @@ export const CollabEditor: React.FC<CollabEditorProps> = ({
               docId={docId}
               visibleSubpages={scopedNavigation?.children}
               onSelectDoc={onSelectDoc}
+              onCreateSubpage={onCreateSubpage}
               onOpenTemplates={canCreateSubpages && onOpenTemplates ? () => onOpenTemplates(docId) : undefined}
               canCreateSubpages={canCreateSubpages}
             />

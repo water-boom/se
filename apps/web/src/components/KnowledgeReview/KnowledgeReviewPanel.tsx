@@ -149,10 +149,12 @@ export function KnowledgeReviewPanel({ docId, workspaceId, isReading, contentCha
         {isReading && status === 'VERIFIED' && review?.expiresAt && (
           <span className="text-ink-muted whitespace-nowrap">此版核验有效至 <time dateTime={review.expiresAt}>{formatDate(review.expiresAt)}</time></span>
         )}
+        {!isReading && !contentChanging && (
+          <span className="text-ink-muted">· 切回阅读模式查看此版核验结果</span>
+        )}
       </div>
       {isReading && reason && !contentChanging && !request?.error && <p className="text-ink-muted">{reason}</p>}
       {contentChanging && <p className="text-ink-muted">正文还未确认保存，暂不能核验。</p>}
-      {!isReading && !contentChanging && <p className="text-ink-muted">切回阅读模式查看此版核验结果。</p>}
       {request?.error && (
         <div className="flex flex-wrap items-center gap-2">
           <span role="alert" className="text-status-danger">核验状态未读取：{request.error}</span>

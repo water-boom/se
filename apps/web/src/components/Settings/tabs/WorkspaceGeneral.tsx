@@ -16,6 +16,7 @@ import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
 import { teamRequirement, useTeamAvailability } from '../../../hooks/useTeamAvailability';
 import { GEOMETRIC_EMBLEMS, DocEmblemIcon } from '../../Editor/emblems';
+import { copyTextToClipboard } from '../../../lib/clipboard';
 import {
   Button,
   Input,
@@ -110,12 +111,10 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
 
   const handleCopySlug = async () => {
     if (!currentWs.slug) return;
-    try {
-      await navigator.clipboard.writeText(currentWs.slug);
+    const copied = await copyTextToClipboard(currentWs.slug);
+    if (copied) {
       setCopiedSlug(true);
       setTimeout(() => setCopiedSlug(false), 2000);
-    } catch {
-      // ignore
     }
   };
 
@@ -269,10 +268,10 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
                 autoCorrect="off"
                 spellCheck={false}
                 disabled={!isOwner}
-                value={icon}
+                value={icon.startsWith('emblem:') ? '' : icon}
                 maxLength={24}
-                onChange={(e) => setIcon(e.target.value)}
-                placeholder="或输入自定义字符标识…"
+                onChange={(e) => setIcon(e.target.value || 'emblem:folio')}
+                placeholder="或输入自定义字符，如 §、研发"
                 className="pl-9 font-mono-tabular"
               />
             </div>
@@ -280,7 +279,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
               type="button"
               variant="outline"
               size="md"
-              disabled={!isOwner}
+              disabled={!isOwner || icon === 'emblem:folio'}
               onClick={() => setIcon('emblem:folio')}
             >
               重置预设

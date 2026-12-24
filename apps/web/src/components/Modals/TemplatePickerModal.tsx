@@ -491,7 +491,7 @@ export function TemplatePickerModal({
                     </ul>
                   ) : (
                     !loadingTemplates && (
-                      <p className="px-2 pb-1 text-xs leading-relaxed text-ink-muted">
+                      <p className="mx-1.5 my-1 rounded-md border border-dashed border-line bg-canvas/70 px-2.5 py-2 text-[11.5px] leading-relaxed text-ink-muted">
                         暂无团队自定义模板。可在文档操作菜单中将页面保存为模板。
                       </p>
                     )
@@ -618,7 +618,7 @@ export function TemplatePickerModal({
               已选择：{isImportMode ? mdFile?.name || '导入 Markdown' : selectedTemplate.name}
             </p>
             <div className="ml-auto flex shrink-0 gap-2">
-              <Button variant="ghost" disabled={busy} onClick={onClose}>
+              <Button variant="outline" disabled={busy} onClick={onClose}>
                 取消
               </Button>
               {canCreate && (

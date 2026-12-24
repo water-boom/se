@@ -19,7 +19,7 @@ export function parseSettingsTab(value: string | null): SettingsTab {
 }
 
 export function getSettingsTabs(workspace: WorkspaceSummary | null, isDemoMode = false): SettingsTab[] {
-  const personal: SettingsTab[] = ['profile', 'security'];
+  const personal: SettingsTab[] = isDemoMode ? ['profile'] : ['profile', 'security'];
   if (!workspace) return personal;
   const role = workspace.role;
   const canAdmin = role === UserRole.ADMIN || role === UserRole.OWNER;

@@ -428,7 +428,7 @@ function WorkspacePortal({
                   <span>在可访问的空间内搜索标题和正文</span>
                 </span>
                 <Kbd className="ml-auto hidden shrink-0 sm:inline-flex" aria-hidden="true">
-                  Ctrl / ⌘ K
+                  Ctrl K
                 </Kbd>
               </button>
             )}

@@ -309,6 +309,7 @@ export function useCollabConnection({
       }
     };
 
+    let authRefreshAttempted = false;
     const boot = () => {
       if (stopped || accessBlocked) return;
       void apiClient
@@ -370,10 +371,12 @@ export function useCollabConnection({
           p = new HocuspocusProvider({
             url: serverUrl,
             name: docId,
-            token: JSON.stringify({ accessToken: apiClient.getToken() || token, revision }),
+            token: async () =>
+              JSON.stringify({ accessToken: apiClient.getToken() || token, revision }),
             document: internalYdoc,
             onAuthenticated: ({ scope }) => {
               if (stopped) return;
+              authRefreshAttempted = false;
               authorityWritable = scope === 'read-write';
               setServerReadOnly(!authorityWritable);
             },
@@ -420,7 +423,29 @@ export function useCollabConnection({
                 setInternalYdoc(new Y.Doc());
                 return;
               }
-              preventAccess(documentOpenIssueForCollaboration(reason));
+              const issue = documentOpenIssueForCollaboration(reason);
+              if (issue === 'session' && !authRefreshAttempted) {
+                authRefreshAttempted = true;
+                void apiClient
+                  .refreshAccessToken()
+                  .then((refreshed) => {
+                    if (stopped || accessBlocked) return;
+                    if (refreshed) {
+                      const prev = p;
+                      p = undefined;
+                      prev?.destroy();
+                      setProvider(null);
+                      boot();
+                      return;
+                    }
+                    preventAccess('session');
+                  })
+                  .catch(() => {
+                    if (!stopped && !accessBlocked) preventAccess('session');
+                  });
+                return;
+              }
+              preventAccess(issue);
             },
             onConnect: () => {
               if (!stopped && !accessBlocked) setIsConnected(true);

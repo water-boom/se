@@ -227,7 +227,7 @@ export class KnowledgeBaseStore {
   public createDoc(arg1?: string | null, arg2?: string, isRestricted = false, optionsOrAst?: CreateDocOptions | Record<string, any>): Promise<ExtendedDocNode> { return createDoc(this.ctx, arg1, arg2, isRestricted, optionsOrAst); }
   public updateTitle(id: string, title: string): Promise<void> { return this.ctx.ops.updateDocTitle(id, title); }
   public updateDocTitle(id: string, title: string): Promise<void> { return updateDocTitle(this.ctx, id, title); }
-  public applyRemoteDocMeta(id: string, meta: UpdateDocumentMetaDto): void { applyRemoteDocMeta(this.ctx, id, meta); }
+  public applyRemoteDocMeta(id: string, meta: UpdateDocumentMetaDto & { title?: string }): void { applyRemoteDocMeta(this.ctx, id, meta); }
   public updateDocMeta(id: string, meta: UpdateDocumentMetaDto): void { updateDocMeta(this.ctx, id, meta); }
   public getDocContentAst(id: string): Record<string, any> | undefined { return getDocContentAst(this.ctx, id); }
   public updateDocContent(id: string, contentMd: string, contentAst?: Record<string, any>): void { updateDocContent(this.ctx, id, contentMd, contentAst); }

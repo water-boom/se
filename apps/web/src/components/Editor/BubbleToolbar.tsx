@@ -105,12 +105,20 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
           <TooltipContent>斜体 (Ctrl+I)</TooltipContent>
         </Tooltip>
 
-            <button type="button" title="下划线" aria-label="下划线"
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
               onClick={() => editor.chain().focus().toggleUnderline().run()}
               aria-pressed={editor.isActive('underline')}
-              className={pillClass(editor.isActive('underline'))}>
+              aria-label="下划线"
+              className={pillClass(editor.isActive('underline'))}
+            >
               <Underline size={14} />
             </button>
+          </TooltipTrigger>
+          <TooltipContent>下划线 (Ctrl+U)</TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <button

@@ -104,7 +104,10 @@ export const FormulaExtension = Extension.create({
                   editor.chain().focus().setTextSelection(from + (formula.display ? 2 : 1)).run();
                 });
                 return el;
-              }, { side: -1, key: `${from}-${to}-${formula.latex}-${formula.display}` }));
+              }, {
+                side: -1,
+                key: `${from}-${to}-${formula.latex}-${formula.display}-${editor.isEditable ? 'edit' : 'read'}`,
+              }));
             }
           });
           return DecorationSet.create(state.doc, decorations);

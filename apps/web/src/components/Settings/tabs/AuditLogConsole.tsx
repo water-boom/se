@@ -87,7 +87,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
       setLogs([]);
       setHasMore(false);
       setErrorMsg('');
-      if (!currentWsId || !isOnline) {
+      if (!currentWsId || !isOnline || invalidTimeRange) {
         setLoading(false);
         return;
       }
@@ -118,7 +118,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
         if (seq === requestSeq.current) setLoading(false);
       }
     },
-    [currentWsId, pageSize, startAt, endAt, isOnline],
+    [currentWsId, pageSize, startAt, endAt, isOnline, invalidTimeRange],
   );
 
   useEffect(() => {
@@ -148,6 +148,7 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
   };
 
   // Export to CSV with UTF-8 BOM
+  const escapeCsvCell = (raw: string) => `"${raw.replace(/"/g, '""')}"`;
   const handleExportCsv = () => {
     if (logs.length === 0) return;
     const headers = ['时间', '操作者', '事件类型', '目标文档ID', '目标文档标题', '客户端IP', '操作详情'];
@@ -158,12 +159,12 @@ export const AuditLogConsole: React.FC<AuditLogConsoleProps> = ({ workspaceId })
       log.docId || '-',
       log.docTitle || '-',
       log.ipAddress || '-',
-      log.details ? JSON.stringify(log.details).replace(/"/g, '""') : '-',
+      log.details ? JSON.stringify(log.details) : '-',
     ]);
 
     const csvContent =
       '\uFEFF' +
-      [headers.join(','), ...rows.map((r) => r.map((field) => `"${field}"`).join(','))].join('\r\n');
+      [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))].join('\r\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);

@@ -165,6 +165,10 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
     setError('');
     try {
       await kbStore.restoreVersion(docId, ver.id);
+      const wsId = kbStore.getActiveWorkspace()?.id;
+      if (wsId && !kbStore.getIsDemoMode()) {
+        await kbStore.refreshWorkspaceData(wsId, false);
+      }
       onVersionRestored?.();
       onClose();
     } catch (err) {
@@ -385,6 +389,10 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                       {showDiff && !canDiff ? (
                         <p className="font-sans text-xs leading-relaxed text-ink-muted">
                           当前为本地离线体验模式，版本逐行对比需启动后端服务后使用；本地快照创建与恢复仍可使用。
+                        </p>
+                      ) : showDiff && !diffResult ? (
+                        <p className="font-sans text-xs leading-relaxed text-ink-muted">
+                          {error ? '差异对比加载失败，请重试。' : '正在计算差异…'}
                         </p>
                       ) : showDiff && diffResult ? (
                         <div className="space-y-1">

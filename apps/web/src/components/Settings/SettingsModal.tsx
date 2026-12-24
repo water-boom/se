@@ -58,6 +58,7 @@ export function SettingsModal({
   onProfileUpdated, onWorkspaceUpdated, onWorkspaceDeleted, onMembershipChanged, onSelectDoc,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [focusQuotaInGeneral, setFocusQuotaInGeneral] = useState(Boolean(focusQuota));
   const narrow = useNarrowLayout();
   const panelRef = useRef<HTMLDivElement>(null);
   const workspace = propWorkspace === undefined ? kbStore.getActiveWorkspace() : propWorkspace;
@@ -68,8 +69,11 @@ export function SettingsModal({
   const selected = tabs.includes(activeTab) ? activeTab : workspace ? 'general' : 'profile';
 
   useEffect(() => {
-    if (isOpen) setActiveTab(initialTab);
-  }, [isOpen, initialTab]);
+    if (isOpen) {
+      setActiveTab(initialTab);
+      setFocusQuotaInGeneral(Boolean(focusQuota));
+    }
+  }, [isOpen, initialTab, focusQuota]);
   useEffect(() => {
     if (!isOpen) return;
     if (panelRef.current) panelRef.current.scrollTop = 0;
@@ -158,7 +162,7 @@ export function SettingsModal({
                 <WorkspaceGeneral
                   key={workspace?.id}
                   workspace={workspace}
-                  focusQuota={focusQuota}
+                  focusQuota={focusQuotaInGeneral}
                   onWorkspaceUpdated={onWorkspaceUpdated}
                   onWorkspaceDeleted={(id) => { onWorkspaceDeleted?.(id); onClose(); }}
                 />
@@ -172,6 +176,10 @@ export function SettingsModal({
                   workspaceId={workspace?.id}
                   canViewStats={canAdmin}
                   canEditFiles={canEdit}
+                  onOpenQuotaSettings={role === UserRole.OWNER ? () => {
+                    setFocusQuotaInGeneral(true);
+                    setActiveTab('general');
+                  } : undefined}
                   onSelectDoc={(docId) => { onSelectDoc?.(docId); onClose(); }}
                 />
               )}

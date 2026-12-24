@@ -66,6 +66,7 @@ export function useDocumentMetadataSync({
 }: UseDocumentMetadataSyncParams) {
   const [localTitle, setLocalTitle] = useState(title);
   const titleFocused = useRef(false);
+  const titleDirty = useRef(false);
   const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [docEmoji, setDocEmoji] = useState('📄');
   const [coverGradient, setCoverGradient] = useState<string | null>(null);
@@ -177,6 +178,7 @@ export function useDocumentMetadataSync({
         const newTitle = ymeta.get('title') as string;
         if (newTitle !== undefined && !titleFocused.current) {
           setLocalTitle(newTitle);
+          kbStore.applyRemoteDocMeta(docId, { title: newTitle });
         }
       }
     };
@@ -207,6 +209,7 @@ export function useDocumentMetadataSync({
 
   const handleTitleChange = useCallback(
     (val: string) => {
+      titleDirty.current = true;
       setLocalTitle(val);
       internalYdoc.getMap('metadata').set('title', val);
     },
@@ -215,18 +218,27 @@ export function useDocumentMetadataSync({
 
   const handleTitleFocus = useCallback(() => {
     titleFocused.current = true;
+    titleDirty.current = false;
   }, []);
 
   const handleTitleBlur = useCallback(async () => {
+    const wasDirty = titleDirty.current;
     titleFocused.current = false;
+    titleDirty.current = false;
     const nextTitle = localTitle.trim();
     if (!nextTitle || nextTitle === title) {
       setLocalTitle(title);
+      if (wasDirty) {
+        internalYdoc.getMap('metadata').set('title', title);
+      }
       return;
     }
     const saved = await onTitleChange?.(nextTitle);
-    if (saved === false && !titleFocused.current) setLocalTitle(title);
-  }, [localTitle, onTitleChange, title]);
+    if (saved === false && !titleFocused.current) {
+      setLocalTitle(title);
+      internalYdoc.getMap('metadata').set('title', title);
+    }
+  }, [localTitle, onTitleChange, title, internalYdoc]);
 
   const toggleFullWidth = useCallback(() => {
     setIsFullWidth((prev) => {

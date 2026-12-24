@@ -44,28 +44,28 @@ export const DEFAULT_BITABLE_ROWS: BitableRow[] = [
   {
     id: 'row-1',
     cells: {
-      'col-title': '三栏工作台与纸墨主题重构',
+      'col-title': '需求评审与方案确认',
       'col-status': '已定稿',
-      'col-owner': 'Alex Chen',
-      'col-date': '11/27',
+      'col-owner': '产品负责人',
+      'col-date': '第 1 周',
     },
   },
   {
     id: 'row-2',
     cells: {
-      'col-title': 'Git 纵向版本轴与差异对比',
+      'col-title': '核心功能联调验证',
       'col-status': '进行中',
-      'col-owner': '体验用户',
-      'col-date': '11/28',
+      'col-owner': '研发负责人',
+      'col-date': '第 2 周',
     },
   },
   {
     id: 'row-3',
     cells: {
-      'col-title': '多维数据视图与 Kanban 协同',
+      'col-title': '项目验收材料整理',
       'col-status': '待评审',
-      'col-owner': '团队协同',
-      'col-date': '11/30',
+      'col-owner': '项目负责人',
+      'col-date': '第 3 周',
     },
   },
 ];

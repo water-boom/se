@@ -93,15 +93,15 @@ export function InvitationPanel({
         <Button
           type="button"
           size="sm"
-          variant="ghost"
+          variant="outline"
           disabled={busy}
           onClick={() => void perform(refresh)}
         >
           刷新成员
         </Button>
       </div>
-      <p className="text-xs leading-relaxed text-ink-muted">
-        持链接的人可登录或注册后加入整个空间。受限页面仍需单独授权。链接 7 天内仅限一人使用。
+      <p className="text-xs leading-relaxed text-ink-muted [text-wrap:pretty]">
+        持链接即可加入空间（受限页需单独授权），7 天内限 1 人使用。
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Select
@@ -111,7 +111,7 @@ export function InvitationPanel({
         >
           <SelectTrigger
             aria-label="邀请角色"
-            className="h-8 w-[124px] shrink-0 text-[13px]"
+            className="h-9 w-[124px] shrink-0 text-[13px]"
           >
             <SelectValue />
           </SelectTrigger>
@@ -120,7 +120,7 @@ export function InvitationPanel({
             <SelectItem value={UserRole.EDITOR}>编辑成员</SelectItem>
           </SelectContent>
         </Select>
-        <Button type="button" disabled={!origin || busy} onClick={() => void perform(create)}>
+        <Button type="button" className="h-9" disabled={!origin || busy} onClick={() => void perform(create)}>
           <Link2 size={15} />
           生成并复制邀请链接
         </Button>
@@ -130,6 +130,7 @@ export function InvitationPanel({
         <div className="flex gap-2">
           <Input
             aria-label="空间邀请链接"
+            className="h-9"
             readOnly
             value={created.url}
             onFocus={(e) => e.target.select()}
@@ -137,6 +138,7 @@ export function InvitationPanel({
           <Button
             type="button"
             variant="outline"
+            className="h-9 shrink-0"
             onClick={() =>
               void perform(async () =>
                 setNotice(

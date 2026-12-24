@@ -1,12 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Editor } from '@tiptap/react';
 import { describe, expect, it } from 'vitest';
+import { UserRole } from '@syncnote/shared';
 import { DocumentMetaBar, type DocumentMetaBarProps } from '../src/components/Editor/DocumentMetaBar';
 import { EditorHeader } from '../src/components/Editor/EditorHeader';
 import { EditorStatusBar } from '../src/components/Editor/EditorStatusBar';
 import { EditorLockDialog } from '../src/components/Editor/header/EditorLockDialog';
 import { FormattingToolbar } from '../src/components/Editor/FormattingToolbar';
 import { InvitationPanel } from '../src/components/InvitationPanel';
+import { WorkspaceGeneral } from '../src/components/Settings/tabs/WorkspaceGeneral';
 import { TooltipProvider } from '../src/components/ui';
 
 const metaProps: DocumentMetaBarProps = {
@@ -200,5 +202,21 @@ describe('Atelier document workbench', () => {
     );
     // Dialog portals out in browser; SSR verifies module renders without raw .nt-input when opened or closed.
     expect(typeof lockHtml).toBe('string');
+
+    const wsHtml = renderToStaticMarkup(
+      <WorkspaceGeneral
+        workspace={{
+          id: 'ws-1',
+          name: '研发工坊',
+          slug: 'dev-lab',
+          icon: 'emblem:folio',
+          role: UserRole.OWNER,
+          ownerId: 'u-1',
+          createdAt: new Date().toISOString(),
+        }}
+      />,
+    );
+    expect(wsHtml).toContain('id="workspace-custom-icon"');
+    expect(wsHtml).not.toContain('value="emblem:folio"');
   });
 });

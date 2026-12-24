@@ -70,6 +70,16 @@ const MAX_INSPECTOR_WIDTH = 480;
 const clampInspectorWidth = (width: number) =>
   Math.max(MIN_INSPECTOR_WIDTH, Math.min(MAX_INSPECTOR_WIDTH, width));
 
+/** Tiptap v3 throws from the `editor.view` getter before mount or after teardown. */
+function getLiveEditorView(editor: Editor | null | undefined) {
+  if (!editor || editor.isDestroyed) return null;
+  try {
+    return editor.view ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export type { InspectorTab } from '../../stores/drawerStore';
 
 /**
@@ -295,8 +305,8 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     const destination = preferredReturnFocus.current;
     preferredReturnFocus.current = null;
     if (destination?.element.isConnected) {
-      const writeView = destination.editingHeading && canEdit && editor?.isEditable && !editor.isDestroyed
-        ? editor.view
+      const writeView = destination.editingHeading && canEdit && editor?.isEditable
+        ? getLiveEditorView(editor)
         : null;
       if (writeView?.dom.contains(destination.element)) {
         // A heading is not the focusable editing host; focusing it can leave focus
@@ -446,14 +456,15 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   }, [editor]);
 
   const getScrollContainer = useCallback(() =>
-    scrollContainerRef?.current ?? editor?.view.dom.closest<HTMLElement>('.overflow-y-auto'),
+    scrollContainerRef?.current ?? getLiveEditorView(editor)?.dom.closest<HTMLElement>('.overflow-y-auto'),
   [editor, scrollContainerRef]);
 
   useEffect(() => {
+    const view = getLiveEditorView(editor);
     const container = getScrollContainer();
-    if (!editor || !container) return;
+    if (!view || !container) return;
     const headingNodes = headings.flatMap((heading) => {
-      const element = editor.view.nodeDOM(heading.pos);
+      const element = view.nodeDOM(heading.pos);
       return element instanceof HTMLElement ? [{ id: heading.id, element }] : [];
     });
     let frame: number | undefined;
@@ -505,7 +516,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
     container.addEventListener('keydown', interruptJump);
     const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateReadingPosition);
     sizeObserver?.observe(container);
-    sizeObserver?.observe(editor.view.dom.closest('.sn-editor-canvas') ?? editor.view.dom);
+    sizeObserver?.observe(view.dom.closest('.sn-editor-canvas') ?? view.dom);
     updateReadingPosition();
 
     return () => {
@@ -521,7 +532,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
 
   const handleHeadingClick = (heading: OutlineHeading, fromInspector = false) => {
     const container = getScrollContainer();
-    const element = editor?.view.nodeDOM(heading.pos);
+    const element = getLiveEditorView(editor)?.nodeDOM(heading.pos);
     if (!container || !(element instanceof HTMLElement)) return;
     const reveal = () => {
       const desiredTop = container.scrollTop + element.getBoundingClientRect().top -

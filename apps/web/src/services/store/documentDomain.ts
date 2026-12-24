@@ -233,11 +233,15 @@ export async function updateDocTitle(
 export function applyRemoteDocMeta(
   ctx: StoreContext,
   id: string,
-  meta: UpdateDocumentMetaDto,
+  meta: UpdateDocumentMetaDto & { title?: string },
 ): void {
   const node = ctx.ops.findDoc(id);
   if (!node) return;
   let changed = false;
+  if (meta.title !== undefined && meta.title !== node.title) {
+    node.title = meta.title;
+    changed = true;
+  }
   if (meta.icon !== undefined && meta.icon !== node.icon) {
     node.icon = meta.icon ?? null;
     changed = true;
@@ -340,6 +344,53 @@ export async function moveDoc(
   const node = ctx.ops.findDoc(docId);
   if (!node) throw new Error('文档不在当前目录中');
 
+  if (ctx.isDemoMode) {
+    const normPath = (raw: string | null | undefined, id: string) => {
+      const base = (raw || `/${id}/`).trim();
+      const lead = base.startsWith('/') ? base : `/${base}`;
+      return lead.endsWith('/') ? lead : `${lead}/`;
+    };
+    const oldPath = normPath(node.treePath, docId);
+    const parentNode = targetParentId ? ctx.ops.findDoc(targetParentId) : null;
+    if (targetParentId && !parentNode) {
+      throw new Error('目标父目录不存在');
+    }
+    if (targetParentId === docId) {
+      throw new Error('不能将文档移动到自身下方');
+    }
+    if (parentNode) {
+      const parentPath = normPath(parentNode.treePath, parentNode.id);
+      if (parentPath.startsWith(oldPath)) {
+        throw new Error('不能将文档移动到其子文档下方');
+      }
+    }
+    const targetPath = parentNode ? normPath(parentNode.treePath, parentNode.id) : '/';
+    const newPath = `${targetPath}${docId}/`;
+    const updatePath = (item: ExtendedDocNode) => {
+      const current = normPath(item.treePath, item.id);
+      if (current.startsWith(oldPath)) {
+        item.treePath = newPath + current.slice(oldPath.length);
+      }
+      item.children?.forEach(updatePath);
+    };
+    updatePath(node);
+    const prevRank = prevDocId ? ctx.ops.findDoc(prevDocId)?.rank : undefined;
+    const nextRank = nextDocId ? ctx.ops.findDoc(nextDocId)?.rank : undefined;
+    removeDocFromTree(ctx.tree, docId);
+    node.parentId = targetParentId;
+    node.rank = generateRankBetween(prevRank, nextRank);
+    node.updatedAt = new Date().toISOString();
+    if (parentNode) {
+      if (!parentNode.children) parentNode.children = [];
+      parentNode.children.push(node);
+    } else {
+      ctx.tree.push(node);
+    }
+    ctx.tree = [...ctx.tree];
+    notifyStore(ctx);
+    return;
+  }
+
   const moved = await apiClient.moveDocument(docId, {
     targetParentId,
     prevRank: prevDocId ? ctx.ops.findDoc(prevDocId)?.rank : undefined,
@@ -363,6 +414,8 @@ export async function moveDoc(
   removeDocFromTree(ctx.tree, docId);
   currentNode.parentId = moved.parentId;
   currentNode.rank = moved.rank;
+  currentNode.isRestricted = Boolean(moved.isRestricted);
+  if (moved.isLocked !== undefined) currentNode.isLocked = Boolean(moved.isLocked);
   currentNode.updatedAt = moved.updatedAt;
   if (moved.parentId) {
     const parent = ctx.ops.findDoc(moved.parentId)!;

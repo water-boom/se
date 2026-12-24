@@ -22,6 +22,11 @@ const AttachmentImageNodeView: React.FC<NodeViewProps> = ({ node, selected }) =>
     needsResolution ? '' : rawSrc,
   );
   const [loadFailed, setLoadFailed] = useState(false);
+  const retryCountRef = React.useRef(0);
+
+  useEffect(() => {
+    retryCountRef.current = 0;
+  }, [attachmentId, rawSrc]);
 
   useEffect(() => {
     let active = true;
@@ -63,10 +68,11 @@ const AttachmentImageNodeView: React.FC<NodeViewProps> = ({ node, selected }) =>
           data-attachment-id={attachmentId || undefined}
           onError={() => {
             if (!attachmentId || loadFailed) return;
-            if (!canResolveViaSession) {
+            if (!canResolveViaSession || retryCountRef.current >= 1) {
               setLoadFailed(true);
               return;
             }
+            retryCountRef.current += 1;
             void resolveAttachmentUrl(attachmentId, true)
               .then((fresh) => setResolvedSrc(fresh))
               .catch(() => setLoadFailed(true));

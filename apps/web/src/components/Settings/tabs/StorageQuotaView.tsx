@@ -362,10 +362,17 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
       )}
       {!emptyLibrary && <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold tracking-tight text-ink flex items-center gap-2">
-            <HardDrive size={17} className="text-[var(--nt-accent)]" />
-            {canViewStats ? '存储用量与附件资产' : '团队空间文件资料库'}
-          </h3>
+          {libraryView ? (
+            <h2 className="text-lg font-semibold tracking-tight text-ink flex items-center gap-2">
+              <HardDrive size={17} className="text-[var(--nt-accent)]" />
+              {canViewStats ? '存储用量与附件资产' : '团队空间文件资料库'}
+            </h2>
+          ) : (
+            <h3 className="text-lg font-semibold tracking-tight text-ink flex items-center gap-2">
+              <HardDrive size={17} className="text-[var(--nt-accent)]" />
+              {canViewStats ? '存储用量与附件资产' : '团队空间文件资料库'}
+            </h3>
+          )}
           <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
             {canViewStats
               ? '查看容量，管理空间共享资料和文档附件。'
@@ -406,10 +413,17 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
       {!emptyLibrary && canViewStats && stats && (
         <section aria-label="存储配额" className="space-y-3 border-y border-line py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-            <h4 className="flex items-center gap-2 font-medium text-ink">
-              <Database size={15} className="text-accent" aria-hidden="true" />
-              存储空间
-            </h4>
+            {libraryView ? (
+              <h3 className="flex items-center gap-2 font-medium text-ink">
+                <Database size={15} className="text-accent" aria-hidden="true" />
+                存储空间
+              </h3>
+            ) : (
+              <h4 className="flex items-center gap-2 font-medium text-ink">
+                <Database size={15} className="text-accent" aria-hidden="true" />
+                存储空间
+              </h4>
+            )}
             <p className="font-mono-tabular text-xs text-ink-muted">
               <strong className="text-ink">{formatBytes(usedBytes)}</strong> / {formatBytes(quotaBytes)}
             </p>
@@ -418,15 +432,18 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
             className="h-1.5 w-full overflow-hidden rounded-md bg-subtle">
             <div className={'h-full rounded-md ' + getProgressColor()} style={{ width: usedPercentage + '%' }} />
           </div>
-          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted">
-            <span>{stats.totalFiles} 个文件</span>
-            <span>剩余 {formatBytes(Math.max(0, quotaBytes - usedBytes))}</span>
-          </p>
-          {canConfigure ? (
-            <Button variant="outline" size="sm" onClick={onOpenQuotaSettings}>配额设置</Button>
-          ) : (
-            <p className="text-xs text-ink-muted">只有空间所有者可调整存储上限。</p>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
+              <span className="font-mono-tabular">{stats.totalFiles} 个文件</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular">剩余 {formatBytes(Math.max(0, quotaBytes - usedBytes))}</span>
+            </p>
+            {canConfigure ? (
+              <Button variant="outline" size="sm" onClick={onOpenQuotaSettings}>配额设置</Button>
+            ) : (
+              <p className="text-xs text-ink-muted">只有空间所有者可调整存储上限。</p>
+            )}
+          </div>
         </section>
       )}
 
@@ -470,9 +487,9 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Scope Filter Pills */}
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="按归属范围筛选">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            {/* Scope Segmented Control */}
+            <div className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-line bg-subtle p-0.5" role="group" aria-label="按归属范围筛选">
               {SCOPE_FILTER_OPTIONS.map((opt) => {
                 const active = scopeFilter === opt.value;
                 return (
@@ -481,10 +498,10 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setScopeFilter(opt.value)}
-                    className={`nt-focus rounded-md border px-2.5 py-1 text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-10 ${
+                    className={`nt-focus h-7 rounded-[5px] px-2.5 text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-10 ${
                       active
-                        ? 'border-accent bg-accent-soft text-accent'
-                        : 'border-control bg-surface text-ink-muted hover:bg-hover hover:text-ink'
+                        ? 'bg-surface text-ink shadow-ambient'
+                        : 'text-ink-muted hover:text-ink'
                     }`}
                   >
                     {opt.label}
@@ -493,8 +510,8 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
               })}
             </div>
 
-            {/* Type Filter Pills */}
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="按文件类型筛选">
+            {/* Type Filter Chips */}
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="按文件类型筛选">
               {FILE_FILTER_OPTIONS.map((opt) => {
                 const active = typeFilter === opt.value;
                 return (
@@ -503,10 +520,10 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setTypeFilter(opt.value)}
-                    className={`nt-focus rounded-md border px-2.5 py-1 text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-10 ${
+                    className={`nt-focus h-7 rounded-md border px-2.5 text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-10 ${
                       active
-                        ? 'border-accent bg-accent-soft text-accent'
-                        : 'border-control bg-surface text-ink-muted hover:bg-hover hover:text-ink'
+                        ? 'border-accent-border bg-accent-soft text-accent'
+                        : 'border-transparent bg-subtle/70 text-ink-muted hover:bg-hover hover:text-ink'
                     }`}
                   >
                     {opt.label}
@@ -548,10 +565,12 @@ export const StorageQuotaView: React.FC<StorageQuotaViewProps> = ({
                       </button>
                     ) : <p className="truncate text-xs text-ink-muted">{att.docTitle || '文档附件'}</p>
                   ) : <p className="text-xs text-ink-muted">空间共享资料</p>}
-                  <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-ink-muted">
-                    <span>{formatBytes(att.fileSize)}</span>
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-muted">
+                    <span className="font-mono-tabular">{formatBytes(att.fileSize)}</span>
+                    <span aria-hidden="true">·</span>
                     <span className="min-w-0 break-all">{att.uploaderName || '团队成员'}</span>
-                    <time dateTime={att.createdAt}>{formatDate(att.createdAt)}</time>
+                    <span aria-hidden="true">·</span>
+                    <time className="font-mono-tabular" dateTime={att.createdAt}>{formatDate(att.createdAt)}</time>
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">

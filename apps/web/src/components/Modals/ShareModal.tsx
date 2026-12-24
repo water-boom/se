@@ -375,7 +375,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                           <div className="min-w-0">
                             <label htmlFor="share-permission" className="mb-1.5 block font-medium">访客可以</label>
                             <Select value={permission} disabled={!mayCreate || busy} onValueChange={(value) => setPermission(value as SharePermission)}>
-                              <SelectTrigger id="share-permission" className="h-10"><SelectValue /></SelectTrigger>
+                              <SelectTrigger id="share-permission" className="h-9"><SelectValue /></SelectTrigger>
                               <SelectContent>
                                 <SelectItem value={SharePermission.READ}>仅阅读</SelectItem>
                                 <SelectItem value={SharePermission.COMMENT}>阅读与评论</SelectItem>
@@ -385,7 +385,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                           <div className="min-w-0">
                             <label htmlFor="share-expires" className="mb-1.5 block font-medium">有效期</label>
                             <Select value={String(expiresInDays)} disabled={!mayCreate || busy} onValueChange={(v) => setExpiresInDays(Number(v))}>
-                              <SelectTrigger id="share-expires" className="h-10"><SelectValue /></SelectTrigger>
+                              <SelectTrigger id="share-expires" className="h-9"><SelectValue /></SelectTrigger>
                               <SelectContent>
                                 <SelectItem value="1">1 天</SelectItem>
                                 <SelectItem value="7">7 天</SelectItem>
@@ -398,7 +398,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                         <div>
                           <label htmlFor="share-password" className="mb-1.5 block font-medium">访问密码（可选）</label>
                           <Input id="share-password" name="share-password" type="password" autoComplete="new-password" maxLength={128}
-                            autoCorrect="off" spellCheck={false} disabled={!mayCreate || busy} value={password} className="h-10"
+                            autoCorrect="off" spellCheck={false} disabled={!mayCreate || busy} value={password} className="h-9"
                             onChange={(e) => setPassword(e.target.value)} placeholder="留空后，拿到链接的人无需密码即可打开" />
                         </div>
                         <fieldset disabled={!mayCreate || busy} className="space-y-3">
@@ -413,7 +413,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                               </span>
                             </span>
                           </label>
-                          <div className="flex flex-wrap gap-x-6 gap-y-3">
+                          <div className="flex flex-wrap gap-x-6 gap-y-2.5 pt-1">
                             <label htmlFor="share-allow-export" className="flex cursor-pointer items-center gap-2.5">
                               <Checkbox id="share-allow-export" disabled={!mayCreate || busy} checked={allowExport} onCheckedChange={(v) => setAllowExport(v === true)} />
                               允许下载附件与导出
@@ -429,7 +429,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                           <p className="text-xs text-ink-muted">
                             {includeChildren ? '本页与公开子页' : '仅本页'} · {password.trim() ? '需密码' : '免密'} · {allowExport ? '可导出' : '不可导出'}
                           </p>
-                          <Button type="submit" className="h-10 w-full sm:w-auto" disabled={!mayCreate || busy}>
+                          <Button type="submit" className="h-9 w-full sm:w-auto" disabled={!mayCreate || busy}>
                             <Link2 size={15} aria-hidden="true" />生成分享链接
                           </Button>
                         </div>
@@ -522,7 +522,7 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                         <h3 className="font-medium">指定团队成员</h3>
                         <div className="flex flex-wrap items-center gap-2">
                           <Select value={memberId} onValueChange={setMemberId} disabled={busy}>
-                            <SelectTrigger className="h-10 min-w-0 flex-[1_1_200px] [&>span]:truncate" aria-label="选择空间成员加入访问白名单">
+                            <SelectTrigger className="h-9 min-w-0 flex-[1_1_200px] [&>span]:truncate" aria-label="选择空间成员加入访问白名单">
                               <SelectValue placeholder="选择空间成员" />
                             </SelectTrigger>
                             <SelectContent className="max-w-[calc(100vw-2rem)]">
@@ -534,12 +534,12 @@ function ShareSession({ onClose, docId, docTitle, isLocked: treeLocked = false, 
                             </SelectContent>
                           </Select>
                           <Select value={grant} onValueChange={(value) => setGrant(value as 'READ' | 'EDIT')} disabled={busy}>
-                            <SelectTrigger aria-label="选择白名单成员权限" className="h-10 w-28"><SelectValue /></SelectTrigger>
+                            <SelectTrigger aria-label="选择白名单成员权限" className="h-9 w-28"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="READ">仅阅读</SelectItem><SelectItem value="EDIT">可编辑</SelectItem>
                             </SelectContent>
                           </Select>
-                          <Button variant="outline" className="h-10" disabled={!memberId || busy}
+                          <Button variant="outline" className="h-9" disabled={!memberId || busy}
                             onClick={() => {
                               if (!memberId) return;
                               void savePermissions(

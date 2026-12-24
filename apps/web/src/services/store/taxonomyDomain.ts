@@ -200,6 +200,7 @@ export function deleteTag(ctx: StoreContext, id: string): void {
   const snapshot = [...ctx.tags];
   ctx.tags = ctx.tags.filter((t) => t.id !== id);
   notifyStore(ctx);
+  if (ctx.isDemoMode) return;
   apiClient.deleteTag(id).catch((err) => {
     if (canUseOfflineFallback(ctx, err)) return;
     ctx.tags = snapshot;
@@ -217,6 +218,7 @@ export function attachTag(ctx: StoreContext, docId: string, tagId: string): void
     ctx.tree = [...ctx.tree];
     notifyStore(ctx);
   }
+  if (ctx.isDemoMode) return;
   apiClient.attachTag(docId, tagId).catch((err) => {
     if (canUseOfflineFallback(ctx, err)) return;
     if (doc) {
@@ -236,6 +238,7 @@ export function detachTag(ctx: StoreContext, docId: string, tagId: string): void
     ctx.tree = [...ctx.tree];
     notifyStore(ctx);
   }
+  if (ctx.isDemoMode) return;
   apiClient.detachTag(docId, tagId).catch((err) => {
     if (canUseOfflineFallback(ctx, err)) return;
     if (doc) {

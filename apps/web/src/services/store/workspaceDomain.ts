@@ -175,6 +175,70 @@ export async function refreshWorkspaceData(
       await apiClient.createDocument({
         workspaceId: wsId,
         title: '快速上手与操作指南',
+        initialAst: {
+          type: 'doc',
+          content: [
+            {
+              type: 'heading',
+              attrs: { level: 2 },
+              content: [{ type: 'text', text: '欢迎来到 Noter 协同知识库' }],
+            },
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: '这是为新空间自动创建的起步文档。你可以直接点击右上角“编辑”按钮开始撰写或修改本页。',
+                },
+              ],
+            },
+            {
+              type: 'bulletList',
+              content: [
+                {
+                  type: 'listItem',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [
+                        { type: 'text', text: '快速排版：', marks: [{ type: 'bold' }] },
+                        { type: 'text', text: '在行首输入 ' },
+                        { type: 'text', text: '/', marks: [{ type: 'code' }] },
+                        { type: 'text', text: ' 呼出斜杠菜单，插入标题、代码块、公式、原生表格与多维看板。' },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  type: 'listItem',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [
+                        { type: 'text', text: '全局搜索：', marks: [{ type: 'bold' }] },
+                        { type: 'text', text: '按 ' },
+                        { type: 'text', text: 'Ctrl+K', marks: [{ type: 'code' }] },
+                        { type: 'text', text: '（macOS 为 ⌘K）检索跨空间文档、标签与正文片段。' },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  type: 'listItem',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [
+                        { type: 'text', text: '治理与分享：', marks: [{ type: 'bold' }] },
+                        { type: 'text', text: '支持定稿锁定、前向版本对比恢复、三层权限白名单及受控外链分享。' },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
       });
       if (!isCurrent()) return 'superseded';
       rawTree = await apiClient.getTree(wsId);

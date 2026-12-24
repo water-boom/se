@@ -51,7 +51,7 @@ input:not(.nt-bare-input):focus-visible,
   box-shadow: inset 2px 0 var(--nt-focus);
 }
 .nt-search-entry:has(input:focus-visible) {
-  box-shadow: inset 0 -2px var(--nt-focus);
+  box-shadow: inset 0 -1.5px var(--nt-accent-border);
 }
 @media (forced-colors: active) {
   .nt-option-focus[data-highlighted],
@@ -81,10 +81,12 @@ input:not(.nt-bare-input):focus-visible,
   color: var(--nt-ink);
 }
 
-.nt-input {
-  min-height: 2rem;
+/* Keep default padding at zero specificity so Tailwind utilities (pl-8/pl-9/pr-10/px-2) always win. */
+:where(.nt-input) {
   padding: 0.375rem 0.625rem;
   line-height: 1.35;
+}
+.nt-input {
   background: var(--nt-surface);
   border: 1px solid var(--nt-control);
   border-radius: 7px;

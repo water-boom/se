@@ -22,6 +22,8 @@ export function useDocumentLockActions({
   const [lockReviewPreset, setLockReviewPreset] = useState<LockReviewPreset>('none');
   const [lockReviewDateInput, setLockReviewDateInput] = useState('');
   const [lockPopoverOpen, setLockPopoverOpen] = useState(false);
+  const [isLockSubmitting, setIsLockSubmitting] = useState(false);
+  const lockInFlightRef = React.useRef(false);
 
   useEffect(() => {
     const updateLock = () => setLockState({ ...kbStore.getLockState(docId) });
@@ -32,6 +34,7 @@ export function useDocumentLockActions({
   const handleLockConfirm = useCallback(
     async (e?: React.FormEvent) => {
       e?.preventDefault();
+      if (lockInFlightRef.current) return;
       let resolvedReviewAt: string | undefined;
       if (lockReviewPreset === '30d') {
         resolvedReviewAt = computeReviewAtAfterDays(30);
@@ -48,6 +51,8 @@ export function useDocumentLockActions({
         resolvedReviewAt = iso;
       }
 
+      lockInFlightRef.current = true;
+      setIsLockSubmitting(true);
       try {
         await kbStore.acquireLock(
           docId,
@@ -66,6 +71,9 @@ export function useDocumentLockActions({
         toast.success('已开启定稿治理锁定');
       } catch (error) {
         toast.error(`定稿锁定失败：${error instanceof Error ? error.message : '请稍后重试'}`);
+      } finally {
+        lockInFlightRef.current = false;
+        setIsLockSubmitting(false);
       }
     },
     [
@@ -109,6 +117,7 @@ export function useDocumentLockActions({
     lockReviewDateInput,
     setLockReviewDateInput,
     lockPopoverOpen,
+    isLockSubmitting,
     handleLockConfirm,
     handleUnlock,
     toggleLockPopover,

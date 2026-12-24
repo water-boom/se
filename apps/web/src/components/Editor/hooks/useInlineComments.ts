@@ -17,13 +17,14 @@ export interface UseInlineCommentsParams {
   token: string;
   editor: Editor | null;
   isEditorReadOnly: boolean;
+  canEditContent?: boolean;
   canComment: boolean;
   effectivePermission: DocPermission;
   onOpenCommentsInspector: () => void;
 }
 
 export function useInlineComments({
-  docId, workspaceId, actorId, token, editor, isEditorReadOnly, canComment,
+  docId, workspaceId, actorId, token, editor, isEditorReadOnly, canEditContent, canComment,
   effectivePermission, onOpenCommentsInspector,
 }: UseInlineCommentsParams) {
   const session = useMemo(createDiscussionSession, [docId, workspaceId, actorId]);
@@ -37,8 +38,8 @@ export function useInlineComments({
   const [refreshAttempt, setRefreshAttempt] = useState(0);
   const [anchors, setAnchors] = useState<{ session: typeof session; editor: Editor; ids: Set<string> }>();
   const commentThreadCardRef = useRef<HTMLDivElement>(null);
-  const current = useRef({ session, editor, isEditorReadOnly, canComment, effectivePermission, actorId });
-  current.current = { session, editor, isEditorReadOnly, canComment, effectivePermission, actorId };
+  const current = useRef({ session, editor, isEditorReadOnly, canEditContent, canComment, effectivePermission, actorId });
+  current.current = { session, editor, isEditorReadOnly, canEditContent, canComment, effectivePermission, actorId };
   const activeSession = useRef<typeof session>();
   const allowedSession = () => current.current.session === session && current.current.canComment;
   const canUpdateUi = () => allowedSession() && activeSession.current === session;
@@ -243,7 +244,8 @@ export function useInlineComments({
       await kbStore.toggleResolveComment(docId, item.id);
       const after = findComment(item.id);
       const active = current.current;
-      if (after && item.anchorMarkId && canUpdateUi() && !active.isEditorReadOnly && active.editor && !active.editor.isDestroyed) {
+      const mayMutateMarks = active.canEditContent ?? !active.isEditorReadOnly;
+      if (after && item.anchorMarkId && canUpdateUi() && mayMutateMarks && active.editor && !active.editor.isDestroyed) {
         active.editor.commands.resolveCommentById(item.anchorMarkId, after.isResolved);
       }
     }, '未能更改讨论状态，请稍后重试。');
@@ -258,7 +260,8 @@ export function useInlineComments({
       setActiveComment((value) => value?.id === item.id || value?.id === item.anchorMarkId ? null : value);
       const active = current.current;
       const mark = anchorMarkId || item.anchorMarkId;
-      if (mark && !active.isEditorReadOnly && active.editor && !active.editor.isDestroyed) {
+      const mayMutateMarks = active.canEditContent ?? !active.isEditorReadOnly;
+      if (mark && mayMutateMarks && active.editor && !active.editor.isDestroyed) {
         active.editor.commands.removeCommentById(mark);
       }
     }, '未能删除讨论，请稍后重试。');

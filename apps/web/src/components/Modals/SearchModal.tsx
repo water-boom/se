@@ -144,6 +144,21 @@ export async function executeMultiFilterSearch(params: {
   return apiClient.search(params.workspaceId, queryDto);
 }
 
+/** Strip raw Markdown syntax, attachment URIs, and table rules from search snippets while keeping highlight tags. */
+export function sanitizeSearchSnippet(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '[图片]')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?/g, ' ')
+    .replace(/\|+/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^[#>\s]+/gm, '')
+    .replace(/[`*_~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function mapBackendSearchItems(
   items: SearchResultItem[],
   activeWorkspaceId?: string,
@@ -1203,16 +1218,13 @@ const SearchContent: React.FC<
                 )}
                 {results.map((result) => {
                   const { doc, matchedSnippet, workspaceName } = result;
-                  const cleanSnippet =
+                  const rawSnippet =
                     matchedSnippet &&
                     matchedSnippet.replace(/<[^>]+>/g, "").trim() !==
                       (doc.title || "").trim()
                       ? matchedSnippet
-                      : doc.contentMd
-                          ?.replace(/[#*`>]/g, "")
-                          .replace(/\s+/g, " ")
-                          .trim()
-                          .slice(0, 72) || "";
+                      : doc.contentMd || "";
+                  const cleanSnippet = sanitizeSearchSnippet(rawSnippet).slice(0, 140);
                   return (
                     <Command.Item
                       key={`${doc.workspaceId || "ws"}:${doc.id}`}

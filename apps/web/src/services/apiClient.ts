@@ -671,13 +671,31 @@ export class ApiClient {
     });
   }
 
-  async exportDoc(docId: string, format: string): Promise<Blob> {
+  async refreshAccessToken(): Promise<boolean> {
+    return this.tryRefreshSession(this.sessionEpoch);
+  }
+
+  async exportDoc(docId: string, format: string, retried = false): Promise<Blob> {
+    const epoch = this.sessionEpoch;
+    const dispatchedToken = this.token;
     const url = `${API_BASE_URL}/documents/${docId}/export?format=${format}`;
     const headers: Record<string, string> = {};
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
+    if (dispatchedToken) {
+      headers['Authorization'] = `Bearer ${dispatchedToken}`;
     }
     const res = await fetch(url, { headers });
+    if (
+      res.status === 401 &&
+      !retried &&
+      epoch === this.sessionEpoch &&
+      this.refreshToken
+    ) {
+      const alreadyRotated = Boolean(this.token && dispatchedToken !== this.token);
+      const refreshed = alreadyRotated || await this.tryRefreshSession(epoch);
+      if (refreshed && epoch === this.sessionEpoch) {
+        return this.exportDoc(docId, format, true);
+      }
+    }
     if (!res.ok) {
       if (res.status === 401) throw new ApiRequestError('登录已失效，请重新登录', 401);
       if (res.status === 403) throw new ApiRequestError('没有导出该文档的权限', 403);

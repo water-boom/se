@@ -40,4 +40,32 @@ describe('Document export download', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 403 }));
     await expect(apiClient.exportDoc('doc-1', 'pdf')).rejects.toThrow('没有导出该文档的权限');
   });
+
+  it('refreshes the session and retries export once on 401', async () => {
+    apiClient.setTokens({ accessToken: 'expired-token', refreshToken: 'refresh-ok' });
+    const exportedBlob = new Blob(['pdf-content'], { type: 'application/pdf' });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          code: 0,
+          data: { accessToken: 'fresh-token', refreshToken: 'refresh-next', expiresIn: 7200 },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        blob: async () => exportedBlob,
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const blob = await apiClient.exportDoc('doc-1', 'pdf');
+    expect(blob).toBe(exportedBlob);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer fresh-token');
+    apiClient.clearSession();
+  });
 });

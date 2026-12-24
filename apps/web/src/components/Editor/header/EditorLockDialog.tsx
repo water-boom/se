@@ -21,6 +21,7 @@ export interface EditorLockDialogProps {
   onLockReviewDateChange?: (dateStr: string) => void;
   onLockConfirm: (e: React.FormEvent) => void;
   onCloseLockPopover: () => void;
+  isSubmitting?: boolean;
 }
 
 export const EditorLockDialog: React.FC<EditorLockDialogProps> = ({
@@ -34,6 +35,7 @@ export const EditorLockDialog: React.FC<EditorLockDialogProps> = ({
   onLockReviewDateChange,
   onLockConfirm,
   onCloseLockPopover,
+  isSubmitting = false,
 }) => (
   <Dialog
     open={open}
@@ -99,11 +101,11 @@ export const EditorLockDialog: React.FC<EditorLockDialogProps> = ({
           )}
         </fieldset>
         <div className="flex justify-end gap-2 border-t border-line pt-3">
-          <Button type="button" variant="ghost" onClick={onCloseLockPopover}>
+          <Button type="button" variant="ghost" disabled={isSubmitting} onClick={onCloseLockPopover}>
             取消
           </Button>
-          <Button type="submit" variant="accent">
-            确认定稿
+          <Button type="submit" variant="accent" disabled={isSubmitting}>
+            {isSubmitting ? '锁定中…' : '确认定稿'}
           </Button>
         </div>
       </form>

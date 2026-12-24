@@ -10,6 +10,7 @@ export interface SubpageGalleryProps {
   docId: string;
   visibleSubpages?: readonly ExtendedDocNode[];
   onSelectDoc?: (docId: string) => void;
+  onCreateSubpage?: () => void | Promise<void>;
   onOpenTemplates?: () => void;
   readOnly?: boolean;
   canCreateSubpages?: boolean;
@@ -19,6 +20,7 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
   docId,
   visibleSubpages,
   onSelectDoc,
+  onCreateSubpage,
   onOpenTemplates,
   readOnly = false,
   canCreateSubpages = !readOnly,
@@ -55,6 +57,10 @@ export const SubpageGallery: React.FC<SubpageGalleryProps> = ({
 
   const handleCreateSubpage = async () => {
     if (!allowSubpageCreate || inFlight.current) return;
+    if (onCreateSubpage) {
+      await onCreateSubpage();
+      return;
+    }
     const request = Symbol(docId);
     inFlight.current = request;
     setCreateError('');
