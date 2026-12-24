@@ -16,12 +16,12 @@ import {
   PanelLeftClose,
   LayoutDashboard,
   Network,
-  Filter,
   LogOut,
   X,
 } from "lucide-react";
 import { UserRole, WorkspaceSummary } from "@syncnote/shared";
-import { DirectoryTree } from "../Tree/DirectoryTree";
+import { DirectoryTree, type TagFilterMode } from "../Tree/DirectoryTree";
+import { DirectoryTagFilterPopover } from "./DirectoryTagFilterPopover";
 import { ExtendedDocNode, TagItem } from "../../services/knowledgeBaseStore";
 import { CollabUser } from "../Editor/CollabEditor";
 import { SettingsTab } from "../Settings/SettingsModal";
@@ -60,7 +60,8 @@ export interface LeftSidebarProps {
   isFocusMode: boolean;
   favorites: ExtendedDocNode[];
   tags: TagItem[];
-  selectedTagFilter: string;
+  selectedTagFilter: string | readonly string[];
+  tagFilterMode?: TagFilterMode;
   treeData: ExtendedDocNode[];
   filteredDocs: ExtendedDocNode[];
   trashCount: number;
@@ -76,6 +77,8 @@ export interface LeftSidebarProps {
   onOpenTopology?: () => void;
   onToggleFocusMode: () => void;
   onSelectTagFilter: (tagId: string) => void;
+  onChangeTagFilters?: (tagIds: string[]) => void;
+  onChangeTagFilterMode?: (mode: TagFilterMode) => void;
   onSelectDoc: (docId: string) => void;
   onAddDoc: (
     parentId: string | null,
@@ -165,6 +168,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onOpenSearch,
   onOpenTopology,
   onSelectTagFilter,
+  onChangeTagFilters,
+  onChangeTagFilterMode,
+  tagFilterMode = "all",
   onSelectDoc,
   onAddDoc,
   onDuplicateDoc,
@@ -336,8 +342,45 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     });
   }, [favorites]);
 
-  const activeTag = tags.find((t) => t.id === selectedTagFilter);
+  const activeTagIds = useMemo(() => {
+    const raw =
+      typeof selectedTagFilter === "string"
+        ? selectedTagFilter
+          ? [selectedTagFilter]
+          : []
+        : selectedTagFilter;
+    return [...new Set(raw.filter(Boolean))];
+  }, [selectedTagFilter]);
+  const activeTags = useMemo(
+    () =>
+      activeTagIds.flatMap((id) => {
+        const found = tags.find((t) => t.id === id);
+        return found ? [found] : [];
+      }),
+    [activeTagIds, tags],
+  );
+  const activeTag = activeTags[0];
   const filterButtonRef = useRef<HTMLButtonElement>(null);
+
+  const clearAllTagFilters = () => {
+    if (onChangeTagFilters) {
+      onChangeTagFilters([]);
+    } else {
+      onSelectTagFilter("");
+    }
+    filterButtonRef.current?.focus();
+  };
+
+  const removeSingleTagFilter = (tagId: string) => {
+    if (onChangeTagFilters) {
+      const next = activeTagIds.filter((id) => id !== tagId);
+      onChangeTagFilters(next);
+      if (next.length === 0) filterButtonRef.current?.focus();
+    } else {
+      onSelectTagFilter("");
+      filterButtonRef.current?.focus();
+    }
+  };
   const activeFilterNoticeId = useId();
   const workspaceDisplayName = activeWorkspace?.name || "工作空间";
   const activeRole = activeWorkspace?.role;
@@ -690,80 +733,93 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 ) : (
                   <DirectoryTree
                     key={`${activeWorkspace?.id ?? "no-workspace"}:${currentUser.id}`}
-                    nodes={selectedTagFilter ? filteredDocs : treeData}
+                    nodes={activeTags.length > 0 ? filteredDocs : treeData}
                     selectedDocId={selectedDocId}
                     currentUserId={currentUser.id}
                     canEditWorkspace={canCreateDoc}
                     currentUserRole={activeRole}
-                    isFiltered={Boolean(selectedTagFilter)}
+                    isFiltered={activeTags.length > 0}
                     visibleRestrictedRoots={treeData.some((node) => node.isRestricted)}
                     directoryFilter={tags.length > 0 ? (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            ref={filterButtonRef}
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="按标签筛选"
-                            aria-describedby={activeTag ? activeFilterNoticeId : undefined}
-                            title={activeTag ? `已筛选：${activeTag.name}` : "按标签筛选"}
-                            className={cn(
-                              "h-6 w-6 shrink-0 rounded-md [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9",
-                              activeTag
-                                ? "bg-accent-soft text-accent hover:bg-accent-soft"
-                                : "text-ink-muted hover:text-ink",
-                            )}
-                          >
-                            <Filter size={12} aria-hidden="true" />
-                            {activeTag && <span className="sr-only">已筛选</span>}
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent
-                          align="end"
-                          className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-56 overflow-y-auto"
-                        >
-                          <DropdownMenuLabel className="text-xs normal-case tracking-normal">
-                            文档标签筛选
-                          </DropdownMenuLabel>
-                          <DropdownMenuItem onSelect={() => onSelectTagFilter("")} className="min-h-8 justify-between">
-                            全部文档
-                            {!activeTag && <Check size={13} className="text-accent" aria-hidden="true" />}
-                          </DropdownMenuItem>
-                          {tags.map((tag) => {
-                            const active = activeTag?.id === tag.id;
-                            return (
-                              <DropdownMenuItem
-                                key={tag.id}
-                                textValue={tag.name}
-                                onSelect={() => onSelectTagFilter(active ? "" : tag.id)}
-                                className="min-h-8 justify-between"
-                              >
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <span className="h-2 w-2 shrink-0 rounded-full"
-                                    style={{ backgroundColor: tag.color }} aria-hidden="true" />
-                                  <span className="min-w-0 break-words">{tag.name}</span>
-                                </span>
-                                {active && <Check size={13} className="shrink-0 text-accent" aria-hidden="true" />}
-                              </DropdownMenuItem>
-                            );
-                          })}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <DirectoryTagFilterPopover
+                        tags={tags}
+                        treeData={treeData}
+                        selectedTagFilter={activeTagIds}
+                        activeFilterNoticeId={activeFilterNoticeId}
+                        triggerRef={filterButtonRef}
+                        matchMode={tagFilterMode}
+                        onSelectTagFilter={onSelectTagFilter}
+                        onChangeTagFilters={onChangeTagFilters}
+                        onChangeMatchMode={onChangeTagFilterMode}
+                      />
                     ) : undefined}
-                    directoryFilterNotice={activeTag ? (
+                    directoryFilterNotice={activeTags.length === 1 ? (
                       <div className="mx-2 my-1 flex min-w-0 items-center gap-2 rounded-md bg-accent-soft px-2 text-xs text-accent">
                         <span role="status" id={activeFilterNoticeId} className="min-w-0 flex-1 break-words py-1.5">标签：{activeTag.name}</span>
                         <button
                           type="button"
-                          onClick={() => {
-                            onSelectTagFilter("");
-                            filterButtonRef.current?.focus();
-                          }}
+                          onClick={clearAllTagFilters}
                           aria-label="清除标签筛选"
                           className="nt-focus inline-grid h-8 w-8 shrink-0 place-items-center rounded-md hover:bg-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                         >
                           <X size={13} aria-hidden="true" />
                         </button>
+                      </div>
+                    ) : activeTags.length >= 2 ? (
+                      <div className="mx-2 my-1 space-y-1.5 rounded-md border border-accent-border/60 bg-accent-soft/70 px-2 py-1.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-accent">
+                            <span role="status" id={activeFilterNoticeId} className="truncate font-medium">
+                              已选 {activeTags.length} 个标签
+                            </span>
+                            {onChangeTagFilterMode ? (
+                              <button
+                                type="button"
+                                onClick={() => onChangeTagFilterMode(tagFilterMode === "all" ? "any" : "all")}
+                                title="点击切换同时满足或任一满足"
+                                className="nt-focus shrink-0 rounded border border-accent-border/70 bg-canvas/80 px-1.5 py-px text-[10.5px] font-medium text-accent hover:bg-canvas"
+                              >
+                                {tagFilterMode === "all" ? "同时" : "任一"}
+                              </button>
+                            ) : (
+                              <span className="shrink-0 text-[10.5px] opacity-80">
+                                {tagFilterMode === "all" ? "同时满足" : "任一满足"}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={clearAllTagFilters}
+                            aria-label="清除标签筛选"
+                            title="清除全部标签筛选"
+                            className="nt-focus inline-flex h-6 shrink-0 items-center rounded px-1.5 text-[11px] text-accent hover:bg-hover"
+                          >
+                            清空
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {activeTags.map((tag) => (
+                            <span
+                              key={tag.id}
+                              className="inline-flex max-w-full items-center gap-1 rounded border border-accent-border/60 bg-canvas/85 py-0.5 pl-1.5 pr-0.5 text-[11px] text-ink"
+                            >
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: tag.color }}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{tag.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => removeSingleTagFilter(tag.id)}
+                                aria-label={`移除标签 ${tag.name}`}
+                                className="nt-focus inline-grid h-4 w-4 shrink-0 place-items-center rounded text-ink-subtle hover:bg-hover hover:text-ink"
+                              >
+                                <X size={10} aria-hidden="true" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     ) : undefined}
                     onSelectDoc={onSelectDoc}

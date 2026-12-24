@@ -163,8 +163,11 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     selectedNode,
     isFilesView,
     navigationStatus,
-    selectedTagFilter,
+    selectedTagFilters,
     setSelectedTagFilter,
+    setSelectedTagFilters,
+    tagFilterMode,
+    setTagFilterMode,
     autoEditDocId,
     searchMatch,
     setSearchMatch,
@@ -224,11 +227,17 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
     ? discoveryDirectory.docs
     : undefined;
   const directoryNotice = !demoMode && isDiscoveryView && !confirmedSidebarDocs
-    ? discoveryDirectory.status === 'offline'
-      ? '网络已断开，恢复连接后重新核对目录。'
-      : discoveryDirectory.status === 'unavailable'
-        ? '暂无法确认可访问的目录。'
-        : '正在核对可访问的目录…'
+    ? navigationStatus === 'unavailable'
+      ? '当前链接不可访问，可切换空间或返回首页。'
+      : navigationStatus === 'retryable'
+        ? browserOnline
+          ? '当前链接暂不可载入，请重试或返回首页。'
+          : '网络已断开，恢复连接后重新核对目录。'
+        : discoveryDirectory.status === 'offline'
+          ? '网络已断开，恢复连接后重新核对目录。'
+          : discoveryDirectory.status === 'unavailable'
+            ? '暂无法确认可访问的目录。'
+            : '正在核对可访问的目录…'
     : undefined;
   const cachedSidebarAtCheck = discoveryDirectory.status === 'ready' ? discoveryDirectory.cachedAtCheck : undefined;
   const sidebar = useMemo(() => projectSidebarDirectory({
@@ -421,7 +430,7 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const canViewDocHistory = canViewHistoryOrAudit(selectedDocPerm, false);
   const canEditDoc = isAtLeastEdit(selectedDocPerm);
 
-  const currentTag = tags.some((tag) => tag.id === selectedTagFilter) ? selectedTagFilter : '';
+  const currentTags = selectedTagFilters.filter((id) => tags.some((tag) => tag.id === id));
 
   const routeNotVisible =
     navigationStatus === 'unavailable' ||
@@ -454,9 +463,14 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         directoryNotice={directoryNotice}
         favorites={directoryNotice ? [] : sidebar.favorites}
         tags={tags}
-        selectedTagFilter={currentTag}
+        selectedTagFilter={currentTags}
+        tagFilterMode={tagFilterMode}
         treeData={sidebar.roots}
-        filteredDocs={currentTag ? projectDirectoryTagMatches(sidebar.docs, currentTag) : sidebar.roots}
+        filteredDocs={
+          currentTags.length > 0
+            ? projectDirectoryTagMatches(sidebar.docs, currentTags, tagFilterMode)
+            : sidebar.roots
+        }
         trashCount={trashCount}
         currentUser={currentUser}
         onCloseSidebar={closeSidebar}
@@ -473,6 +487,8 @@ export default function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
         onOpenTopology={() => openOverlay({ kind: 'topology' })}
         onToggleFocusMode={toggleFocus}
         onSelectTagFilter={setSelectedTagFilter}
+        onChangeTagFilters={setSelectedTagFilters}
+        onChangeTagFilterMode={setTagFilterMode}
         onSelectDoc={navigateToDoc}
         onAddDoc={(parentId, isRestricted) => handleAddDoc(parentId, isRestricted)}
         onDuplicateDoc={(docId) => void handleDuplicateDoc(docId)}

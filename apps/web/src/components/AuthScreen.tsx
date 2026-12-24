@@ -64,7 +64,13 @@ function IndexFolio() {
   );
 }
 
-export function AuthScreen({ onAuthenticated, context }: { context?: 'invite' | 'share'; onAuthenticated: (user: UserProfile) => void }) {
+export function AuthScreen({
+  onAuthenticated,
+  context,
+}: {
+  context?: 'invite' | 'share';
+  onAuthenticated: (user: UserProfile, meta?: { isNewAccount?: boolean }) => void;
+}) {
   const [registering, setRegistering] = useState(false);
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -93,7 +99,7 @@ export function AuthScreen({ onAuthenticated, context }: { context?: 'invite' | 
         ? await apiClient.register(email.trim(), username.trim(), password)
         : await apiClient.login(email.trim(), password);
       setPassword('');
-      onAuthenticated(user);
+      onAuthenticated(user, { isNewAccount: registering });
     } catch (err) {
       setError(formatApiErrorMessage(err, '请求失败，请稍后重试'));
     } finally {

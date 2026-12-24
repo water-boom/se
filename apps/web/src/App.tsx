@@ -10,7 +10,11 @@ import { isDemoEnabled } from './config/demo';
 import { formatApiErrorMessage } from './lib/errorMessage';
 import { apiClient, ApiRequestError } from './services/apiClient';
 import { kbStore } from './services/knowledgeBaseStore';
-import { buildAppPath, resolveAppBasePath } from './services/workspaceNavigation';
+import {
+  buildAppPath,
+  clearWorkspaceSearchPreservingHash,
+  resolveAppBasePath,
+} from './services/workspaceNavigation';
 
 export { buildAppPath, resolveAppBasePath };
 
@@ -88,11 +92,14 @@ function AuthenticatedApp() {
   const [retry, setRetry] = useState(0);
   const signingOut = useRef(false);
 
-  const authenticate = (user: UserProfile) => {
+  const authenticate = (user: UserProfile, meta?: { isNewAccount?: boolean }) => {
     if (user.id === 'user-demo') {
       // An explicitly selected demo has neither a team session nor a team address.
       apiClient.clearSession();
       window.history.replaceState(null, '', resolveAppBasePath());
+    } else if (meta?.isNewAccount) {
+      // A newly registered account must not inherit a stale ?workspaceId/?docId from an expired session.
+      clearWorkspaceSearchPreservingHash();
     }
     kbStore.prepareUser(user.id);
     setAuthState('ready');
@@ -128,7 +135,7 @@ function AuthenticatedApp() {
   }, [retry]);
 
   const returnToLogin = () => {
-    if (kbStore.getIsDemoMode()) window.history.replaceState(null, '', resolveAppBasePath());
+    clearWorkspaceSearchPreservingHash();
     apiClient.clearSession();
     kbStore.suspendUser();
     setAuthState('login');
@@ -147,6 +154,7 @@ function AuthenticatedApp() {
       // ApiClient clears the local session in finally even if server revocation fails.
       toast.warning('已退出此设备。暂未能确认服务器已撤销本次会话。');
     } finally {
+      clearWorkspaceSearchPreservingHash();
       kbStore.suspendUser();
       setAuthState('login');
       signingOut.current = false;

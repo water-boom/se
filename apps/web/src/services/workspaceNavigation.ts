@@ -132,6 +132,15 @@ export function writeWorkspacePath(
   else browser.history.pushState(null, '', path);
 }
 
+/** 清理查询参数中的旧空间/文档路由，同时保留应用子路径与 `#invite=...` 等 hash。 */
+export function clearWorkspaceSearchPreservingHash(
+  browser: Pick<Window, 'history' | 'location'> = window,
+): string {
+  const nextPath = `${resolveAppBasePath(browser.location.pathname)}${browser.location.hash || ''}`;
+  writeWorkspacePath(nextPath, 'replace', browser);
+  return nextPath;
+}
+
 export function isUnavailableRouteError(error: unknown): boolean {
   return error instanceof ApiRequestError && (error.status === 403 || error.status === 404);
 }

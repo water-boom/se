@@ -4,6 +4,7 @@ import { apiClient, ApiRequestError } from '../src/services/apiClient';
 import { KnowledgeBaseStore } from '../src/services/knowledgeBaseStore';
 import {
   buildWorkspacePath,
+  clearWorkspaceSearchPreservingHash,
   parseWorkspaceRoute,
   resolveWorkspaceRoute,
   writeWorkspacePath,
@@ -233,5 +234,23 @@ describe('workspace links and history', () => {
     });
     expect(getTree).not.toHaveBeenCalled();
     expect(lookupDocument).not.toHaveBeenCalled();
+  });
+
+  it('clears stale workspace/doc search params while preserving base path and hash invites', () => {
+    const rootHistory = memoryHistory('/?workspaceId=ws-a&docId=doc-a&modal=share');
+    expect(clearWorkspaceSearchPreservingHash(rootHistory.browser)).toBe('/');
+    expect(rootHistory.browser.location.search).toBe('');
+    expect(rootHistory.browser.history.replaceState).toHaveBeenCalledTimes(1);
+
+    const inviteHistory = memoryHistory('/noter/?workspaceId=ws-a&docId=doc-a#invite=tok-123');
+    expect(clearWorkspaceSearchPreservingHash(inviteHistory.browser)).toBe('/noter/#invite=tok-123');
+    expect(inviteHistory.browser.location.pathname).toBe('/noter/');
+    expect(inviteHistory.browser.location.search).toBe('');
+    expect(inviteHistory.browser.location.hash).toBe('#invite=tok-123');
+    expect(inviteHistory.browser.history.replaceState).toHaveBeenCalledTimes(1);
+
+    const cleanHistory = memoryHistory('/noter/#invite=tok-123');
+    expect(clearWorkspaceSearchPreservingHash(cleanHistory.browser)).toBe('/noter/#invite=tok-123');
+    expect(cleanHistory.browser.history.replaceState).not.toHaveBeenCalled();
   });
 });

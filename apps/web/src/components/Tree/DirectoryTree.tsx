@@ -89,15 +89,27 @@ export interface DirectoryTreeProps {
   onOpenShare?: (docId: string) => void;
 }
 
+export type TagFilterMode = "all" | "any";
+
 /** A tag view is a flat list of matches, not the original tree.
  * Keep canonical parent/path metadata without rendering unmatched descendants.
  */
 export function projectDirectoryTagMatches(
   documents: readonly ExtendedDocNode[],
-  tagId: string,
+  tagFilter: string | readonly string[],
+  mode: TagFilterMode = "all",
 ): ExtendedDocNode[] {
+  const rawIds = typeof tagFilter === "string" ? (tagFilter ? [tagFilter] : []) : tagFilter;
+  const tagIds = [...new Set(rawIds.filter(Boolean))];
+  if (tagIds.length === 0) return [];
   return documents
-    .filter((doc) => doc.tags?.includes(tagId))
+    .filter((doc) => {
+      const docTags = doc.tags;
+      if (!docTags || docTags.length === 0) return false;
+      return mode === "any"
+        ? tagIds.some((id) => docTags.includes(id))
+        : tagIds.every((id) => docTags.includes(id));
+    })
     .map((doc) => ({ ...doc, children: [] }));
 }
 

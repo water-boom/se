@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkspaceSummary } from '@syncnote/shared';
 import type { CollabUser } from '../components/Editor/CollabEditor';
+import type { TagFilterMode } from '../components/Tree/DirectoryTree';
 import { locateDocumentSearchMatch } from '../components/Layout/documentSearchMatch';
 import type { SearchResultIntent } from '../components/Modals/searchSession';
 import { apiClient } from '../services/apiClient';
@@ -109,7 +110,24 @@ export function useWorkspaceUrlSync(options: UseWorkspaceUrlSyncOptions) {
   const [selectedDocId, setSelectedDocId] = useState('');
   const [isFilesView, setIsFilesView] = useState(false);
   const [navigationStatus, setNavigationStatus] = useState<NavigationStatus>('loading');
-  const [selectedTagFilter, setSelectedTagFilter] = useState('');
+  const [selectedTagFilters, setSelectedTagFiltersState] = useState<string[]>([]);
+  const [tagFilterMode, setTagFilterMode] = useState<TagFilterMode>('all');
+  const selectedTagFilter = selectedTagFilters[0] ?? '';
+
+  const setSelectedTagFilters = useCallback((next: string[]) => {
+    const unique = [...new Set(next.filter(Boolean))];
+    setSelectedTagFiltersState(unique);
+    if (unique.length === 0) setTagFilterMode('all');
+  }, []);
+
+  const setSelectedTagFilter = useCallback((tagId: string) => {
+    if (!tagId) {
+      setSelectedTagFiltersState([]);
+      setTagFilterMode('all');
+    } else {
+      setSelectedTagFiltersState([tagId]);
+    }
+  }, []);
   const [autoEditDocId, setAutoEditDocId] = useState('');
   const [searchMatch, setSearchMatch] = useState<SearchResultIntent | null>(null);
   const [searchMatchStatus, setSearchMatchStatus] = useState<'locating' | 'located' | 'not-found'>('locating');
@@ -377,7 +395,11 @@ export function useWorkspaceUrlSync(options: UseWorkspaceUrlSyncOptions) {
     isFilesView,
     navigationStatus,
     selectedTagFilter,
+    selectedTagFilters,
     setSelectedTagFilter,
+    setSelectedTagFilters,
+    tagFilterMode,
+    setTagFilterMode,
     autoEditDocId,
     searchMatch,
     setSearchMatch,
