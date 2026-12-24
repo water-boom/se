@@ -33,7 +33,7 @@ import {
 } from './portalIndex';
 
 const ALL_FILTER_VALUE = '__all__';
-const PORTAL_STATE_STORAGE_PREFIX = 'noter:portal-index:';
+const PORTAL_STATE_STORAGE_PREFIX = 'noter:portal-index:v2:';
 
 interface StoredPortalIndexState {
   userId?: string;
@@ -49,7 +49,7 @@ const VALID_STATUSES = new Set<string>(['', ...PORTAL_STATUS_FILTERS.map((item) 
 
 function readStoredPortalState(workspaceId?: string, userId?: string): StoredPortalIndexState {
   const fallback: StoredPortalIndexState = {
-    indexOpen: false,
+    indexOpen: true,
     filtersOpen: false,
     view: 'all',
     status: '',
@@ -239,20 +239,24 @@ export function PortalKnowledgeIndex({
           <h2 id={headingId} className="text-[15px] font-semibold text-ink">
             知识目录
           </h2>
-        </div>
-        <div className="nt-portal-index-tools">
           <span
-            className="nt-portal-index-count whitespace-nowrap text-xs tabular-nums text-ink-muted"
+            className="nt-portal-count-pill nt-portal-index-count whitespace-nowrap tabular-nums"
             aria-live="polite"
           >
-            {!indexVisible ? `${docs.length} 篇可见` : reviewView && !knownEmpty ? `${visible.length} 篇已确认` : `${visible.length} 篇可见`}
+            {!indexVisible
+              ? `${docs.length} 篇可见`
+              : reviewView && !knownEmpty
+                ? `${visible.length} 篇已确认`
+                : `${visible.length} 篇可见`}
           </span>
+        </div>
+        <div className="nt-portal-index-tools">
           {onOpenDocDiscussion && docs.length > 0 && (
             <Button
               type="button"
               variant={discussionsOpen ? 'subtle' : 'ghost'}
               size="sm"
-              className="nt-portal-discussion-trigger noter-print-hide px-2 text-[12px]"
+              className="nt-portal-discussion-trigger noter-print-hide h-8 px-2.5 text-[12px]"
               disabled={!online}
               title={online ? undefined : discussionRequirement}
               aria-expanded={online && discussionsOpen}
@@ -262,26 +266,13 @@ export function PortalKnowledgeIndex({
               <MessageSquareText size={13} aria-hidden="true" /> 讨论动态{!online && `（${discussionUnavailable}）`}
             </Button>
           )}
-          {compact && docs.length > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              aria-expanded={indexVisible}
-              aria-controls={indexId}
-              className="noter-print-hide px-2 text-[12px]"
-              onClick={() => setIndexOpen((open) => !open)}
-            >
-              {indexVisible ? '收起知识目录' : '浏览知识目录'}
-              <ChevronDown size={13} className={indexVisible ? 'rotate-180' : undefined} aria-hidden="true" />
-            </Button>
-          )}
           {indexVisible && docs.length > 0 && (
             <Button
               variant={filtered ? 'subtle' : 'ghost'}
               size="sm"
               aria-expanded={filtersOpen}
               aria-controls={filtersId}
-              className="noter-print-hide px-2 text-[12px]"
+              className="noter-print-hide h-8 px-2.5 text-[12px]"
               onClick={() => setFiltersOpen((open) => !open)}
             >
               <SlidersHorizontal size={13} aria-hidden="true" />
@@ -292,6 +283,23 @@ export function PortalKnowledgeIndex({
                   · {Number(Boolean(status)) + Number(Boolean(activeTagId))}
                 </span>
               )}
+            </Button>
+          )}
+          {compact && docs.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={indexVisible}
+              aria-controls={indexId}
+              className="noter-print-hide h-8 px-2 text-[12px] text-ink-muted hover:text-ink"
+              onClick={() => setIndexOpen((open) => !open)}
+            >
+              {indexVisible ? '收起知识目录' : '浏览知识目录'}
+              <ChevronDown
+                size={13}
+                className={cn('transition-transform duration-150', indexVisible && 'rotate-180')}
+                aria-hidden="true"
+              />
             </Button>
           )}
         </div>
@@ -344,7 +352,7 @@ export function PortalKnowledgeIndex({
         </div>
 
         {docs.length > 0 && (
-          <p className="mb-1 mt-2 text-xs text-ink-muted">
+          <p className="nt-portal-index-note">
             核验针对当前内容，定稿只限制编辑；两个状态独立。
           </p>
         )}
@@ -431,6 +439,7 @@ export function PortalKnowledgeIndex({
                 parentId = parent.parentId;
               }
               const path = ancestorTitles.join(' / ') || '空间根目录';
+              const directParentTitle = ancestorTitles.length > 0 ? ancestorTitles[ancestorTitles.length - 1] : '';
               const currentStatus = health.reviewStatusByDocId.get(doc.id) ?? 'UNKNOWN';
               const review = reviewIndex.reviews.get(doc.id);
               const rowTags = [...new Set(doc.tags ?? [])].flatMap((id) => {
@@ -461,8 +470,9 @@ export function PortalKnowledgeIndex({
                     <span className="nt-portal-index-document min-w-0">
                       <span className="nt-portal-index-title">{title}</span>
                       <span className="nt-portal-index-meta" title={path}>
-                        {rowTags.length
-                          ? rowTags.slice(0, 2).map((tag) => (
+                        {rowTags.length > 0 ? (
+                          <>
+                            {rowTags.slice(0, 2).map((tag) => (
                               <span key={tag.id} className="nt-portal-index-tag" title={tag.name}>
                                 <span
                                   className="nt-portal-index-tag-dot"
@@ -471,8 +481,19 @@ export function PortalKnowledgeIndex({
                                 />
                                 <span>{tag.name}</span>
                               </span>
-                            ))
-                          : !maintainer && <span className="nt-portal-index-path">{path}</span>}
+                            ))}
+                            {directParentTitle && (
+                              <span
+                                className="nt-portal-index-path nt-portal-index-path--after-tag"
+                                title={path}
+                              >
+                                {directParentTitle}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          !maintainer && <span className="nt-portal-index-path">{path}</span>
+                        )}
                         {maintainer && (
                           <span className="nt-portal-index-maintainer" title={`维护人：${maintainer}`}>
                             维护：{maintainer}
@@ -483,12 +504,12 @@ export function PortalKnowledgeIndex({
                     <span className="nt-portal-index-row-status">
                       <KnowledgeReviewBadge status={currentStatus} />
                       {doc.isLocked && (
-                        <span className="nt-portal-row-marker" title="已定稿：正文锁定">
+                        <span className="nt-portal-row-pill" title="已定稿：正文锁定">
                           <Lock size={11} aria-hidden="true" /> 已定稿
                         </span>
                       )}
                       {doc.isRestricted && (
-                        <span className="nt-portal-row-marker">
+                        <span className="nt-portal-row-pill nt-portal-row-pill--restricted">
                           <Shield size={11} aria-hidden="true" /> 受限
                         </span>
                       )}

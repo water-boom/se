@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   BookOpen,
   ChevronDown,
+  ChevronRight,
   FilePlus2,
   HardDrive,
   LayoutTemplate,
@@ -38,6 +39,7 @@ import {
   DropdownMenuTrigger,
   Kbd,
 } from '../ui';
+import { DocEmblemIcon } from '../Editor/emblems';
 import { PortalKnowledgeIndex } from './PortalKnowledgeIndex';
 import { PortalWorkboard } from './PortalWorkboard';
 import {
@@ -98,6 +100,13 @@ type AdminState =
       activities: AuditLogDto[] | null;
     };
 
+const ROLE_LABELS: Record<UserRole, string> = {
+  [UserRole.OWNER]: '所有者',
+  [UserRole.ADMIN]: '管理员',
+  [UserRole.EDITOR]: '编辑者',
+  [UserRole.VIEWER]: '只读成员',
+};
+
 function WorkspaceReference({
   workspace,
   health,
@@ -143,112 +152,163 @@ function WorkspaceReference({
     manager && (!online || (state.status === 'ready' && (!state.storage || !state.activities)));
 
   return (
-    <details className="nt-portal-reference" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-      <summary>
-        <span className="flex min-w-0 items-center gap-2">
-          <Activity size={15} className="shrink-0 text-ink-muted" aria-hidden="true" />
+    <section aria-label="知识库健康度" className="nt-health-card">
+      <div className="nt-health-head">
+        <h2>
+          <Activity size={14} className="shrink-0 text-accent" aria-hidden="true" />
           <span>知识库健康度</span>
-        </span>
-        <ChevronDown size={15} aria-hidden="true" className="nt-portal-reference-chevron" />
-      </summary>
-      <div className="nt-portal-reference-body">
-        <dl className="nt-portal-reference-facts">
-          <div>
-            <dt>已定稿</dt>
-            <dd>
-              {health.lockedCount} / {health.totalCount} 篇
-            </dd>
-          </div>
-          <div>
-            <dt>超 {STALE_DOC_DAYS} 天未更新</dt>
-            <dd>{health.staleDocs.length} 篇</dd>
-          </div>
-          <div>
-            <dt>未归类标签</dt>
-            <dd>{health.untaggedDocs.length} 篇</dd>
-          </div>
-          {members > 0 && (
-            <div>
-              <dt>空间成员</dt>
-              <dd>{members} 人</dd>
-            </div>
-          )}
-          {manager && online && state.status === 'ready' && state.storage && (
-            <div>
-              <dt>文件已用空间</dt>
-              <dd>
-                {(state.storage.totalBytes / (1024 * 1024)).toFixed(1)} MB ·{' '}
-                {state.storage.usedPercentage.toFixed(1)}%
-              </dd>
-            </div>
-          )}
-        </dl>
-        {onOpenSettings && (
-          <div className="noter-print-hide mt-2 flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => onOpenSettings('storage')}>
-              <HardDrive size={14} aria-hidden="true" /> {manager ? '空间附件与存储配额' : '浏览资料'}
-            </Button>
-            {manager && !kbStore.getIsDemoMode() && (
-              <Button variant="outline" onClick={() => onOpenSettings('audit')}>
-                <ScrollText size={14} aria-hidden="true" /> 查看完整审计
-              </Button>
-            )}
-          </div>
-        )}
-        {manager && online && state.status === 'loading' && (
-          <p role="status" className="mt-3 text-xs text-ink-muted">
-            正在读取空间资源与协作动态…
-          </p>
-        )}
-        {unavailable && (
-          <div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-            <span>{online ? '部分空间资源暂不可读取。' : '离线时无法读取协作动态与空间配额。'}</span>
-            {online && (
-              <Button variant="ghost" size="sm" onClick={() => setAttempt((value) => value + 1)}>
-                重试
-              </Button>
-            )}
-          </div>
-        )}
-        {manager && online && state.status === 'ready' && state.activities && (
-          <section aria-label="团队协作动态" className="nt-portal-activity">
-            <h3>团队协作动态</h3>
-            {state.activities.length ? (
-              <ul>
-                {state.activities.map((entry) => {
-                  const item = formatTeamActivityEntry(entry);
-                  const accessibleId = item.docId && visibleDocIds.has(item.docId) ? item.docId : null;
-                  const targetTitle = !item.docId || accessibleId ? item.targetTitle : '';
-                  return (
-                    <li key={item.id}>
-                      <span className="min-w-0">
-                        <strong>{item.actorName}</strong> {item.verb}
-                        {targetTitle ? ' ' : ''}
-                        {targetTitle &&
-                          (accessibleId ? (
-                            <button
-                              type="button"
-                              onClick={() => onSelectDoc(accessibleId)}
-                              className="nt-portal-text-link"
-                            >
-                              {targetTitle}
-                            </button>
-                          ) : (
-                            <span>{targetTitle}</span>
-                          ))}
-                      </span>
-                      <time dateTime={item.createdAt}>{formatIndexDate(item.createdAt)}</time>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="text-xs text-ink-muted">还没有可见的团队操作记录。</p>
-            )}
-          </section>
+        </h2>
+        {health.totalCount > 0 && (
+          <span className="nt-health-ratio tabular-nums">定稿率 {health.lockRatio}%</span>
         )}
       </div>
-    </details>
+
+      {health.totalCount > 0 && (
+        <div className="nt-health-meter" aria-hidden="true">
+          <div className="nt-health-meter-fill" style={{ width: `${Math.min(100, Math.max(0, health.lockRatio))}%` }} />
+        </div>
+      )}
+
+      <dl className="nt-health-grid">
+        <div className="nt-health-metric">
+          <dt>已定稿</dt>
+          <dd>
+            {health.lockedCount}
+            <span> / {health.totalCount} 篇</span>
+          </dd>
+        </div>
+        <div className="nt-health-metric">
+          <dt>超 {STALE_DOC_DAYS} 天未更新</dt>
+          <dd className={health.staleDocs.length > 0 ? 'text-status-wip' : undefined}>
+            {health.staleDocs.length}
+            <span> 篇</span>
+          </dd>
+        </div>
+        <div className="nt-health-metric">
+          <dt>未归类标签</dt>
+          <dd>
+            {health.untaggedDocs.length}
+            <span> 篇</span>
+          </dd>
+        </div>
+        {members > 0 ? (
+          <div className="nt-health-metric">
+            <dt>空间成员</dt>
+            <dd>
+              {members}
+              <span> 人</span>
+            </dd>
+          </div>
+        ) : (
+          <div className="nt-health-metric">
+            <dt>已核验</dt>
+            <dd className={health.verifiedDocs.length > 0 ? 'text-status-ready' : undefined}>
+              {health.verifiedDocs.length}
+              <span> 篇</span>
+            </dd>
+          </div>
+        )}
+      </dl>
+
+      {onOpenSettings && (
+        <div className="nt-health-actions noter-print-hide">
+          <button
+            type="button"
+            className="nt-health-action-btn nt-focus"
+            onClick={() => onOpenSettings('storage')}
+          >
+            <HardDrive size={13} className="shrink-0 text-ink-muted" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-start">
+              {manager ? '空间附件与存储配额' : '浏览资料'}
+            </span>
+            <ChevronRight size={13} className="nt-health-action-arrow shrink-0" aria-hidden="true" />
+          </button>
+          {manager && !kbStore.getIsDemoMode() && (
+            <button
+              type="button"
+              className="nt-health-action-btn nt-focus"
+              onClick={() => onOpenSettings('audit')}
+            >
+              <ScrollText size={13} className="shrink-0 text-ink-muted" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate text-start">查看完整审计</span>
+              <ChevronRight size={13} className="nt-health-action-arrow shrink-0" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {manager && (
+        <details className="nt-portal-reference" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+          <summary>
+            <span>空间存储与团队动态</span>
+            <ChevronDown size={14} aria-hidden="true" className="nt-portal-reference-chevron" />
+          </summary>
+          <div className="nt-portal-reference-body">
+            {online && state.status === 'ready' && state.storage && (
+              <div className="nt-health-storage">
+                <span>文件已用空间</span>
+                <strong className="tabular-nums">
+                  {(state.storage.totalBytes / (1024 * 1024)).toFixed(1)} MB ·{' '}
+                  {state.storage.usedPercentage.toFixed(1)}%
+                </strong>
+              </div>
+            )}
+            {online && state.status === 'loading' && (
+              <p role="status" className="mt-2 text-xs text-ink-muted">
+                正在读取空间资源与协作动态…
+              </p>
+            )}
+            {unavailable && (
+              <div role="status" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                <span>{online ? '部分空间资源暂不可读取。' : '离线时无法读取协作动态与空间配额。'}</span>
+                {online && (
+                  <Button variant="ghost" size="sm" onClick={() => setAttempt((value) => value + 1)}>
+                    重试
+                  </Button>
+                )}
+              </div>
+            )}
+            {online && state.status === 'ready' && state.activities && (
+              <section aria-label="团队协作动态" className="nt-portal-activity">
+                <h3>团队协作动态</h3>
+                {state.activities.length ? (
+                  <ul>
+                    {state.activities.map((entry) => {
+                      const item = formatTeamActivityEntry(entry);
+                      const accessibleId = item.docId && visibleDocIds.has(item.docId) ? item.docId : null;
+                      const targetTitle = !item.docId || accessibleId ? item.targetTitle : '';
+                      return (
+                        <li key={item.id}>
+                          <span className="min-w-0">
+                            <strong>{item.actorName}</strong> {item.verb}
+                            {targetTitle ? ' ' : ''}
+                            {targetTitle &&
+                              (accessibleId ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectDoc(accessibleId)}
+                                  className="nt-portal-text-link"
+                                >
+                                  {targetTitle}
+                                </button>
+                              ) : (
+                                <span>{targetTitle}</span>
+                              ))}
+                          </span>
+                          <time dateTime={item.createdAt}>{formatIndexDate(item.createdAt)}</time>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-ink-muted">还没有可见的团队操作记录。</p>
+                )}
+              </section>
+            )}
+          </div>
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -320,7 +380,10 @@ function WorkspacePortal({
   }, [workspaceId, online, canCreate, showsTemplates]);
 
   const visibleTemplates = online && canCreate && !creationUnavailable ? templates : [];
-  const showAside = canShowDirectory && visibleTemplates.length > 0;
+  const visits = useMemo(
+    () => (workspaceId && userId ? readDocumentVisits({ userId, workspaceId }) : []),
+    [workspaceId, userId, docs],
+  );
 
   const create = async (template?: KbTemplate) => {
     if (!canCreate || creating || creationUnavailable) return;
@@ -403,26 +466,106 @@ function WorkspacePortal({
 
       <div className="nt-portal-scroll">
         <div className="nt-portal-shell">
-          <div className="nt-portal-heading">
-            <div className="min-w-0">
-              <h1>{workspace?.name || '工作空间'}</h1>
-              <p>
-                {workspace?.role === UserRole.VIEWER
-                  ? '你在此空间拥有阅读权限，可检索和查阅可见文档。'
-                  : '查找、核对和复用团队的文档与决策。'}
-              </p>
+          <div className="nt-portal-hero">
+            <div className="nt-portal-hero-main">
+              <div className="nt-portal-emblem" aria-hidden="true">
+                <DocEmblemIcon icon={workspace?.icon || 'emblem:folio'} size={22} />
+              </div>
+              <div className="min-w-0">
+                <div className="nt-portal-title-row">
+                  <h1>{workspace?.name || '工作空间'}</h1>
+                  {workspace?.role && (
+                    <span className="nt-portal-role-badge">{ROLE_LABELS[workspace.role]}</span>
+                  )}
+                </div>
+                <p className="nt-portal-subtitle">
+                  {workspace?.role === UserRole.VIEWER
+                    ? '你在此空间拥有阅读权限，可检索和查阅可见文档。'
+                    : '查找、核对和复用团队的文档与决策。'}
+                </p>
+                {canShowDirectory && (
+                  <div className="nt-portal-pulse tabular-nums" aria-label="空间概况">
+                    <span>{docs.length} 篇文档</span>
+                    <span className="nt-portal-pulse-sep" aria-hidden="true" />
+                    <span>已定稿 {health.lockedCount}</span>
+                    {health.verifiedDocs.length > 0 && (
+                      <>
+                        <span className="nt-portal-pulse-sep" aria-hidden="true" />
+                        <span className="text-status-ready">已核验 {health.verifiedDocs.length}</span>
+                      </>
+                    )}
+                    {health.reviewDueDocs.length > 0 && (
+                      <>
+                        <span className="nt-portal-pulse-sep" aria-hidden="true" />
+                        <span className="text-status-wip">待复审 {health.reviewDueDocs.length}</span>
+                      </>
+                    )}
+                    {members > 0 && (
+                      <>
+                        <span className="nt-portal-pulse-sep" aria-hidden="true" />
+                        <span>{members} 位成员</span>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
+
+            {canCreate && (
+              <div className="nt-portal-hero-actions noter-print-hide">
+                {onOpenTemplates ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="accent"
+                        className="nt-portal-create"
+                        disabled={creating || Boolean(creationUnavailable)}
+                        aria-label="新建页面"
+                      >
+                        <Plus size={16} aria-hidden="true" /> 新建页面{' '}
+                        <ChevronDown size={13} aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-[208px]">
+                      <DropdownMenuItem disabled={Boolean(creationUnavailable)} onSelect={() => void create()}>
+                        <FilePlus2 size={15} aria-hidden="true" /> 新建空白知识页
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={Boolean(creationUnavailable)}
+                        aria-label="按模板创建页面"
+                        onSelect={onOpenTemplates}
+                      >
+                        <LayoutTemplate size={15} aria-hidden="true" />
+                        <span className="grid">
+                          <span>按模板创建页面</span>
+                          <span className="text-xs text-ink-muted">含本地 Markdown 导入</span>
+                        </span>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <Button
+                    variant="accent"
+                    className="nt-portal-create"
+                    onClick={openCreate}
+                    disabled={creating || Boolean(creationUnavailable)}
+                  >
+                    <Plus size={16} aria-hidden="true" /> {creating ? '正在创建…' : '新建空白知识页'}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="nt-portal-actions noter-print-hide">
-            {onOpenSearch && (
+          {onOpenSearch && (
+            <div className="nt-portal-command noter-print-hide">
               <button
                 type="button"
                 className="nt-portal-search"
                 aria-label="全局检索知识库"
                 onClick={onOpenSearch}
               >
-                <Search size={17} className="shrink-0 text-accent" aria-hidden="true" />
+                <Search size={16} className="shrink-0 text-accent" aria-hidden="true" />
                 <span className="nt-portal-search-label">
                   <strong>全局检索知识库</strong>
                   <span>在可访问的空间内搜索标题和正文</span>
@@ -431,67 +574,33 @@ function WorkspacePortal({
                   Ctrl K
                 </Kbd>
               </button>
-            )}
-            {canCreate &&
-              (onOpenTemplates ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="accent"
-                      className="nt-portal-create"
-                      disabled={creating || Boolean(creationUnavailable)}
-                      aria-label="新建页面"
-                    >
-                      <Plus size={16} aria-hidden="true" /> 新建页面{' '}
-                      <ChevronDown size={13} aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-[204px]">
-                    <DropdownMenuItem disabled={Boolean(creationUnavailable)} onSelect={() => void create()}>
-                      <FilePlus2 size={15} aria-hidden="true" /> 新建空白知识页
-                    </DropdownMenuItem>
-                    <DropdownMenuItem disabled={Boolean(creationUnavailable)} aria-label="按模板创建页面" onSelect={onOpenTemplates}>
-                      <LayoutTemplate size={15} aria-hidden="true" />
-                      <span className="grid">
-                        <span>按模板创建页面</span>
-                        <span className="text-xs text-ink-muted">含本地 Markdown 导入</span>
-                      </span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : (
-                <Button
-                  variant="accent"
-                  className="nt-portal-create"
-                  onClick={openCreate}
-                  disabled={creating || Boolean(creationUnavailable)}
-                >
-                  <Plus size={16} aria-hidden="true" /> {creating ? '正在创建…' : '新建空白知识页'}
-                </Button>
-              ))}
-          </div>
-
-          {canCreate && creationUnavailable && (
-            <p role="status" className="mt-1 text-xs text-ink-muted">{creationUnavailable}</p>
+            </div>
           )}
 
-          <div
-            className={showAside ? 'nt-portal-content nt-portal-content--with-aside' : 'nt-portal-content'}
-          >
-            <div className="min-w-0">
-              {canShowDirectory ? (
-                <>
-                  {workspaceId && (
-                    <PortalWorkboard
-                      workspaceId={workspaceId}
-                      docs={docs}
-                      visits={userId ? readDocumentVisits({ userId, workspaceId }) : []}
-                      favorites={favorites}
-                      reviewDue={health.reviewDueDocs}
-                      reviews={reviewIndex.reviews}
-                      onSelectDoc={onSelectDoc}
-                    />
-                  )}
+          {canCreate && creationUnavailable && (
+            <p role="status" className="mb-4 text-xs text-ink-muted">
+              {creationUnavailable}
+            </p>
+          )}
+
+          {canShowDirectory ? (
+            <>
+              {workspaceId && (
+                <PortalWorkboard
+                  layout="shelf"
+                  sections={['recent']}
+                  workspaceId={workspaceId}
+                  docs={docs}
+                  visits={visits}
+                  favorites={favorites}
+                  reviewDue={health.reviewDueDocs}
+                  reviews={reviewIndex.reviews}
+                  onSelectDoc={onSelectDoc}
+                />
+              )}
+
+              <div className="nt-portal-content nt-portal-content--with-rail">
+                <div className="min-w-0">
                   <PortalKnowledgeIndex
                     compact
                     docs={docs}
@@ -510,6 +619,62 @@ function WorkspacePortal({
                     onOpenSearch={onOpenSearch}
                     onCreate={canCreate ? openCreate : undefined}
                   />
+                </div>
+
+                <aside className="nt-portal-rail" aria-label="空间动态与概览">
+                  {workspaceId && (
+                    <PortalWorkboard
+                      layout="rail"
+                      sections={['due', 'updated', 'saved']}
+                      updatedLimit={5}
+                      workspaceId={workspaceId}
+                      docs={docs}
+                      visits={visits}
+                      favorites={favorites}
+                      reviewDue={health.reviewDueDocs}
+                      reviews={reviewIndex.reviews}
+                      onSelectDoc={onSelectDoc}
+                    />
+                  )}
+
+                  {visibleTemplates.length > 0 && (
+                    <section className="nt-rail-section nt-rail-section--templates noter-print-hide" aria-label="团队标准模板">
+                      <h2>
+                        <span className="nt-workboard-heading-main">
+                          <LayoutTemplate size={14} className="shrink-0 text-accent" aria-hidden="true" />
+                          <span>团队标准模板</span>
+                        </span>
+                      </h2>
+                      <ul>
+                        {visibleTemplates.slice(0, 3).map((template) => (
+                          <li key={template.id}>
+                            <button
+                              type="button"
+                              className="nt-portal-aside-item"
+                              disabled={creating}
+                              onClick={() => void create(workspaceTemplateToKbTemplate(template))}
+                              title={`从模板新建：${template.title}`}
+                            >
+                              <span className="min-w-0">
+                                <strong>{template.title}</strong>
+                                <span>{template.category || '团队模板'}</span>
+                              </span>
+                              <Plus size={14} aria-hidden="true" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="mt-1 justify-start px-0 text-xs text-accent hover:bg-transparent hover:underline"
+                        onClick={onOpenTemplates}
+                      >
+                        浏览全部模板 <ArrowUpRight size={13} aria-hidden="true" />
+                      </Button>
+                    </section>
+                  )}
+
                   {workspace && (
                     <WorkspaceReference
                       workspace={workspace}
@@ -521,61 +686,25 @@ function WorkspacePortal({
                       onSelectDoc={onSelectDoc}
                     />
                   )}
-                </>
-              ) : (
-                <div className="nt-portal-review-notice" role={directoryStatus === 'unavailable' ? 'alert' : 'status'}>
-                  <span>
-                    {directoryStatus === 'offline'
-                      ? '网络已断开，恢复连接后重新核对可访问的目录。'
-                      : directoryStatus === 'unavailable'
-                        ? '暂无法确认可访问的目录。'
-                        : '正在核对可访问的目录…'}
-                  </span>
-                  {directoryStatus === 'unavailable' && directory && (
-                    <Button variant="outline" size="sm" onClick={directory.retry}>重试目录</Button>
-                  )}
-                </div>
+                </aside>
+              </div>
+            </>
+          ) : (
+            <div className="nt-portal-review-notice" role={directoryStatus === 'unavailable' ? 'alert' : 'status'}>
+              <span>
+                {directoryStatus === 'offline'
+                  ? '网络已断开，恢复连接后重新核对可访问的目录。'
+                  : directoryStatus === 'unavailable'
+                    ? '暂无法确认可访问的目录。'
+                    : '正在核对可访问的目录…'}
+              </span>
+              {directoryStatus === 'unavailable' && directory && (
+                <Button variant="outline" size="sm" onClick={directory.retry}>
+                  重试目录
+                </Button>
               )}
             </div>
-
-            {showAside && (
-              <aside className="nt-portal-aside noter-print-hide" aria-label="空间便捷入口">
-                {visibleTemplates.length > 0 && (
-                  <section className="nt-portal-aside-block" aria-label="团队标准模板">
-                    <h2>
-                      <LayoutTemplate size={14} aria-hidden="true" /> 团队标准模板
-                    </h2>
-                    <ul>
-                      {visibleTemplates.slice(0, 2).map((template) => (
-                        <li key={template.id}>
-                          <button
-                            type="button"
-                            className="nt-portal-aside-item"
-                            disabled={creating}
-                            onClick={() => void create(workspaceTemplateToKbTemplate(template))}
-                            title={`从模板新建：${template.title}`}
-                          >
-                            <span className="min-w-0">
-                              <strong>{template.title}</strong>
-                              <span>{template.category || '团队模板'}</span>
-                            </span>
-                            <Plus size={14} aria-hidden="true" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    <Button
-                      variant="ghost"
-                      className="justify-start px-0 text-accent"
-                      onClick={onOpenTemplates}
-                    >
-                      浏览全部模板 <ArrowUpRight size={13} aria-hidden="true" />
-                    </Button>
-                  </section>
-                )}
-              </aside>
-            )}
-          </div>
+          )}
         </div>
       </div>
     </div>

@@ -181,7 +181,8 @@ describe('Knowledge Base Portal Reorganization (W-KB-1 ~ W-KB-4)', () => {
     );
 
     expect(html).toContain('知识库首页');
-    expect(html).toContain('浏览知识目录');
+    expect(html).toContain('收起知识目录');
+    expect(html).not.toContain('nt-portal-index-details" hidden=""');
     expect(html).toContain('aria-label="新建页面"');
     expect(html).toContain('全局检索知识库');
     expect(html).toContain('aria-label="知识目录"');
