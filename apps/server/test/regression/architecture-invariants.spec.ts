@@ -212,9 +212,30 @@ describe('Architecture Invariants Regression Suite', () => {
       createdAt: new Date(),
     };
     const mockPrisma: any = {
+      document: {
+        findUnique: jest.fn(async () => ({
+          id: 'doc-1',
+          workspaceId: 'ws-1',
+          treePath: '/doc-1/',
+          isDeleted: false,
+          isLocked: false,
+          isRestricted: false,
+          createdBy: 'user-1',
+        })),
+        findMany: jest.fn(async () => []),
+      },
+      workspaceMember: {
+        findUnique: jest.fn(async () => ({
+          workspaceId: 'ws-1',
+          userId: 'user-1',
+          role: UserRole.EDITOR,
+        })),
+      },
+      documentAcl: { findMany: jest.fn(async () => []) },
       attachment: {
         findUnique: jest.fn(async () => att),
         updateMany: jest.fn(async () => ({ count: 1 })),
+        count: jest.fn(async () => 0),
       },
       auditLog: { create: jest.fn(async () => ({})) },
     };
@@ -224,7 +245,7 @@ describe('Architecture Invariants Regression Suite', () => {
         sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
       })),
     };
-    const service = new AttachmentService(mockPrisma, mockMinio, {} as any);
+    const service = new AttachmentService(mockPrisma, mockMinio, new DocumentPermissionGuard(mockPrisma));
 
     await expect(service.confirmUpload('user-1', { attachmentId: 'att-sha' })).rejects.toThrow(
       BadRequestException,

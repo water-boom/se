@@ -82,9 +82,16 @@ export class SyncNoteClient {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
 
+    const signal =
+      options.signal ??
+      (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(15000)
+        : undefined);
+
     const response = await this.fetchFn(url, {
       ...options,
       headers,
+      ...(signal ? { signal } : {}),
     });
 
     if (!response.ok) {
@@ -141,11 +148,18 @@ export class SyncNoteClient {
     });
   }
 
+  private assertSafeResourceId(id: string, label: string): void {
+    if (!id) {
+      throw new Error(`${label} is required`);
+    }
+    if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+      throw new Error(`Invalid ${label}: must contain only letters, digits, hyphens, or underscores`);
+    }
+  }
+
   /** 获取指定工作区的文档层级树。 */
   public async getPageTree(workspaceId: string): Promise<DocumentTreeNode[]> {
-    if (!workspaceId) {
-      throw new Error('workspaceId is required');
-    }
+    this.assertSafeResourceId(workspaceId, 'workspaceId');
     return this.request<DocumentTreeNode[]>(`/workspaces/${encodeURIComponent(workspaceId)}/tree`, {
       method: 'GET',
     });
@@ -153,9 +167,7 @@ export class SyncNoteClient {
 
   /** 读取文档详情、内容与定稿锁状态。 */
   public async readDocument(documentId: string): Promise<DocumentDetailResponse> {
-    if (!documentId) {
-      throw new Error('documentId is required');
-    }
+    this.assertSafeResourceId(documentId, 'documentId');
     return this.request<DocumentDetailResponse>(`/documents/${encodeURIComponent(documentId)}`, {
       method: 'GET',
     });
@@ -167,15 +179,16 @@ export class SyncNoteClient {
     query: string,
     limit?: number,
   ): Promise<SearchResultItem[]> {
-    if (!workspaceId) {
-      throw new Error('workspaceId is required');
-    }
+    this.assertSafeResourceId(workspaceId, 'workspaceId');
     if (!query) {
       throw new Error('query keyword is required');
     }
     const params = new URLSearchParams();
     params.set('q', query);
     if (typeof limit === 'number') {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new Error('limit must be an integer between 1 and 100');
+      }
       params.set('limit', String(limit));
     }
     return this.request<SearchResultItem[]>(

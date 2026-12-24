@@ -29,19 +29,24 @@ export class AuditController {
     @Param('wsId') wsId: string,
     @Query('docId') docId?: string,
     @Query('action') action?: string,
-    @Query('limit') limit?: number,
-    @Query('offset') offset?: number,
+    @Query('limit') limit?: number | string,
+    @Query('offset') offset?: number | string,
     @Query('startAt') startAt?: string,
     @Query('endAt') endAt?: string,
+    @CurrentUser('id') userId?: string,
   ): Promise<AuditLogDto[]> {
-    return this.auditService.getWorkspaceAuditLogs(wsId, {
-      docId,
-      action,
-      limit,
-      offset,
-      startAt,
-      endAt,
-    });
+    return this.auditService.getWorkspaceAuditLogs(
+      wsId,
+      {
+        docId,
+        action,
+        limit,
+        offset,
+        startAt,
+        endAt,
+      },
+      userId,
+    );
   }
 
   /** 文档级修改记录：严格隔离 VIEWER 与外链访客，仅内部 EDIT 及以上成员可见。 */
@@ -50,8 +55,8 @@ export class AuditController {
     @Param('docId') docId: string,
     @CurrentUser('id') userId: string,
     @Req() req: any,
-    @Query('limit') limit?: number,
-    @Query('offset') offset?: number,
+    @Query('limit') limit?: number | string,
+    @Query('offset') offset?: number | string,
   ): Promise<AuditLogDto[]> {
     const sharePayload = req?.user?.sharePayload || req?.sharePayload;
     if (sharePayload || req?.user?.isShareGuest) {

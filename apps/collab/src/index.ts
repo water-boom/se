@@ -288,9 +288,14 @@ export function createCollabServer(
       let token = data.token || data.requestParameters.get('token');
       let requestedRevision: string | undefined;
       if (token?.startsWith('{')) {
-        const credential = JSON.parse(token);
-        token = credential.accessToken;
-        requestedRevision = credential.revision;
+        try {
+          const credential = JSON.parse(token);
+          token = typeof credential?.accessToken === 'string' ? credential.accessToken : undefined;
+          requestedRevision =
+            typeof credential?.revision === 'string' ? credential.revision : undefined;
+        } catch {
+          throw { code: 4403, reason: 'Forbidden: Malformed access token' };
+        }
       }
       const docId = data.documentName || data.requestParameters.get('docId');
 

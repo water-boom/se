@@ -140,4 +140,44 @@ describe('Freeze Lock Governance Service (lock.spec.ts)', () => {
     await expect(lockService.acquireLock('doc-1', 'user-viewer')).rejects.toThrow(ForbiddenException);
     await expect(lockService.forceUnlock('doc-1', 'outsider')).rejects.toThrow(NotFoundException);
   });
+
+  it('prevents workspace ADMIN downgraded to READ ACL from unlocking a restricted doc', async () => {
+    mockPrisma.document.findUnique.mockImplementationOnce(async () => ({
+      id: 'doc-secret',
+      workspaceId: 'ws-1',
+      title: '受限文档',
+      isLocked: true,
+      lockedBy: 'user-owner',
+      isDeleted: false,
+      isRestricted: true,
+      treePath: '/doc-secret/',
+      createdBy: 'user-owner',
+    })).mockImplementationOnce(async () => ({
+      id: 'doc-secret',
+      workspaceId: 'ws-1',
+      title: '受限文档',
+      isLocked: true,
+      lockedBy: 'user-owner',
+      isDeleted: false,
+      isRestricted: true,
+      treePath: '/doc-secret/',
+      createdBy: 'user-owner',
+    }));
+    mockPrisma.documentAcl.findUnique.mockResolvedValueOnce({
+      docId: 'doc-secret',
+      userId: 'user-admin',
+      permission: 'READ',
+    });
+
+    await expect(lockService.unlock('doc-secret', 'user-admin')).rejects.toThrow(ForbiddenException);
+    expect(publishedEvents).toHaveLength(0);
+  });
+
+  it('rejects VIEWER unlock on unlocked docs and keeps EDITOR unlock idempotent without events', async () => {
+    await expect(lockService.unlock('doc-1', 'user-viewer')).rejects.toThrow(ForbiddenException);
+    expect(publishedEvents).toHaveLength(0);
+
+    await expect(lockService.unlock('doc-1', 'user-alice')).resolves.toBe(true);
+    expect(publishedEvents).toHaveLength(0);
+  });
 });

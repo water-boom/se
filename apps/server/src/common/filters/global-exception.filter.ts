@@ -72,9 +72,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           break;
         }
         default: {
+          this.logger.error(`Prisma error [${exception.code}]: ${exception.message}`);
           status = HttpStatus.BAD_REQUEST;
           code = HttpStatus.BAD_REQUEST;
-          message = `数据库请求异常: [${exception.code}] ${exception.message}`;
+          message =
+            process.env.NODE_ENV === 'production'
+              ? '数据库请求异常，请检查输入参数'
+              : `数据库请求异常: [${exception.code}] ${exception.message}`;
           break;
         }
       }

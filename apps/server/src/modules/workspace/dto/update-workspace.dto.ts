@@ -1,5 +1,7 @@
-import { IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { UpdateWorkspaceDto } from '@syncnote/shared';
+
+export const HARD_MAX_WORKSPACE_QUOTA_BYTES = 100 * 1024 * 1024 * 1024; // 100GB
 
 export class UpdateWorkspaceRequestDto implements UpdateWorkspaceDto {
   @IsOptional()
@@ -15,5 +17,6 @@ export class UpdateWorkspaceRequestDto implements UpdateWorkspaceDto {
   @IsOptional()
   @IsInt({ message: '存储配额必须为整数字节值' })
   @Min(1024 * 1024, { message: '存储配额至少为 1MB' })
+  @Max(HARD_MAX_WORKSPACE_QUOTA_BYTES, { message: '存储配额不能超过系统硬上限 (100GB)' })
   storageQuotaBytes?: number;
 }

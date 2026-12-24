@@ -150,7 +150,7 @@ export class VersionService {
     userId: string,
   ): Promise<DocumentVersionDetail> {
     await this.authorize(docId, userId, true);
-    const isNum = !isNaN(Number(vId));
+    const isNum = /^[1-9]\d*$/.test(vId) && Number(vId) <= 2147483647;
     const version = await this.prisma.documentVersion.findFirst({
       where: {
         docId,
@@ -243,7 +243,7 @@ export class VersionService {
 
     this.permissionGuard.assertUnlocked(doc);
 
-    const isNum = !isNaN(Number(vId));
+    const isNum = /^[1-9]\d*$/.test(vId) && Number(vId) <= 2147483647;
     const snapshot = await this.prisma.documentVersion.findFirst({
       where: {
         docId,

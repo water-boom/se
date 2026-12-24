@@ -261,7 +261,7 @@ export async function startBrowser() {
       if (chrome.exitCode !== null || chrome.signalCode !== null) {
         throw new Error(`Chrome exited before browser checks (code ${chrome.exitCode ?? "-"}, signal ${chrome.signalCode ?? "-"})`);
       }
-      const active = (await readFile(path.join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0];
+      const active = (await readFile(path.join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0].trim();
       if (/^\d+$/.test(active)) port = Number(active);
       else await delay(100);
     }

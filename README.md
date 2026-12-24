@@ -16,7 +16,7 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 
 ### 1. 无限层级目录树与拓扑防环 (LexoRank Engine)
 - **Base-36 任意插入单调排序**：基于 LexoRank 算法，在任意两个相邻文档之间仅需一次 O(1) 数据库更新即可实现稳定排序，杜绝全表重排锁表风险。
-- **物化路径与拓扑防环**：通过 	reePath 物化路径机制实现严格环路拦截，杜绝父节点被拖入自身后代节点产生孤岛。
+- **物化路径与拓扑防环**：通过 `treePath` 物化路径机制实现严格环路拦截，杜绝父节点被拖入自身后代节点产生孤岛。
 - **回收站孤儿自愈 (Orphan Self-Healing)**：级联软删除；当从回收站恢复孤儿子节点时，若原父节点已不存在，自动提升至空间根目录。
 
 ### 2. Yjs CRDT 毫秒级多端协同与 Awareness
@@ -53,7 +53,7 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 ├── docs/                 # 系统架构设计、需求规格与数据字典文档
 ├── docker-compose.yml    # PostgreSQL, Redis, MinIO, Meilisearch 容器化依赖
 └── pnpm-workspace.yaml   # Monorepo 工作空间依赖配置
-`
+```
 
 ---
 
@@ -61,7 +61,7 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 
 ### 环境准备
 
-安装 Node.js 20 或更高版本、pnpm 9 和 Docker Desktop。启动 Docker Desktop 并确认 Docker 引擎已运行。
+安装 Node.js 20.6 或更高版本（Prisma 脚本使用 `node --env-file`）、pnpm 9 和 Docker Desktop。启动 Docker Desktop 并确认 Docker 引擎已运行。
 
 ### 首次初始化
 
@@ -69,14 +69,19 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 
 ```bash
 # 仅在文件不存在时创建配置，避免覆盖已有配置
+# macOS / Linux / Git Bash:
 [ -f .env ] || cp .env.example .env
+# Windows PowerShell:
+# if (!(Test-Path .env)) { Copy-Item .env.example .env }
+
+# 先安装依赖，再执行环境自检与数据库初始化
+pnpm install
 pnpm preflight
 
 # 启动数据库及其他依赖
 docker compose up -d
 
-# 安装依赖、生成 Prisma 客户端并应用已有数据库迁移
-pnpm install
+# 生成 Prisma 客户端并应用已有数据库迁移
 pnpm --filter @syncnote/server db:generate
 pnpm --filter @syncnote/server db:deploy
 # server 与 collab 都优先读取仓库根目录 .env；不要在子包再复制一份配置

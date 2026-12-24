@@ -366,6 +366,24 @@ describe('Workspace Module (Creation, Slug check, Tenant Isolation & Lifecycle)'
       expect(res.body.data.icon).toBe('rocket');
     });
 
+    it('rejects storageQuotaBytes exceeding configured ceiling with 400 Bad Request', async () => {
+      await request(app.getHttpServer())
+        .patch(`/api/v1/workspaces/${createdWsId}`)
+        .set('Authorization', `Bearer ${tokenOwner}`)
+        .send({
+          storageQuotaBytes: 500 * 1024 * 1024 * 1024, // 500GB > hard cap
+        })
+        .expect(HttpStatus.BAD_REQUEST);
+
+      await request(app.getHttpServer())
+        .patch(`/api/v1/workspaces/${createdWsId}`)
+        .set('Authorization', `Bearer ${tokenOwner}`)
+        .send({
+          storageQuotaBytes: 20 * 1024 * 1024 * 1024, // 20GB > default 10GB cap
+        })
+        .expect(HttpStatus.BAD_REQUEST);
+    });
+
     it('owner can transfer ownership to another workspace member and becomes ADMIN', async () => {
       const wsRes = await request(app.getHttpServer())
         .post('/api/v1/workspaces')

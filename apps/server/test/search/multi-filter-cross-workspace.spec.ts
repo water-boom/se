@@ -466,6 +466,7 @@ describe('Wave 2B S-KB-2: Multi-Dimensional & Cross-Workspace Search', () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(meiliIndexDb.get('doc-2').tagIds).toEqual([]);
 
+    documentDb.get('doc-1').isLocked = false;
     await tagService.deleteTag('tag-arch', 'user-a');
     await new Promise((r) => setTimeout(r, 10));
     expect(meiliIndexDb.get('doc-1').tagIds).toEqual([]);

@@ -11,6 +11,7 @@ import {
   DocumentDetailResponse,
   TrashItemDto,
   UserRole,
+  canManageDocumentAcls,
   isAtLeastEdit,
 } from '@syncnote/shared';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -229,7 +230,7 @@ export class TrashService {
       const batchIds = await this.findLatestTrashBatchIds(tx, doc);
 
       return needRescue
-        ? this.executeOrphanRescueRestoration(tx, doc, normalizedOldTreePath, batchIds)
+        ? this.executeOrphanRescueRestoration(tx, doc, normalizedOldTreePath, batchIds, userId)
         : this.executeInPlaceRestoration(tx, doc, normalizedOldTreePath, batchIds);
     });
 
@@ -304,6 +305,7 @@ export class TrashService {
     doc: any,
     normalizedOldTreePath: string,
     batchIds: string[] | null,
+    userId: string,
   ): Promise<{ current: any; restoredIds: string[] }> {
     const lastRootDoc = await tx.document.findFirst({
       where: {
@@ -319,9 +321,29 @@ export class TrashService {
     const rootRank = this.lexoRankService.generateBetween(lastRootDoc?.rank, undefined);
     const newTreePath = `/${doc.id}/`;
 
-    // 若孤儿文档曾处于受限祖先下，移回根目录前继承最近受限祖先的访问控制列表
+    // 若孤儿文档曾处于受限祖先下，移回根目录前继承最近受限祖先的访问控制列表，并清理旧 ACL/外链防止越权放大
     const inheritance = await this.permissionGuard.findRestrictedInheritance(doc, tx);
     const shouldInheritRestriction = Boolean(doc.isRestricted || inheritance);
+
+    if (inheritance && !doc.isRestricted) {
+      const boundaryPermission = await this.permissionGuard.resolveEffectivePermission(
+        inheritance.boundaryId,
+        { userId },
+        undefined,
+        tx,
+        { includeDeleted: true },
+      );
+      if (
+        !canManageDocumentAcls(
+          boundaryPermission,
+          inheritance.boundary.createdBy,
+          userId,
+          false,
+        )
+      ) {
+        throw new ForbiddenException('仅受限边界的管理者可将孤儿子文档恢复至空间根目录');
+      }
+    }
 
     const current = await tx.document.update({
       where: { id: doc.id },
@@ -336,7 +358,7 @@ export class TrashService {
 
     if (shouldInheritRestriction && !doc.isRestricted && inheritance) {
       await this.permissionGuard.applyRestrictedInheritance(tx, doc.id, inheritance, {
-        replaceAcls: false,
+        replaceAcls: true,
       });
     }
 
@@ -396,7 +418,14 @@ export class TrashService {
       }
     }
 
-    return { current, restoredIds: [doc.id, ...descendants.map((d: any) => d.id)] };
+    const restoredIds = [doc.id, ...descendants.map((d: any) => d.id)];
+    if (shouldInheritRestriction && typeof tx.documentShare?.deleteMany === 'function') {
+      await tx.documentShare.deleteMany({
+        where: { docId: { in: restoredIds } },
+      });
+    }
+
+    return { current, restoredIds };
   }
 
   private async executeInPlaceRestoration(
@@ -532,17 +561,81 @@ export class TrashService {
     const where = { workspaceId: wsId, isDeleted: true };
     const { result, emptyDocIds, attachedRows } = await runInTransaction(this.prisma, async (tx) => {
       await lockWorkspaceForUpdate(tx, wsId);
-      const docsToEmpty = await tx.document.findMany({ where, select: { id: true } });
-      const emptyDocIds = docsToEmpty.map((item: any) => item.id);
+      const docsToEmpty = await tx.document.findMany({
+        where,
+        select: {
+          id: true,
+          workspaceId: true,
+          parentId: true,
+          treePath: true,
+          isRestricted: true,
+          createdBy: true,
+          isLocked: true,
+          isDeleted: true,
+        },
+      });
+      const normPath = (raw: string | null | undefined, id: string) => {
+        const base = (raw || `/${id}/`).trim();
+        const lead = base.startsWith('/') ? base : `/${base}`;
+        return lead.endsWith('/') ? lead : `${lead}/`;
+      };
+      const blockedPaths: string[] = [];
+      for (const candidate of docsToEmpty) {
+        const cPath = normPath(candidate.treePath, candidate.id);
+        if (candidate.isLocked) {
+          blockedPaths.push(cPath);
+          continue;
+        }
+        if (membership.role !== UserRole.OWNER) {
+          const perm = await this.permissionGuard.resolveEffectivePermission(
+            candidate,
+            { userId },
+            undefined,
+            tx,
+            { includeDeleted: true },
+          );
+          if (perm !== DocPermission.OWNER && perm !== DocPermission.ADMIN) {
+            blockedPaths.push(cPath);
+          }
+        }
+      }
+      // 防止 PostgreSQL ON DELETE CASCADE 级联粉碎包含受限/锁定/未删子孙的父节点
+      const allWorkspaceDocs =
+        typeof tx.document.findMany === 'function' && docsToEmpty.length > 0
+          ? await tx.document.findMany({
+              where: { workspaceId: wsId, isDeleted: false },
+              select: { id: true, treePath: true },
+            })
+          : [];
+      for (const active of allWorkspaceDocs || []) {
+        blockedPaths.push(normPath(active.treePath, active.id));
+      }
+      const deletableIds: string[] = [];
+      for (const candidate of docsToEmpty) {
+        const cPath = normPath(candidate.treePath, candidate.id);
+        const hasBlockedInSubtree = blockedPaths.some((bp) => bp.startsWith(cPath));
+        if (!hasBlockedInSubtree) {
+          deletableIds.push(candidate.id);
+        }
+      }
+      if (deletableIds.length === 0) {
+        return { result: { count: 0 }, emptyDocIds: [] as string[], attachedRows: [] as any[] };
+      }
       const attachedRows =
         (await this.attachmentService?.markDocumentAttachmentsRemoved(
           tx,
           wsId,
-          emptyDocIds,
+          deletableIds,
         )) ?? [];
-      const result = await tx.document.deleteMany({ where });
-      return { result, emptyDocIds, attachedRows };
+      const result = await tx.document.deleteMany({
+        where: { workspaceId: wsId, isDeleted: true, id: { in: deletableIds } },
+      });
+      return { result, emptyDocIds: deletableIds, attachedRows };
     });
+
+    if (emptyDocIds.length === 0) {
+      return { success: true, count: 0 };
+    }
 
     if (attachedRows.length > 0) {
       await this.attachmentService?.cleanupUnusedObjects(wsId, attachedRows);

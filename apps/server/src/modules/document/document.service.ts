@@ -849,9 +849,13 @@ export class DocumentService {
         dto,
       );
 
-      // 节点转为受限后，原有外链不能再绕过新的边界
+      const targetInsideRestricted = Boolean(
+        targetParent && (await this.permissionGuard.hasRestrictedBoundary(targetParent, tx)),
+      );
+
+      // 节点转为受限或移入受限子树后，原有外链不能再绕过边界（防止日后移出时休眠外链复活）
       if (
-        (restrictionApplied || freshDoc.isRestricted) &&
+        (restrictionApplied || freshDoc.isRestricted || targetInsideRestricted) &&
         typeof tx.documentShare?.deleteMany === 'function'
       ) {
         await tx.documentShare.deleteMany({
@@ -1353,8 +1357,7 @@ export class DocumentService {
 
     if (
       dto.isRestricted &&
-      doc.createdBy === userId &&
-      permission === DocPermission.EDIT &&
+      permission !== DocPermission.OWNER &&
       !normalizedWhitelist.some((entry) => entry.userId === userId)
     ) {
       normalizedWhitelist.push({ userId, permission: 'EDIT' });

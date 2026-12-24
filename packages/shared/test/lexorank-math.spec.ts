@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { generateBalancedRanks, generateRankBetween } from '../src/lexorank.js';
+import {
+  generateBalancedRanks,
+  generateRankBetween,
+  normalizeRank,
+} from '../src/lexorank.js';
 
 describe('LexoRank mathematical properties', () => {
   it('generates strictly ascending, colon-free, gap-preserving balanced ranks', () => {
@@ -25,5 +29,15 @@ describe('LexoRank mathematical properties', () => {
   it('rejects negative or non-integer counts', () => {
     expect(() => generateBalancedRanks(-1)).toThrow(RangeError);
     expect(() => generateBalancedRanks(1.5)).toThrow(RangeError);
+  });
+
+  it('handles before/after bounds and normalizes legacy colon ranks', () => {
+    const first = generateRankBetween(undefined, 'n00000');
+    const last = generateRankBetween('n00000', undefined);
+    expect(first < 'n00000').toBe(true);
+    expect(last > 'n00000').toBe(true);
+    expect(normalizeRank('0|hzzzzz:')).toMatch(/^[0-9a-z]+$/);
+    expect(normalizeRank('0|hzzzzz:')).not.toContain(':');
+    expect(() => generateRankBetween('z', 'a')).toThrow();
   });
 });

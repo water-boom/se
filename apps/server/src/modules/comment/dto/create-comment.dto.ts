@@ -10,6 +10,7 @@ export class CreateCommentRequestDto implements CreateCommentDto {
 
   @IsString()
   @IsNotEmpty({ message: '评论内容不能为空' })
+  @MaxLength(20000, { message: '评论内容不能超过 20000 个字符' })
   content: string;
 
   @IsOptional()
@@ -18,6 +19,7 @@ export class CreateCommentRequestDto implements CreateCommentDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(64, { message: '锚点标识不能超过 64 个字符' })
   anchorMarkId?: string | null;
 
   @IsOptional()

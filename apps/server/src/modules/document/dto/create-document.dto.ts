@@ -25,9 +25,11 @@ export class CreateDocumentRequestDto implements CreateDocumentDto {
 
   @IsOptional()
   @IsString({ message: '文档图标必须为字符串' })
+  @MaxLength(50, { message: '文档图标不能超过 50 个字符' })
   icon?: string | null;
 
   @IsOptional()
   @IsString({ message: '文档封面必须为字符串' })
+  @MaxLength(512, { message: '文档封面不能超过 512 个字符' })
   cover?: string | null;
 }

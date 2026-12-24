@@ -362,5 +362,11 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
       await expect(versionService.getVersions('doc-1', 'user-editor')).rejects.toThrow(ForbiddenException);
       await expect(versionService.restoreVersion('doc-1', '1', 'user-editor')).rejects.toThrow(ForbiddenException);
     });
+
+    it('treats malformed version identifiers like 1.5 or Infinity as IDs (404, not 500)', async () => {
+      await expect(versionService.getVersionDetail('doc-1', '1.5', 'user-1')).rejects.toThrow(NotFoundException);
+      await expect(versionService.getVersionDetail('doc-1', 'Infinity', 'user-1')).rejects.toThrow(NotFoundException);
+      await expect(versionService.restoreVersion('doc-1', '9999999999999', 'user-1')).rejects.toThrow(NotFoundException);
+    });
   });
 });

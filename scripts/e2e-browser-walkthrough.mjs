@@ -225,8 +225,7 @@ async function assertSingleBodyMarker(page, marker) {
 }
 
 async function copyInternalLink(page) {
-  await page.click(button("更多文稿操作", "#main-content"), "page actions menu");
-  await page.click(control('[role="menuitem"]', "复制页面链接"), "copy internal page link");
+  await page.click(button("复制页面链接", "#main-content"), "copy internal page link");
   await page.waitFor(contains("body", "已复制页面链接"), "internal link copied");
   return new URL(await page.readClipboard());
 }

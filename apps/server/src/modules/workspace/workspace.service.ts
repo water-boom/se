@@ -148,6 +148,18 @@ export class WorkspaceService {
       throw new ForbiddenException('仅空间所有者 (Owner) 可修改空间信息');
     }
 
+    if (dto.storageQuotaBytes !== undefined) {
+      const configuredMax = Number(process.env.MAX_WORKSPACE_STORAGE_QUOTA_BYTES || '');
+      const maxQuotaBytes =
+        Number.isFinite(configuredMax) && configuredMax >= 1024 * 1024
+          ? Math.floor(configuredMax)
+          : 10 * 1024 * 1024 * 1024;
+      if (dto.storageQuotaBytes > maxQuotaBytes) {
+        const maxGb = (maxQuotaBytes / (1024 * 1024 * 1024)).toFixed(2).replace(/\.00$/, '');
+        throw new BadRequestException(`工作空间存储配额不能超过上限 ${maxGb}GB`);
+      }
+    }
+
     const updated = await this.prisma.workspace.update({
       where: { id: workspaceId },
       data: {
