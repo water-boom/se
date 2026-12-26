@@ -1,6 +1,7 @@
 import { defineConfig, type ViteDevServer, type PreviewServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
+import { resolveLanOriginForServer } from './lanOrigin';
 
 const backendTarget = process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:3000';
 const collabTarget = process.env.VITE_DEV_COLLAB_TARGET || 'http://127.0.0.1:1234';
@@ -26,12 +27,19 @@ const gatewayProxy = {
 function serveLanOrigin(server: ViteDevServer | PreviewServer) {
   server.middlewares.use('/__noter_lan_origin', (req, res) => {
     const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '');
-    const origin = local && server.resolvedUrls?.network
-      .map(value => new URL(value))
-      .find(url => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url.hostname))?.origin;
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify(origin || ''));
+    if (!local) {
+      res.end(JSON.stringify(''));
+      return;
+    }
+    void resolveLanOriginForServer(server)
+      .then((origin) => {
+        res.end(JSON.stringify(origin || ''));
+      })
+      .catch(() => {
+        res.end(JSON.stringify(''));
+      });
   });
 }
 
