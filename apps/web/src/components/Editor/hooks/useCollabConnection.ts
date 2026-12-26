@@ -81,10 +81,18 @@ export function useCollabConnection({
   const [activeUsers, setActiveUsers] = useState<CollabUser[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [isSynced, setIsSynced] = useState<boolean>(false);
+  const [retryingSave, setRetryingSave] = useState<boolean>(false);
+  const retrySaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [provider, setProvider] = useState<HocuspocusProvider | null>(externalProvider || null);
 
   const { isOnline, isSaving, setIsSaving, saveFailed, setSaveFailed, savedSnapshot } =
     useCollaborationState(internalYdoc);
+
+  useEffect(() => {
+    return () => {
+      if (retrySaveTimerRef.current) clearTimeout(retrySaveTimerRef.current);
+    };
+  }, []);
 
   // Initial server/draft hydration is not a new edit awaiting persistence.
   const [reviewContentPending, setReviewContentPending] = useState(false);
@@ -107,8 +115,22 @@ export function useCollabConnection({
   handleStatelessRef.current = ({ payload }: { payload: string }) => {
     try {
       const message = JSON.parse(payload);
-      if (message.type === 'DOCUMENT_SAVE_FAILED') setSaveFailed(true);
-      if (message.type === 'DOCUMENT_SAVE_RECOVERED') setSaveFailed(false);
+      if (message.type === 'DOCUMENT_SAVE_FAILED') {
+        setSaveFailed(true);
+        setRetryingSave(false);
+        if (retrySaveTimerRef.current) {
+          clearTimeout(retrySaveTimerRef.current);
+          retrySaveTimerRef.current = null;
+        }
+      }
+      if (message.type === 'DOCUMENT_SAVE_RECOVERED') {
+        setSaveFailed(false);
+        setRetryingSave(false);
+        if (retrySaveTimerRef.current) {
+          clearTimeout(retrySaveTimerRef.current);
+          retrySaveTimerRef.current = null;
+        }
+      }
       if (message.type === 'DOCUMENT_SAVED' && Array.isArray(message.snapshot)) {
         const ack = Y.decodeSnapshot(Uint8Array.from(message.snapshot));
         savedSnapshot.current = ack;
@@ -607,6 +629,22 @@ export function useCollabConnection({
     setOpenAttempt((value) => value + 1);
   }, []);
 
+  const retrySave = useCallback(() => {
+    if (!provider || !isConnected || serverReadOnly || forceReadOnly) return;
+    setRetryingSave(true);
+    try {
+      provider.sendStateless(JSON.stringify({ type: 'RETRY_SAVE' }));
+    } catch {
+      setRetryingSave(false);
+      return;
+    }
+    if (retrySaveTimerRef.current) clearTimeout(retrySaveTimerRef.current);
+    retrySaveTimerRef.current = setTimeout(() => {
+      setRetryingSave(false);
+      retrySaveTimerRef.current = null;
+    }, 6000);
+  }, [provider, isConnected, serverReadOnly, forceReadOnly]);
+
   const offlineFallback = useMemo(() => {
     if (!token || isOnline || hasSyncedBody) return undefined;
     const ast = kbStore.getDocContentAst(docId);
@@ -627,6 +665,8 @@ export function useCollabConnection({
     hasSyncedBody,
     openIssue,
     retryOpen,
+    retrySave,
+    retryingSave,
     offlineFallback,
     activeUsers,
     isConnected,

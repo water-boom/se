@@ -94,7 +94,7 @@ export function buildSlashCommands(
           label: '待办清单 (Checklist)',
           keywords: ['todo', 'task', 'checklist', '待办', '任务', '勾选'],
           icon: <CheckSquare size={14} />,
-          action: () => (editor?.chain().focus() as any)?.toggleTaskList()?.run(),
+          action: () => editor?.chain().focus().toggleTaskList().run(),
         },
       ],
     },
@@ -105,7 +105,7 @@ export function buildSlashCommands(
       hint: '带字段类型、状态与看板的记录表',
       keywords: ['bitable', 'database', 'kanban', 'table', 'duowei', '多维', '表格', '看板'],
       icon: <Columns3 size={14} className="text-accent" />,
-      action: () => (editor?.chain().focus() as any)?.insertBitable()?.run(),
+      action: () => editor?.chain().focus().insertBitable().run(),
     },
     {
       id: 'table',
@@ -153,7 +153,7 @@ export function buildSlashCommands(
           label: '提示框 (信息)',
           keywords: ['callout', 'info', 'note', '提示'],
           icon: <AlertCircle size={14} className="text-accent" />,
-          action: () => (editor?.chain().focus() as any)?.setCallout({ type: 'info' })?.run(),
+          action: () => editor?.chain().focus().setCallout({ type: 'info' }).run(),
         },
         {
           id: 'callout-warning',
@@ -161,7 +161,7 @@ export function buildSlashCommands(
           label: '提示框 (警告)',
           keywords: ['callout', 'warning', '警告'],
           icon: <AlertCircle size={14} className="text-status-wip" />,
-          action: () => (editor?.chain().focus() as any)?.setCallout({ type: 'warning' })?.run(),
+          action: () => editor?.chain().focus().setCallout({ type: 'warning' }).run(),
         },
         {
           id: 'hr',

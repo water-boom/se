@@ -170,7 +170,7 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
           <TooltipTrigger asChild>
             <button
               type="button"
-              onClick={() => (editor.chain().focus() as any).toggleCallout().run()}
+              onClick={() => editor.chain().focus().toggleCallout().run()}
               aria-pressed={editor.isActive('callout')}
               aria-label="提示引述块"
               className={pillClass(editor.isActive('callout'))}

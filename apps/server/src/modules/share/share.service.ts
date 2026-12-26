@@ -311,7 +311,7 @@ export class ShareService {
       throw new NotFoundException('分享链接不存在或已被删除');
     }
 
-    if (share.expiresAt && share.expiresAt.getTime() < Date.now()) {
+    if (share.expiresAt && share.expiresAt.getTime() <= Date.now()) {
       throw new NotFoundException('分享链接已过期失效');
     }
 

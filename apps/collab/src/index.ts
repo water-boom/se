@@ -134,6 +134,7 @@ export function createCollabServer(
   let controlRedis: Redis | undefined = sharedRedis;
   let subscriber: Redis | undefined;
   const localSavedStates = new Map<string, string>();
+  const retrySaveCooldowns = new Map<string, number>();
 
   const savedStateRedisKey = (docId: string) => `collab:saved_state:${docId}`;
 
@@ -366,6 +367,7 @@ export function createCollabServer(
       if (saved) data.connectionInstance.sendStateless(saved);
     },
     async beforeUnloadDocument(data) {
+      retrySaveCooldowns.delete(data.documentName);
       await deleteSavedState(data.documentName);
     },
     async onStoreDocument(data) {
@@ -382,6 +384,39 @@ export function createCollabServer(
       if (data.instance && data.instance.documents.get(data.documentName) !== data.document) {
         return;
       }
+      await setSavedState(data.documentName, saved);
+      data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_RECOVERED' }));
+      data.document.broadcastStateless(saved);
+    },
+    async onStateless(data) {
+      let message: { type?: string };
+      try {
+        message = JSON.parse(data.payload);
+      } catch {
+        return;
+      }
+      if (message?.type !== 'RETRY_SAVE') return;
+      if (drainingServers.has(instance) || data.connection.readOnly) return;
+      if (instance.documents.get(data.documentName) !== data.document) return;
+      if (!(await control.refreshConnection(data.documentName, data.connection))) return;
+      if (data.connection.readOnly || drainingServers.has(instance)) return;
+
+      const now = Date.now();
+      const lastAttempt = retrySaveCooldowns.get(data.documentName) ?? 0;
+      if (now - lastAttempt < 1000) return;
+      retrySaveCooldowns.set(data.documentName, now);
+
+      const saved = savedStateMessage(data.document);
+      try {
+        const res = store.flushNow
+          ? await store.flushNow(data.documentName, data.document)
+          : await store.saveDocument(data.documentName, data.document);
+        if (res === false) return;
+      } catch {
+        data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_FAILED' }));
+        return;
+      }
+      if (instance.documents.get(data.documentName) !== data.document) return;
       await setSavedState(data.documentName, saved);
       data.document.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_RECOVERED' }));
       data.document.broadcastStateless(saved);
@@ -409,11 +444,14 @@ export async function gracefulShutdownCollabServer(
   for (const [docId, doc] of instance.documents) {
     for (const connection of doc.getConnections()) connection.readOnly = true;
     flushes.push(
-      store.flushNow(docId, doc).catch((err) => {
-        console.error(`Failed to flush document ${docId} during shutdown:`, err);
-        doc.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_FAILED' }));
-        throw err;
-      }),
+      store
+        .flushNow(docId, doc)
+        .then(() => undefined)
+        .catch((err) => {
+          console.error(`Failed to flush document ${docId} during shutdown:`, err);
+          doc.broadcastStateless(JSON.stringify({ type: 'DOCUMENT_SAVE_FAILED' }));
+          throw err;
+        }),
     );
   }
   const flushing = await Promise.allSettled(flushes);
