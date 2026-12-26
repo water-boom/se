@@ -66,6 +66,9 @@ export function astToMarkdown(node: any): string {
   if (node.type === 'horizontalRule') {
     return '---';
   }
+  if (node.type === 'hardBreak') {
+    return '\n';
+  }
   if (node.type === 'text') {
     let t = node.text || '';
     if (Array.isArray(node.marks)) {
@@ -74,6 +77,7 @@ export function astToMarkdown(node: any): string {
         if (mark.type === 'bold') t = `**${t}**`;
         if (mark.type === 'italic') t = `*${t}*`;
         if (mark.type === 'strike') t = `~~${t}~~`;
+        if (mark.type === 'underline') t = `${t}`;
         if (mark.type === 'highlight') t = `==${t}==`;
         if (mark.type === 'code') t = `\`${t}\``;
         if (mark.type === 'link' && mark.attrs?.href) {
@@ -130,7 +134,10 @@ export function astToMarkdown(node: any): string {
   if (node.type === 'codeBlock') {
     const lang = node.attrs?.language || '';
     const text = children.map(astToMarkdown).join('');
-    return `\`\`\`${lang}\n${text}\n\`\`\``;
+    const runs: string[] = String(text).match(/`+/g) || [];
+    const maxRun = runs.reduce((max: number, run: string) => Math.max(max, run.length), 0);
+    const fence = '`'.repeat(Math.max(3, maxRun + 1));
+    return `${fence}${lang}\n${text}\n${fence}`;
   }
   if (node.type === 'blockquote') {
     const body = children.map(astToMarkdown).join('\n');
@@ -146,6 +153,11 @@ export function astToMarkdown(node: any): string {
     const body = children.map(astToMarkdown).join('\n');
     const lines = body ? body.split('\n') : [''];
     return `> [!${type}]${icon}\n` + lines.map((l: string) => `> ${l}`).join('\n');
+  }
+  if (node.type === 'attachmentFile') {
+    const name = String(node.attrs?.filename || '附件').replace(/[\[\]\r\n]/g, ' ').trim();
+    const id = node.attrs?.attachmentId;
+    return typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id) ? `[${name}](attachment://${id})` : name;
   }
   if (node.type === 'image') {
     const safeAttrs = sanitizeImageAttrsForPersistence(node.attrs) || {};

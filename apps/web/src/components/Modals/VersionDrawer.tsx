@@ -4,7 +4,8 @@ import { DocumentVersionDetail, VersionDiffResult } from '@syncnote/shared';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { apiClient } from '../../services/apiClient';
 import { FormulaText } from '../Editor/FormulaText';
-import { Dialog, SheetContent, DialogTitle, Button, Input, Badge, ScrollArea, ConfirmDialog } from '../ui';
+import 'katex/dist/katex.min.css';
+import { Dialog, SheetContent, DialogTitle, Button, Input, Badge, ScrollArea, ConfirmDialog, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui';
 import { cn } from '../../lib/utils';
 
 export interface VersionDrawerProps {
@@ -14,6 +15,7 @@ export interface VersionDrawerProps {
   isLocked?: boolean;
   initialVersionId?: string | null;
   initialShowDiff?: boolean;
+  initialCreate?: boolean;
   onClose: () => void;
   onVersionRestored?: () => void;
 }
@@ -24,6 +26,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   isLocked = false,
   initialVersionId,
   initialShowDiff = false,
+  initialCreate = false,
   onClose,
   onVersionRestored,
 }) => {
@@ -41,6 +44,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmRestoreVer, setConfirmRestoreVer] = useState<DocumentVersionDetail | null>(null);
+  const canDiff = kbStore.isOnline();
 
   useEffect(() => {
     if (isOpen && docId) {
@@ -53,10 +57,12 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
           : localList[0]?.id || null,
       );
       setComparison('');
-      setShowDiff(Boolean(initialShowDiff));
+      setShowDiff(Boolean(initialShowDiff) && kbStore.isOnline());
+      setIsCreating(Boolean(initialCreate));
+      setChangeNote('');
       setDetail(null);
       setError('');
-      if (apiClient.getToken()) {
+      if (kbStore.isOnline()) {
         setLoading(true);
         kbStore
           .loadVersions(docId)
@@ -81,7 +87,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
         active = false;
       };
     }
-  }, [isOpen, docId, initialVersionId, initialShowDiff]);
+  }, [isOpen, docId, initialVersionId, initialShowDiff, initialCreate]);
 
   useEffect(() => {
     if (!isOpen || !selectedVerId) return;
@@ -106,6 +112,10 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
 
   useEffect(() => {
     if (!isOpen || !showDiff || !selectedVerId) {
+      setDiffResult(null);
+      return;
+    }
+    if (!kbStore.isOnline()) {
       setDiffResult(null);
       return;
     }
@@ -155,6 +165,10 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
     setError('');
     try {
       await kbStore.restoreVersion(docId, ver.id);
+      const wsId = kbStore.getActiveWorkspace()?.id;
+      if (wsId && !kbStore.getIsDemoMode()) {
+        await kbStore.refreshWorkspaceData(wsId, false);
+      }
       onVersionRestored?.();
       onClose();
     } catch (err) {
@@ -226,9 +240,9 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
             )}
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col sm:flex-row overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col sm:flex-row overflow-y-auto">
             {/* Left Versions Timeline */}
-            <div className="flex w-full sm:w-60 max-h-56 sm:max-h-none shrink-0 flex-col border-b sm:border-b-0 sm:border-r border-line bg-sidebar">
+            <div className="flex w-full sm:w-56 min-h-36 max-h-[min(224px,35dvh)] sm:max-h-none shrink-0 flex-col border-b sm:border-b-0 sm:border-r border-line bg-sidebar">
               <div className="border-b border-line p-3">
                 {isCreating ? (
                   <form onSubmit={handleCreateSnapshot} className="space-y-2">
@@ -302,12 +316,12 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
             </div>
 
             {/* Right Snapshot Preview */}
-            <div className="flex min-w-0 flex-1 flex-col bg-canvas">
+            <div key={selectedVersion?.id} className="min-h-40 min-w-0 flex-1 overflow-y-auto bg-canvas">
               {selectedVersion && (
                 <>
-                  <div className="flex shrink-0 items-center justify-between border-b border-line bg-surface px-5 py-3">
+                  <div className="flex flex-col gap-2 border-b border-line bg-surface px-3 py-3 sm:px-5">
                     <div className="min-w-0 pr-2">
-                      <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
                         <span>V{selectedVersion.versionNum} 快照</span>
                         <span className="font-mono-tabular text-[11px] font-normal text-ink-subtle">
                           {new Date(selectedVersion.createdAt).toLocaleString()}
@@ -318,22 +332,41 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      {showDiff && (
-                        <select aria-label="对比目标" className="nt-input max-w-36"
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!canDiff && (
+                        <span className="hidden text-[11px] text-ink-subtle lg:inline">
+                          离线模式暂不支持版本对比
+                        </span>
+                      )}
+                      {showDiff && canDiff && (
+                        <Select
                           value={comparison || (selectedVersion.versionNum > 1 ? String(selectedVersion.versionNum - 1) : 'current')}
-                          onChange={(event) => setComparison(event.target.value)}>
-                          <option value="current">当前正文</option>
-                          {versions.filter((version) => version.id !== selectedVersion.id).map((version) => (
-                            <option key={version.id} value={version.versionNum}>V{version.versionNum}</option>
-                          ))}
-                        </select>
+                          onValueChange={setComparison}
+                        >
+                          <SelectTrigger aria-label="对比目标" className="h-8 w-auto min-w-[108px] max-w-48 text-xs">
+                            <SelectValue>
+                              {(comparison || (selectedVersion.versionNum > 1 ? String(selectedVersion.versionNum - 1) : 'current')) === 'current'
+                                ? '当前正文'
+                                : `V${comparison || (selectedVersion.versionNum - 1)}`}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="current">当前正文</SelectItem>
+                            {versions.filter((version) => version.id !== selectedVersion.id).map((version) => (
+                              <SelectItem key={version.id} value={String(version.versionNum)}>
+                                V{version.versionNum}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       )}
                       {(
                         <Button
                           variant={showDiff ? 'accent' : 'outline'}
                           size="sm"
                           onClick={() => setShowDiff((prev) => !prev)}
+                          disabled={!canDiff}
+                          title={!canDiff ? '离线体验模式暂不支持版本逐行对比' : undefined}
                         >
                           <GitCompare size={12.5} />
                           <span>{showDiff ? '返回全文' : '版本对比'}</span>
@@ -351,9 +384,17 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                     </div>
                   </div>
 
-                  <ScrollArea className="flex-1 min-h-0">
-                    <div className="p-6 font-mono text-xs leading-relaxed text-ink whitespace-pre-wrap">
-                      {showDiff && diffResult ? (
+                  <div className="p-4 sm:p-6">
+                    <div className="font-mono text-xs leading-relaxed text-ink whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {showDiff && !canDiff ? (
+                        <p className="font-sans text-xs leading-relaxed text-ink-muted">
+                          当前为本地离线体验模式，版本逐行对比需启动后端服务后使用；本地快照创建与恢复仍可使用。
+                        </p>
+                      ) : showDiff && !diffResult ? (
+                        <p className="font-sans text-xs leading-relaxed text-ink-muted">
+                          {error ? '差异对比加载失败，请重试。' : '正在计算差异…'}
+                        </p>
+                      ) : showDiff && diffResult ? (
                         <div className="space-y-1">
                           <div className="mb-3 font-sans text-[11px] text-ink-muted">
                             正在对比 V{diffResult.baseVersion} → {diffResult.targetVersion === 'current' ? '当前正文' : `V${diffResult.targetVersion}`}
@@ -385,7 +426,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
                         />
                       )}
                     </div>
-                  </ScrollArea>
+                  </div>
                 </>
               )}
             </div>
@@ -401,7 +442,7 @@ export const VersionDrawer: React.FC<VersionDrawerProps> = ({
         title="恢复历史版本"
         description={
           confirmRestoreVer
-            ? `恢复 V${confirmRestoreVer.versionNum} 将前向生成新版本并触发协同热重置。恢复前系统会自动备份当前内容，是否继续？`
+            ? `恢复 V${confirmRestoreVer.versionNum} 会生成新版本，保留原有历史。若当前已保存内容与最新快照不同，将为它创建备份。未保存的编辑不在备份中，请先确认协作者都已保存。`
             : ''
         }
         confirmText="确认恢复"

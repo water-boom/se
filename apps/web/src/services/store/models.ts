@@ -1,4 +1,4 @@
-import type { DocumentTreeNode, ShareItemDto } from '@syncnote/shared';
+import type { DocPermission, DocumentTreeNode, ShareItemDto } from '@syncnote/shared';
 
 export interface ExtendedDocNode extends Omit<DocumentTreeNode, 'children' | 'tags'> {
   contentMd?: string;
@@ -21,6 +21,7 @@ export interface TrashItem {
   parentId: string | null;
   treePath: string;
   deletedAt: string;
+  effectivePermission?: DocPermission;
 }
 
 export type DocShareItem = ShareItemDto;

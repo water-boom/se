@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { DocPermission } from '@syncnote/shared';
+import { persistenceManager } from '../src/persistence.js';
 import {
   createCollabServer,
   createJwtToken,
@@ -19,10 +20,13 @@ describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)',
   beforeAll(async () => {
     setCustomSessionChecker(async () => true);
     setCustomPermissionChecker(async () => DocPermission.EDIT);
+    // This suite exercises provider traffic against a pre-existing empty room.
+    persistenceManager.setRedisClient(null);
+    const emptyState = Buffer.from(Y.encodeStateAsUpdate(new Y.Doc()));
     setPrismaClient({
       $transaction: async (cb: any) =>
         cb({
-          $queryRaw: async () => [{ content_ast: {}, is_deleted: false }],
+          $queryRaw: async () => [{ is_deleted: false, collab_revision: 'initial', yjs_state: emptyState }],
           document: {
             update: async () => {},
           },
@@ -32,6 +36,7 @@ describe('Task-14: Yjs CRDT State Sync & Awareness Broadcasting (crdt.spec.ts)',
           contentAst: { type: 'doc', content: [] },
           contentMd: '',
           isDeleted: false,
+          collabState: { collabRevision: 'initial', yjsState: emptyState },
         }),
       },
     });

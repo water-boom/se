@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Building2,
   Smile,
@@ -14,7 +14,9 @@ import {
 import { UserRole, WorkspaceSummary } from '@syncnote/shared';
 import { kbStore } from '../../../services/knowledgeBaseStore';
 import { apiClient } from '../../../services/apiClient';
+import { teamRequirement, useTeamAvailability } from '../../../hooks/useTeamAvailability';
 import { GEOMETRIC_EMBLEMS, DocEmblemIcon } from '../../Editor/emblems';
+import { copyTextToClipboard } from '../../../lib/clipboard';
 import {
   Button,
   Input,
@@ -28,6 +30,7 @@ import { cn } from '../../../lib/utils';
 
 export interface WorkspaceGeneralProps {
   workspace?: WorkspaceSummary | null;
+  focusQuota?: boolean;
   onWorkspaceUpdated?: (ws: WorkspaceSummary) => void;
   onWorkspaceDeleted?: (wsId: string) => void;
 }
@@ -43,10 +46,22 @@ const QUOTA_PRESETS = [
 
 export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
   workspace: propWorkspace,
+  focusQuota,
   onWorkspaceUpdated,
   onWorkspaceDeleted,
 }) => {
   const currentWs = propWorkspace || kbStore.getActiveWorkspace();
+  const quotaAvailability = useTeamAvailability(currentWs?.id);
+  const quotaKnown = quotaAvailability === 'ready' && typeof currentWs?.storageQuotaBytes === 'number' && currentWs.storageQuotaBytes > 0;
+  const quotaRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusQuota || !quotaKnown) return;
+    const frame = window.requestAnimationFrame(() => {
+      quotaRef.current?.scrollIntoView({ block: 'center' });
+      quotaRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusQuota, quotaKnown, currentWs?.id]);
   const [name, setName] = useState(currentWs?.name || '');
   const [icon, setIcon] = useState(currentWs?.icon || 'emblem:folio');
   const [quotaBytes, setQuotaBytes] = useState<number>(
@@ -92,16 +107,14 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
   const hasChanges =
     name.trim() !== currentWs.name ||
     (icon.trim() || 'emblem:folio') !== (currentWs.icon || 'emblem:folio') ||
-    quotaBytes !== currentQuotaBytes;
+    (quotaKnown && quotaBytes !== currentQuotaBytes);
 
   const handleCopySlug = async () => {
     if (!currentWs.slug) return;
-    try {
-      await navigator.clipboard.writeText(currentWs.slug);
+    const copied = await copyTextToClipboard(currentWs.slug);
+    if (copied) {
       setCopiedSlug(true);
       setTimeout(() => setCopiedSlug(false), 2000);
-    } catch {
-      // ignore
     }
   };
 
@@ -126,7 +139,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
       const updated = await kbStore.updateWorkspace(currentWs.id, {
         name: trimmedName,
         icon: icon.trim() || 'emblem:folio',
-        storageQuotaBytes: quotaBytes,
+        ...(quotaKnown ? { storageQuotaBytes: quotaBytes } : {}),
       });
       if (updated) {
         setName(updated.name);
@@ -167,21 +180,21 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-base font-semibold text-ink">空间通用属性设置</h3>
-        <p className="mt-1 text-xs text-ink-muted">
-          配置当前工作空间的徽章标识、名称及存储配额，所有变更对成员实时同步。
+        <h3 className="text-lg font-semibold tracking-tight text-ink">空间设置</h3>
+        <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
+          管理当前空间的名称、图标和存储上限。
         </p>
       </div>
 
       {successMsg && (
-        <div className="flex items-center gap-2 rounded-lg border border-status-ready/30 bg-status-ready/10 px-3.5 py-2.5 text-xs text-status-ready">
+        <div role="status" className="flex items-center gap-2 border-l-2 border-status-ready px-3 py-1 text-[13px] text-status-ready">
           <Check size={14} className="shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-500">
+        <div role="alert" className="flex items-center gap-2 border-l-2 border-rose-500/50 px-3 py-1 text-[13px] text-rose-700 dark:text-rose-300">
           <AlertCircle size={14} className="shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -203,14 +216,14 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
       <form onSubmit={handleSave} className="space-y-5">
         <div>
           <label className="mb-2 block text-xs font-medium text-ink">空间徽章标识</label>
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 shrink-0 select-none items-center justify-center rounded-xl border border-line-strong bg-surface text-ink shadow-ambient">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-lg border border-line bg-surface text-ink">
               <DocEmblemIcon icon={icon} size={22} />
             </div>
 
             <div className="min-w-0 flex-1">
               <div className="mb-2 text-[11px] text-ink-muted">选择几何徽章或自定义符号：</div>
-              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="空间图标">
                 {GEOMETRIC_EMBLEMS.map((em) => {
                   const active = icon === em.value;
                   return (
@@ -218,6 +231,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
                       key={em.id}
                       type="button"
                       disabled={!isOwner}
+                      aria-pressed={active}
                       onClick={() => {
                         setIcon(em.value);
                         setErrorMsg('');
@@ -254,10 +268,10 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
                 autoCorrect="off"
                 spellCheck={false}
                 disabled={!isOwner}
-                value={icon}
+                value={icon.startsWith('emblem:') ? '' : icon}
                 maxLength={24}
-                onChange={(e) => setIcon(e.target.value)}
-                placeholder="或输入自定义字符标识…"
+                onChange={(e) => setIcon(e.target.value || 'emblem:folio')}
+                placeholder="或输入自定义字符，如 §、研发"
                 className="pl-9 font-mono-tabular"
               />
             </div>
@@ -265,7 +279,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
               type="button"
               variant="outline"
               size="md"
-              disabled={!isOwner}
+              disabled={!isOwner || icon === 'emblem:folio'}
               onClick={() => setIcon('emblem:folio')}
             >
               重置预设
@@ -334,13 +348,13 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
         </div>
 
         {/* Storage Quota via Radix Select */}
-        <div>
+        {quotaKnown ? <div>
           <div className="mb-1 flex items-center justify-between">
             <label className="block text-xs font-medium text-ink">
-              附件存储硬配额 (Storage Quota)
+              附件存储上限
             </label>
             <span className="font-mono-tabular text-[10.5px] text-ink-muted">
-              当前上限 {(quotaBytes / (1024 * 1024)).toFixed(0)} MB
+              当前上限 {(currentQuotaBytes / (1024 * 1024)).toFixed(0)} MB
             </span>
           </div>
           <Select
@@ -348,7 +362,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
             onValueChange={(v) => setQuotaBytes(Number(v))}
             disabled={!isOwner}
           >
-            <SelectTrigger>
+            <SelectTrigger ref={quotaRef} aria-label="附件存储上限">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -365,9 +379,13 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
             </SelectContent>
           </Select>
           <p className="mt-1 text-[11px] text-ink-subtle">
-            非秒传附件上传超出上限时将在预签名阶段被拦截；仅空间所有者可调整。
+            新文件超过存储上限时不能上传；只有空间所有者可调整。
           </p>
-        </div>
+        </div> : (
+          <p role="status" className="text-xs leading-6 text-ink-muted">
+            {quotaAvailability === 'ready' ? '附件存储上限暂不可用。' : teamRequirement(quotaAvailability, '查看存储上限')}
+          </p>
+        )}
 
         {/* Save Bar */}
         <div className="flex items-center justify-between border-t border-line pt-4">
@@ -398,7 +416,7 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
           <div className="flex items-center justify-between gap-3">
             <h4 className="text-xs font-semibold text-ink">删除工作空间</h4>
             {!confirmDelete && (
-              <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)} className="text-accent">
+              <Button variant="destructive-outline" size="sm" onClick={() => setConfirmDelete(true)}>
                 删除…
               </Button>
             )}
@@ -410,14 +428,14 @@ export const WorkspaceGeneral: React.FC<WorkspaceGeneralProps> = ({
                 <span>输入空间标识 <code className="select-all text-ink">{currentWs.slug}</code></span>
                 <Input type="text" value={confirmSlugInput} onChange={(event) => setConfirmSlugInput(event.target.value)} className="font-mono-tabular" autoFocus />
               </label>
-              {dangerError && <p role="alert" className="text-xs text-accent">{dangerError}</p>}
+              {dangerError && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{dangerError}</p>}
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" size="sm" disabled={isDeleting} onClick={() => {
                   setConfirmDelete(false);
                   setConfirmSlugInput('');
                   setDangerError('');
                 }}>取消</Button>
-                <Button variant="outline" size="sm" onClick={handleDeleteWorkspace} disabled={confirmSlugInput.trim() !== currentWs.slug || isDeleting} className="text-accent">
+                <Button variant="destructive" size="sm" onClick={handleDeleteWorkspace} disabled={confirmSlugInput.trim() !== currentWs.slug || isDeleting}>
                   {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
                   {isDeleting ? '正在删除…' : '永久删除'}
                 </Button>

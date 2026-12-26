@@ -1,4 +1,9 @@
 import { ApiRequestError, parseRetryAfterHeader, readApiResponse } from './httpTransport';
+import type {
+  KnowledgeReviewQueryResponse,
+  KnowledgeReviewResponse,
+  RecordKnowledgeReviewInput,
+} from './knowledgeReview';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { formatApiErrorMessage } from '../lib/errorMessage';
@@ -8,6 +13,8 @@ import {
   AuthTokens,
   UserProfile,
   WorkspaceSummary,
+  WorkspaceInvitation,
+  InvitationPreview,
   WorkspaceMemberDto,
   DocumentTreeNode,
   DocumentDetailResponse,
@@ -71,7 +78,8 @@ export class ApiClient {
   private token: string | null = null;
   private refreshToken: string | null = null;
   private currentUser: UserProfile | null = null;
-  private refreshInFlight: Promise<boolean> | null = null;
+  private sessionEpoch = 0;
+  private refreshInFlight: { epoch: number; promise: Promise<boolean> } | null = null;
 
   constructor() {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -89,67 +97,70 @@ export class ApiClient {
   }
 
   setToken(token: string | null) {
-    if (token !== this.token) this.currentUser = null;
-    this.token = token;
-    if (typeof window !== 'undefined' && window.localStorage) {
-      if (token) {
-        localStorage.setItem(STORAGE_ACCESS_TOKEN_KEY, token);
-      } else {
-        localStorage.removeItem(STORAGE_ACCESS_TOKEN_KEY);
-      }
-    }
+    if (token !== this.token) this.setTokens(token ? { accessToken: token } : null);
   }
 
   setTokens(tokens: Partial<AuthTokens> | null) {
-    this.setToken(tokens?.accessToken ?? null);
+    this.sessionEpoch++;
+    this.currentUser = null;
+    this.persistTokens(tokens);
+  }
+
+  private persistTokens(tokens: Partial<AuthTokens> | null) {
+    this.token = tokens?.accessToken ?? null;
     this.refreshToken = tokens?.refreshToken ?? null;
     if (typeof window !== 'undefined' && window.localStorage) {
-      if (this.refreshToken) {
-        localStorage.setItem(STORAGE_REFRESH_TOKEN_KEY, this.refreshToken);
-      } else {
-        localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
-      }
+      if (this.token) localStorage.setItem(STORAGE_ACCESS_TOKEN_KEY, this.token);
+      else localStorage.removeItem(STORAGE_ACCESS_TOKEN_KEY);
+      if (this.refreshToken) localStorage.setItem(STORAGE_REFRESH_TOKEN_KEY, this.refreshToken);
+      else localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
     }
+  }
+
+  private requireSameSession(epoch: number) {
+    if (this.sessionEpoch !== epoch) throw new ApiRequestError('当前会话已变更，请重试。', 409);
   }
 
   getCurrentUser(): UserProfile | null {
     return this.currentUser;
   }
 
-  private async tryRefreshSession(): Promise<boolean> {
-    if (!this.refreshToken) return false;
-    if (this.refreshInFlight) return this.refreshInFlight;
+  private async tryRefreshSession(epoch: number): Promise<boolean> {
+    const refreshToken = this.refreshToken;
+    if (!refreshToken || epoch !== this.sessionEpoch) return false;
+    if (this.refreshInFlight?.epoch === epoch) return this.refreshInFlight.promise;
 
-    this.refreshInFlight = (async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken: this.refreshToken }),
-        });
-        if (!res.ok) {
-          this.clearSession();
-          return false;
-        }
-        const json = await res.json();
-        const data = json && typeof json === 'object' && 'data' in json ? json.data : json;
-        if (!data?.tokens?.accessToken) {
-          this.clearSession();
-          return false;
-        }
-        this.setTokens(data.tokens);
-        if (data.user) {
-          this.currentUser = data.user;
-        }
-        return true;
-      } catch {
+    const current = () => epoch === this.sessionEpoch && this.refreshToken === refreshToken;
+    const promise = (async () => {
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!current()) return false;
+      if (res.status === 401 || res.status === 403) {
+        this.clearSession();
         return false;
-      } finally {
-        this.refreshInFlight = null;
       }
-    })();
 
-    return this.refreshInFlight;
+      // A rotation can only renew the same principal. Older deployments may also return its updated profile.
+      const data = await readApiResponse<AuthTokens | AuthResponseData | null>(res, true);
+      if (!current()) return false;
+      const wrapped = data && typeof data === 'object' && 'tokens' in data ? data : null;
+      const tokens = wrapped ? wrapped.tokens : data as AuthTokens | null;
+      if (!tokens?.accessToken || !tokens.refreshToken) {
+        throw new ApiRequestError('会话刷新结果暂不可用，请稍后重试。', 502);
+      }
+      this.persistTokens(tokens);
+      if (wrapped?.user) this.currentUser = wrapped.user;
+      return true;
+    })();
+    this.refreshInFlight = { epoch, promise };
+    const cleanup = () => {
+      if (this.refreshInFlight?.promise === promise) this.refreshInFlight = null;
+    };
+    void promise.then(cleanup, cleanup);
+    return promise;
   }
 
   private async request<T>(
@@ -157,15 +168,15 @@ export class ApiClient {
     options: RequestInit = {},
     retried = false,
   ): Promise<T> {
+    const epoch = this.sessionEpoch;
+    const dispatchedToken = this.token;
     const url = `${API_BASE_URL}${endpoint}`;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...((options.headers as Record<string, string>) || {}),
     };
 
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
-    }
+    if (dispatchedToken) headers['Authorization'] = `Bearer ${dispatchedToken}`;
 
     const response = await fetch(url, {
       ...options,
@@ -178,11 +189,11 @@ export class ApiClient {
       endpoint === '/auth/refresh' ||
       endpoint === '/auth/logout';
 
-    if (response.status === 401 && !retried && !skipRefresh && this.refreshToken) {
-      const refreshed = await this.tryRefreshSession();
-      if (refreshed) {
-        return this.request<T>(endpoint, options, true);
-      }
+    if (response.status === 401 && !retried && !skipRefresh && !options.signal?.aborted && epoch === this.sessionEpoch && this.refreshToken) {
+      const alreadyRotated = Boolean(this.token && dispatchedToken !== this.token);
+      const refreshed = alreadyRotated || await this.tryRefreshSession(epoch);
+      // A late 401 must not authenticate or replay the older request as the next signed-in account.
+      if (refreshed && epoch === this.sessionEpoch) return this.request<T>(endpoint, options, true);
     }
 
     return readApiResponse<T>(response);
@@ -191,21 +202,27 @@ export class ApiClient {
   async ensureAuth(): Promise<{ user: UserProfile; token: string }> {
     if (!this.token) throw new ApiRequestError('请先登录', 401);
     if (this.currentUser) return { user: this.currentUser, token: this.token };
+    const epoch = this.sessionEpoch;
     try {
       const user = await this.request<UserProfile>('/auth/me');
+      this.requireSameSession(epoch);
       this.currentUser = user;
       return { user, token: this.token };
     } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 401) this.clearSession();
+      if (epoch === this.sessionEpoch && error instanceof ApiRequestError && error.status === 401) {
+        this.clearSession();
+      }
       throw error;
     }
   }
 
   async updateProfile(dto: UpdateProfileDto): Promise<UserProfile> {
+    const epoch = this.sessionEpoch;
     const user = await this.request<UserProfile>('/auth/profile', {
       method: 'PATCH',
       body: JSON.stringify(dto),
     });
+    this.requireSameSession(epoch);
     this.currentUser = user;
     return user;
   }
@@ -218,18 +235,22 @@ export class ApiClient {
   }
 
   async login(email: string, password: string): Promise<UserProfile> {
+    const epoch = this.sessionEpoch;
     const res = await this.request<AuthResponseData>('/auth/login', {
       method: 'POST', body: JSON.stringify({ email, password }),
     });
+    this.requireSameSession(epoch);
     this.setTokens(res.tokens);
     this.currentUser = res.user;
     return res.user;
   }
 
   async register(email: string, username: string, password: string): Promise<UserProfile> {
+    const epoch = this.sessionEpoch;
     const res = await this.request<AuthResponseData>('/auth/register', {
       method: 'POST', body: JSON.stringify({ email, username, password }),
     });
+    this.requireSameSession(epoch);
     this.setTokens(res.tokens);
     this.currentUser = res.user;
     return res.user;
@@ -237,10 +258,10 @@ export class ApiClient {
 
   clearSession(): void {
     this.setTokens(null);
-    this.currentUser = null;
   }
 
   async logout(): Promise<void> {
+    const epoch = this.sessionEpoch;
     try {
       if (this.token) {
         await this.request<{ success: boolean }>('/auth/logout', { method: 'POST' });
@@ -250,11 +271,31 @@ export class ApiClient {
         throw err;
       }
     } finally {
-      this.clearSession();
+      if (epoch === this.sessionEpoch) this.clearSession();
     }
   }
 
-    async listWorkspaces(): Promise<WorkspaceSummary[]> {
+  listInvitations(wsId: string) {
+    return this.request<WorkspaceInvitation[]>(`/workspaces/${wsId}/invitations`);
+  }
+
+  createInvitation(wsId: string, role: WorkspaceInvitation['role']) {
+    return this.request<WorkspaceInvitation & { token: string }>(`/workspaces/${wsId}/invitations`, {
+      method: 'POST', body: JSON.stringify({ role }),
+    });
+  }
+
+  revokeInvitation(wsId: string, id: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${wsId}/invitations/${id}`, { method: 'DELETE' });
+  }
+
+  resolveInvitation(token: string, action: 'preview' | 'accept') {
+    return this.request<InvitationPreview>(`/workspaces/invitations/${action}`, {
+      method: 'POST', body: JSON.stringify({ token }),
+    });
+  }
+
+  async listWorkspaces(): Promise<WorkspaceSummary[]> {
     return this.request<WorkspaceSummary[]>('/workspaces');
   }
 
@@ -315,8 +356,8 @@ export class ApiClient {
     });
   }
 
-    async getTree(wsId: string): Promise<DocumentTreeNode[]> {
-    return this.request<DocumentTreeNode[]>(`/workspaces/${wsId}/tree`);
+  async getTree(wsId: string, signal?: AbortSignal): Promise<DocumentTreeNode[]> {
+    return this.request<DocumentTreeNode[]>(`/workspaces/${wsId}/tree`, signal ? { signal } : undefined);
   }
 
   async getDocument(docId: string): Promise<DocumentDetailResponse> {
@@ -325,6 +366,16 @@ export class ApiClient {
 
   async createDocument(data: CreateDocumentDto): Promise<DocumentDetailResponse> {
     return this.request<DocumentDetailResponse>('/documents', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async duplicateDocument(
+    docId: string,
+    data: { includeChildren?: boolean; title?: string } = {},
+  ): Promise<DocumentDetailResponse> {
+    return this.request<DocumentDetailResponse>(`/documents/${docId}/duplicate`, {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -508,8 +559,8 @@ export class ApiClient {
     });
   }
 
-    async getComments(docId: string): Promise<CommentDto[]> {
-    return this.request<CommentDto[]>(`/documents/${docId}/comments`);
+  async getComments(docId: string, signal?: AbortSignal): Promise<CommentDto[]> {
+    return this.request<CommentDto[]>(`/documents/${docId}/comments`, signal ? { signal } : undefined);
   }
 
   async createComment(
@@ -517,6 +568,7 @@ export class ApiClient {
     content: string,
     parentId?: string,
     anchorMarkId?: string | null,
+    shareAccessToken?: string,
   ): Promise<CommentDto> {
     return this.request<CommentDto>(`/documents/${docId}/comments`, {
       method: 'POST',
@@ -524,6 +576,7 @@ export class ApiClient {
         content,
         parentId,
         anchorMarkId: anchorMarkId || undefined,
+        shareAccessToken,
       }),
     });
   }
@@ -570,6 +623,7 @@ export class ApiClient {
     if (query.createdBy) params.set('createdBy', query.createdBy);
     if (query.updatedAfter) params.set('updatedAfter', query.updatedAfter);
     if (query.updatedBefore) params.set('updatedBefore', query.updatedBefore);
+    if (query.sort && query.sort !== 'relevance') params.set('sort', query.sort);
     return params.toString();
   }
 
@@ -588,13 +642,60 @@ export class ApiClient {
     return this.request<SearchResultItem[]>(`/search${qs ? `?${qs}` : ''}`);
   }
 
-  async exportDoc(docId: string, format: string): Promise<Blob> {
+  async queryKnowledgeReviews(docIds: string[], signal?: AbortSignal): Promise<KnowledgeReviewQueryResponse> {
+    return this.request<KnowledgeReviewQueryResponse>('/knowledge-reviews/query', {
+      method: 'POST',
+      body: JSON.stringify({ docIds }),
+      signal,
+    });
+  }
+
+  async getKnowledgeReview(docId: string, signal?: AbortSignal): Promise<KnowledgeReviewResponse> {
+    return this.request<KnowledgeReviewResponse>(
+      `/documents/${encodeURIComponent(docId)}/knowledge-review`,
+      { signal },
+    );
+  }
+
+  async assignKnowledgeMaintainer(docId: string, maintainerId: string | null): Promise<KnowledgeReviewResponse> {
+    return this.request<KnowledgeReviewResponse>(`/documents/${encodeURIComponent(docId)}/knowledge-review/maintainer`, {
+      method: 'PUT',
+      body: JSON.stringify({ maintainerId }),
+    });
+  }
+
+  async recordKnowledgeReview(docId: string, input: RecordKnowledgeReviewInput): Promise<KnowledgeReviewResponse> {
+    return this.request<KnowledgeReviewResponse>(`/documents/${encodeURIComponent(docId)}/knowledge-review`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async refreshAccessToken(): Promise<boolean> {
+    return this.tryRefreshSession(this.sessionEpoch);
+  }
+
+  async exportDoc(docId: string, format: string, retried = false): Promise<Blob> {
+    const epoch = this.sessionEpoch;
+    const dispatchedToken = this.token;
     const url = `${API_BASE_URL}/documents/${docId}/export?format=${format}`;
     const headers: Record<string, string> = {};
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
+    if (dispatchedToken) {
+      headers['Authorization'] = `Bearer ${dispatchedToken}`;
     }
     const res = await fetch(url, { headers });
+    if (
+      res.status === 401 &&
+      !retried &&
+      epoch === this.sessionEpoch &&
+      this.refreshToken
+    ) {
+      const alreadyRotated = Boolean(this.token && dispatchedToken !== this.token);
+      const refreshed = alreadyRotated || await this.tryRefreshSession(epoch);
+      if (refreshed && epoch === this.sessionEpoch) {
+        return this.exportDoc(docId, format, true);
+      }
+    }
     if (!res.ok) {
       if (res.status === 401) throw new ApiRequestError('登录已失效，请重新登录', 401);
       if (res.status === 403) throw new ApiRequestError('没有导出该文档的权限', 403);

@@ -1,5 +1,7 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type ViteDevServer, type PreviewServer } from 'vite';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
+import { resolveLanOriginForServer } from './lanOrigin';
 
 const backendTarget = process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:3000';
 const collabTarget = process.env.VITE_DEV_COLLAB_TARGET || 'http://127.0.0.1:1234';
@@ -21,8 +23,29 @@ const gatewayProxy = {
 };
 
 // https://vitejs.dev/config/
+// Only advertise a LAN address Vite actually listens on, never a build machine's address.
+function serveLanOrigin(server: ViteDevServer | PreviewServer) {
+  server.middlewares.use('/__noter_lan_origin', (req, res) => {
+    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/json');
+    if (!local) {
+      res.end(JSON.stringify(''));
+      return;
+    }
+    void resolveLanOriginForServer(server)
+      .then((origin) => {
+        res.end(JSON.stringify(origin || ''));
+      })
+      .catch(() => {
+        res.end(JSON.stringify(''));
+      });
+  });
+}
+
 export default defineConfig({
-  plugins: [react()],
+  envDir: fileURLToPath(new URL('../../', import.meta.url)),
+  plugins: [react(), { name: 'noter-lan-origin', configureServer: serveLanOrigin, configurePreviewServer: serveLanOrigin }],
   resolve: { dedupe: ['yjs', 'react', 'react-dom', '@tiptap/core', '@tiptap/pm'] },
   server: {
     host: true,
@@ -36,16 +59,8 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 1000,
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom'],
-          'vendor-tiptap': ['@tiptap/react', '@tiptap/starter-kit', '@tiptap/extension-collaboration', '@tiptap/extension-collaboration-caret'],
-          'vendor-yjs': ['yjs', '@hocuspocus/provider'],
-          'vendor-katex': ['katex'],
-          'vendor-syntax': ['lowlight', '@tiptap/extension-code-block-lowlight'],
-        },
-      },
-    },
+    // The workspace/share import boundaries determine chunks. Manual grouping
+    // had placed common React dependencies in the editor vendor, which made
+    // the sign-in screen download Tiptap and Yjs before authentication.
   },
 });

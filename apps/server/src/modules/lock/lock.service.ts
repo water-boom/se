@@ -14,7 +14,6 @@ import {
   AuditAction,
   DocPermission,
   LockDocumentResponse,
-  UserRole,
   isAtLeastEdit,
   isDocAdmin,
 } from '@syncnote/shared';
@@ -152,18 +151,18 @@ export class LockService {
         throw new NotFoundException('文档记录不存在或已被删除');
       }
 
+      if (!doc.isLocked) {
+        if (!isAtLeastEdit(permission)) {
+          throw new ForbiddenException('无权操作该文档的定稿锁');
+        }
+        return null;
+      }
+
       const isLocker = Boolean(doc.lockedBy && doc.lockedBy === userId);
-      let canUnlock =
+      const canUnlock =
         isDocAdmin(permission) || (isLocker && isAtLeastEdit(permission));
 
-      if (doc.isLocked && !canUnlock) {
-        const membership = await tx.workspaceMember?.findUnique?.({
-          where: { workspaceId_userId: { workspaceId: doc.workspaceId, userId } },
-          select: { role: true },
-        });
-        canUnlock = membership?.role === UserRole.ADMIN || membership?.role === UserRole.OWNER;
-      }
-      if (doc.isLocked && !canUnlock) {
+      if (!canUnlock) {
         throw new ForbiddenException('仅加锁本人或空间管理员/所有者可解除定稿锁');
       }
 
@@ -178,6 +177,10 @@ export class LockService {
       });
       return doc;
     });
+
+    if (!unlockedDoc) {
+      return true;
+    }
 
     await this.redis.publish(
       'channel:doc:unlock',

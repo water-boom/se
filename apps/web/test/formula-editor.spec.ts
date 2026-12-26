@@ -133,4 +133,25 @@ describe('formula rendering in the editor', () => {
     const state = EditorState.create({ doc, selection: TextSelection.create(doc, 9), plugins: [plugin] });
     expect((plugin.props.decorations!.call(plugin, state) as any)!.find()).toHaveLength(0);
   });
+
+  it('includes editable mode in formula widget key and wires mousedown only when editable', () => {
+    const origEditable = editor.isEditable;
+    const origFocused = editor.isFocused;
+    try {
+      editor.isFocused = false;
+      editor.isEditable = false;
+      const readWidgets = decorations('A $x^2$ B', 1).filter((d: any) => d.spec?.key);
+      expect(readWidgets).toHaveLength(1);
+      expect(readWidgets[0].spec.key).toMatch(/-read$/);
+
+      editor.isEditable = true;
+      const editWidgets = decorations('A $x^2$ B', 1).filter((d: any) => d.spec?.key);
+      expect(editWidgets).toHaveLength(1);
+      expect(editWidgets[0].spec.key).toMatch(/-edit$/);
+      expect(editWidgets[0].spec.key).not.toBe(readWidgets[0].spec.key);
+    } finally {
+      editor.isEditable = origEditable;
+      editor.isFocused = origFocused;
+    }
+  });
 });

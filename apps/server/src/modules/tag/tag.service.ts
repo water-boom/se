@@ -175,6 +175,19 @@ export class TagService {
       },
     });
 
+    if (nextName !== tag.name && typeof (this.prisma as any).relDocumentTag?.findMany === 'function') {
+      const rels = await (this.prisma as any).relDocumentTag.findMany({
+        where: { tagId },
+        select: { docId: true },
+      });
+      const affectedDocIds = Array.from(
+        new Set<string>((rels || []).map((r: any) => r.docId).filter(Boolean)),
+      );
+      if (affectedDocIds.length > 0) {
+        void this.searchService?.syncDocuments(affectedDocIds).catch(() => {});
+      }
+    }
+
     return {
       id: updated.id,
       workspaceId: updated.workspaceId,
@@ -218,6 +231,40 @@ export class TagService {
     const affectedDocIds = Array.from(
       new Set<string>((rels || []).map((r: any) => r.docId).filter(Boolean)),
     );
+
+    if (affectedDocIds.length > 0 && typeof (this.prisma as any).document?.findMany === 'function') {
+      const relatedDocs =
+        (await this.prisma.document.findMany({
+          where: { id: { in: affectedDocIds } },
+          select: {
+            id: true,
+            workspaceId: true,
+            parentId: true,
+            treePath: true,
+            isRestricted: true,
+            isLocked: true,
+            isDeleted: true,
+            createdBy: true,
+          },
+        })) || [];
+      if (relatedDocs.some((d: any) => d.isLocked)) {
+        throw new ForbiddenException('该标签已关联定稿锁定文档，请先解除定稿锁后再删除标签');
+      }
+      if (membership.role !== UserRole.OWNER) {
+        for (const doc of relatedDocs) {
+          const perm = await this.permissionGuard.resolveEffectivePermission(
+            doc,
+            { userId },
+            undefined,
+            this.prisma,
+            { includeDeleted: true },
+          );
+          if (perm === DocPermission.NONE || perm === DocPermission.READ) {
+            throw new ForbiddenException('该标签已关联受限或只读文档，无权全局删除');
+          }
+        }
+      }
+    }
 
     await this.prisma.tag.delete({
       where: { id: tagId },

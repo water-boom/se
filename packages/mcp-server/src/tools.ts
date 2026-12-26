@@ -2,6 +2,12 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { SyncNoteClient } from './client.js';
 
+const SAFE_RESOURCE_ID = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9_-]+$/, 'Resource ID may only contain letters, digits, hyphens, and underscores');
+
 /**
  * Register core Noter tools to an MCP server instance.
  */
@@ -41,7 +47,7 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     'get_page_tree',
     'Get the document hierarchy / page tree structure (including freeze lock status isLocked) for a given workspace',
     {
-      workspaceId: z.string().describe('The UUID of the workspace'),
+      workspaceId: SAFE_RESOURCE_ID.describe('The UUID of the workspace'),
     },
     async ({ workspaceId }) => {
       try {
@@ -73,7 +79,7 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     'read_document',
     'Get document content (Markdown and AST), tags, and freeze lock metadata (isLocked, lockedBy, lockedAt, lockReason) for a document',
     {
-      documentId: z.string().describe('The UUID of the document to read'),
+      documentId: SAFE_RESOURCE_ID.describe('The UUID of the document to read'),
     },
     async ({ documentId }) => {
       try {
@@ -105,9 +111,9 @@ export function registerSyncNoteTools(server: McpServer, client: SyncNoteClient)
     'search_workspace',
     'Search workspace documents by keyword query with full-text search and ACL filtering',
     {
-      workspaceId: z.string().describe('The UUID of the workspace to search'),
-      query: z.string().describe('Search query keyword or phrase'),
-      limit: z.number().optional().describe('Maximum number of search results to return'),
+      workspaceId: SAFE_RESOURCE_ID.describe('The UUID of the workspace to search'),
+      query: z.string().min(1).max(500).describe('Search query keyword or phrase'),
+      limit: z.number().int().min(1).max(100).optional().describe('Maximum number of search results to return (1-100)'),
     },
     async ({ workspaceId, query, limit }) => {
       try {

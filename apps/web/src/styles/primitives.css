@@ -1,0 +1,236 @@
+/* ==========================================================================
+   Shared Control Primitives, Focus Treatment & Typography Utilities
+   ========================================================================== */
+
+/* Shared focus treatment. The offset keeps the ring distinct from solid actions. */
+:where(a[href], button, [role="button"], select, textarea, [tabindex="0"]):focus-visible,
+input:not(.nt-bare-input):focus-visible,
+.nt-focus:focus-visible {
+  outline: 2px solid var(--nt-focus);
+  outline-offset: 2px;
+}
+
+[data-keyboard-open] .nt-dialog {
+  top: calc(var(--nt-visible-top) + var(--nt-visible-height) / 2);
+  max-height: var(--nt-visible-height);
+  overflow-y: auto;
+}
+[data-keyboard-open] .nt-sheet {
+  top: var(--nt-visible-top);
+  height: var(--nt-visible-height);
+}
+[data-keyboard-open] .sn-shell { height: var(--nt-visible-height); }
+
+/* A 16px input prevents focus zoom in mobile Safari without disabling pinch zoom. */
+@media screen and (max-width: 1023px) and (pointer: coarse) {
+  body :is(input:not([type=checkbox], [type=radio], [type=file], [type=range]), textarea:not(.noter-doc-title-input), select) {
+    font-size: 16px;
+  }
+  [role="dialog"] button.nt-focus:not([role="switch"]):not([role="checkbox"]),
+  .sn-auth button[type="submit"], .sn-auth input:not([type="checkbox"]) {
+    min-height: 40px;
+  }
+  [role="dialog"] button.nt-focus.w-6, [role="dialog"] button.nt-focus.w-7 {
+    min-width: 40px;
+  }
+  body [role="menuitem"], body [role="menuitemcheckbox"], body [role="option"] {
+    min-height: 42px;
+  }
+}
+
+@media (forced-colors: active) {
+  :where(a[href], button, [role="button"], select, textarea, [tabindex="0"]):focus-visible,
+  input:not(.nt-bare-input):focus-visible,
+  .nt-focus:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* Active options remain visible while the composite owns interaction. */
+.nt-option-focus[data-highlighted] {
+  box-shadow: inset 2px 0 var(--nt-focus);
+}
+.nt-search-entry:has(input:focus-visible) {
+  box-shadow: inset 0 -1.5px var(--nt-accent-border);
+}
+@media (forced-colors: active) {
+  .nt-option-focus[data-highlighted],
+  .nt-search-entry:has(input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Editorial serif role for document titles & primary headings. */
+.font-serif-editorial {
+  font-family: var(--nt-font-serif);
+}
+
+.font-mono-tabular {
+  font-family: var(--nt-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shared control primitives */
+.nt-popover {
+  background: var(--nt-popover);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--nt-line-strong);
+  border-radius: 10px;
+  box-shadow: var(--nt-shadow-float);
+  color: var(--nt-ink);
+}
+
+/* Keep default padding at zero specificity so Tailwind utilities (pl-8/pl-9/pr-10/px-2) always win. */
+:where(.nt-input) {
+  padding: 0.375rem 0.625rem;
+  line-height: 1.35;
+}
+.nt-input {
+  background: var(--nt-surface);
+  border: 1px solid var(--nt-control);
+  border-radius: 7px;
+  color: var(--nt-ink);
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.nt-input::placeholder {
+  color: var(--nt-subtle);
+}
+.nt-input:focus,
+.nt-input:focus-visible,
+input.nt-input:focus-visible,
+select.nt-input:focus-visible,
+textarea.nt-input:focus-visible {
+  outline: none;
+  background: var(--nt-surface);
+  border-color: var(--nt-focus);
+  box-shadow: 0 0 0 2px var(--nt-accent-soft);
+}
+
+@media (forced-colors: active) {
+  .nt-input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
+
+/* Unified native select treatment so filters & settings don't fall back to OS chrome. */
+select.nt-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2378746B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 11px 11px;
+  padding-inline-end: 1.75rem;
+  line-height: 1.25;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="dark"] select.nt-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23A8A29A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+select.nt-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Keep native date/time inputs aligned with form typography and picker affordance. */
+input[type="date"],
+input[type="datetime-local"],
+input[type="time"] {
+  font-family: var(--nt-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator {
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+input[type="date"]:hover::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]:hover::-webkit-calendar-picker-indicator,
+input[type="time"]:hover::-webkit-calendar-picker-indicator {
+  opacity: 0.9;
+}
+
+.nt-bare-input {
+  outline: none;
+  box-shadow: none;
+}
+
+.nt-bare-input:not([cmdk-input]):focus-visible {
+  outline: 2px solid var(--nt-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.nt-icon-btn {
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--nt-muted);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.nt-icon-btn:hover {
+  background: var(--nt-hover);
+  color: var(--nt-ink);
+}
+.nt-icon-btn.is-active {
+  background: var(--nt-accent-soft);
+  color: var(--nt-accent);
+  border-color: var(--nt-accent-border);
+}
+
+.kbd-key {
+  font-family: var(--nt-font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--nt-line);
+  background: var(--nt-surface);
+  color: var(--nt-subtle);
+  line-height: 1.45;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Comment Anchor Jump Highlight Animation */
+@keyframes nt-comment-flash-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(var(--nt-comment-glow-rgb) / 0.38);
+    background-color: var(--nt-comment-wash-strong);
+  }
+  45% {
+    box-shadow: 0 0 0 4px rgb(var(--nt-comment-glow-rgb) / 0.18);
+    background-color: var(--nt-comment-wash-strong);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgb(var(--nt-comment-glow-rgb) / 0);
+    background-color: var(--nt-comment-wash);
+  }
+}
+
+.nt-comment-flash {
+  animation: nt-comment-flash-pulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nt-comment-flash {
+    animation: none;
+    outline: 2px solid var(--nt-comment-line);
+    outline-offset: 2px;
+  }
+}

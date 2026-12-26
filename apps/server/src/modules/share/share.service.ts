@@ -1,6 +1,7 @@
 import { hasRestrictedBoundary } from '../../common/document-restriction';
 import {
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
   HttpException,
@@ -34,6 +35,7 @@ const MIN_SHARE_TOKEN_TTL_S = 60;
 
 @Injectable()
 export class ShareService {
+  private readonly logger = new Logger(ShareService.name);
   private readonly jwtSecret: string;
 
   constructor(
@@ -270,7 +272,12 @@ export class ShareService {
       (this.redis as any).isOptionalUnitTestBypass();
 
     if (!isRedisBypass) {
-      const failedCountStr = await this.redis.get(rateLimitKey);
+      let failedCountStr: string | null = null;
+      try {
+        failedCountStr = await this.redis.get(rateLimitKey);
+      } catch (err) {
+        this.logger.warn(`Share password rate-limit read failed, degrading open: ${(err as Error).message}`);
+      }
       const failedCount = failedCountStr ? parseInt(failedCountStr, 10) : 0;
       if (failedCount >= MAX_SHARE_PASSWORD_ATTEMPTS) {
         throw new HttpException(
@@ -312,16 +319,23 @@ export class ShareService {
       const match = await bcrypt.compare(password || '', share.passwordHash);
       if (!match) {
         if (!isRedisBypass) {
-          const newCount = await this.incrementFailedAttempt(rateLimitKey);
-          if (newCount > MAX_SHARE_PASSWORD_ATTEMPTS) {
+          let newCount: number | null = null;
+          try {
+            newCount = await this.incrementFailedAttempt(rateLimitKey);
+          } catch (err) {
+            this.logger.warn(`Share password rate-limit increment failed: ${(err as Error).message}`);
+          }
+          if (newCount !== null && newCount > MAX_SHARE_PASSWORD_ATTEMPTS) {
             throw new HttpException(
               '连续输错密码超限，该 IP 已被锁定 15 分钟',
               HttpStatus.TOO_MANY_REQUESTS,
             );
           }
-          throw new UnauthorizedException(
-            `提取密码错误，剩余尝试次数：${Math.max(0, MAX_SHARE_PASSWORD_ATTEMPTS - newCount)}`,
-          );
+          if (newCount !== null) {
+            throw new UnauthorizedException(
+              `提取密码错误，剩余尝试次数：${Math.max(0, MAX_SHARE_PASSWORD_ATTEMPTS - newCount)}`,
+            );
+          }
         }
         throw new UnauthorizedException('提取密码错误');
       }

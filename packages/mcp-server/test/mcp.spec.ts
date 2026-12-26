@@ -452,4 +452,23 @@ describe('SyncNote MCP Server & Tools Integration (via InMemoryTransport)', () =
     const content = (result.content as Array<{ type: string; text: string }>)[0]!;
     expect(content.text).toContain('文档记录不存在或已被删除');
   });
+
+  it('rejects path-traversal IDs and out-of-range search limits before hitting backend', async () => {
+    const client = new SyncNoteClient({
+      baseUrl: 'http://localhost:3000/api/v1',
+      token: 'tok',
+      fetchFn: mockFetch as unknown as typeof fetch,
+    });
+    await expect(client.readDocument('../audit-logs')).rejects.toThrow(/Invalid documentId/);
+    await expect(client.getPageTree('ws/../../x')).rejects.toThrow(/Invalid workspaceId/);
+    await expect(client.searchWorkspace('ws-1', 'ok', 999)).rejects.toThrow(/limit/);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    const badToolRes = await mcpClient.callTool({
+      name: 'read_document',
+      arguments: { documentId: '../admin' },
+    });
+    expect(badToolRes.isError).toBe(true);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 });

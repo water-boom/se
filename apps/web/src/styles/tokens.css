@@ -1,0 +1,260 @@
+/* ==========================================================================
+   Atelier Paper (Light) & Smoked Charcoal (Dark) Design Tokens
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html.noter-theme-switching *,
+html.noter-theme-switching *::before,
+html.noter-theme-switching *::after {
+  transition: none !important;
+}
+
+/* Atelier Paper (Light): warm paper, ink, terracotta accent; separate control edge for inputs. */
+:root {
+  color-scheme: light;
+
+  --nt-canvas: #FAF9F6;
+  --nt-canvas-rgb: 250 249 246;
+  --nt-sidebar: #F3F1EC;
+  --nt-sidebar-rgb: 243 241 236;
+  --nt-surface: #FFFFFF;
+  --nt-surface-rgb: 255 255 255;
+  --nt-subtle-bg: #EFECE6;
+  --nt-subtle-bg-rgb: 239 236 230;
+
+  --nt-ink: #191918;
+  --nt-ink-rgb: 25 25 24;
+  --nt-muted: #5C5B57;
+  --nt-muted-rgb: 92 91 87;
+  /* Tuned for WCAG AA (>= 4.5:1) small-text contrast on all light surfaces including subtle-bg. */
+  --nt-subtle: #686660;
+  --nt-subtle-rgb: 104 102 96;
+
+  /* Hairlines are decorative; the separate control edge identifies inputs (>= 3:1). */
+  --nt-line: rgba(25, 25, 24, 0.085);
+  --nt-line-strong: rgba(25, 25, 24, 0.15);
+  --nt-control: #85827A;
+  --nt-focus: #B8422C;
+
+  --nt-accent: #B8422C;
+  --nt-accent-rgb: 184 66 44;
+  --nt-accent-deep: #9E3622;
+  --nt-accent-deep-rgb: 158 54 34;
+  --nt-accent-btn: #B8422C;
+  --nt-accent-btn-rgb: 184 66 44;
+  --nt-accent-btn-hover: #9E3622;
+  --nt-accent-btn-hover-rgb: 158 54 34;
+  --nt-accent-soft: rgba(184, 66, 44, 0.08);
+  --nt-accent-border: rgba(184, 66, 44, 0.28);
+
+  --nt-hover: rgba(25, 25, 24, 0.045);
+  --nt-active: rgba(25, 25, 24, 0.075);
+
+  --nt-topbar: rgba(250, 249, 246, 0.88);
+  --nt-popover: rgba(255, 255, 255, 0.97);
+  --nt-scrim: rgba(25, 25, 24, 0.45);
+
+  --nt-code-bg: #F4F2ED;
+  --nt-code-head: #ECE9E2;
+  --nt-inline-code-bg: rgba(25, 25, 24, 0.055);
+  --nt-inline-code-ink: #8E3120;
+  --nt-mark-bg: rgba(184, 66, 44, 0.13);
+  /* Anchored comment (annotation) marks */
+  --nt-comment-wash: rgba(184, 66, 44, 0.13);
+  --nt-comment-wash-strong: rgba(184, 66, 44, 0.25);
+  --nt-comment-line: #B8422C;
+  --nt-comment-dot: #B8422C;
+  --nt-comment-dot-ring: rgba(184, 66, 44, 0.24);
+  --nt-comment-glow-rgb: 184 66 44;
+  --nt-comment-resolved-wash: rgba(104, 102, 96, 0.09);
+  --nt-comment-resolved-line: rgba(104, 102, 96, 0.62);
+  /* Semantic text highlight palette (theme-adaptive, low-glare paper washes) */
+  --nt-highlight-clay: rgba(184, 66, 44, 0.16);
+  --nt-highlight-amber: rgba(196, 144, 44, 0.24);
+  --nt-highlight-sage: rgba(74, 128, 100, 0.19);
+  --nt-highlight-mist: rgba(72, 120, 168, 0.18);
+  --nt-callout-bg: #F5F2EB;
+  --nt-status-ready: #2F6F4E;
+  --nt-status-ready-rgb: 47 111 78;
+  --nt-status-wip: #8F5404;
+  --nt-status-wip-rgb: 143 84 4;
+  --nt-status-danger: #B92B2B;
+  --nt-status-danger-rgb: 185 43 43;
+  --nt-status-danger-btn: #B92B2B;
+  --nt-status-danger-btn-rgb: 185 43 43;
+  --nt-status-warning: #8F5404;
+  --nt-status-warning-rgb: 143 84 4;
+  --nt-status-info: #2B5B84;
+  --nt-status-info-rgb: 43 91 132;
+
+  --nt-shadow-ambient: 0 1px 2px rgba(25, 25, 24, 0.04), 0 4px 12px -4px rgba(25, 25, 24, 0.05);
+  --nt-shadow-float: 0 2px 6px rgba(25, 25, 24, 0.05), 0 14px 36px -10px rgba(25, 25, 24, 0.14), 0 0 0 1px rgba(25, 25, 24, 0.06);
+  --nt-shadow: 0 6px 16px rgba(25, 25, 24, 0.07), 0 24px 56px -16px rgba(25, 25, 24, 0.16), 0 0 0 1px rgba(25, 25, 24, 0.06);
+
+  --nt-font-ui: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --nt-font-serif: "Newsreader", "Noto Serif SC", "Source Han Serif SC", Georgia, "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  --nt-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Compatibility aliases (marker red is an authored color, not branding). */
+  --sn-ink: var(--nt-ink);
+  --sn-muted: var(--nt-muted);
+  --sn-green: var(--nt-accent);
+  --sn-green-dark: var(--nt-accent-deep);
+  --sn-mint: var(--nt-accent-soft);
+  --sn-canvas: var(--nt-sidebar);
+  --sn-canvas-subtle: var(--nt-surface);
+  --sn-line: var(--nt-line);
+  --sn-shadow: var(--nt-shadow-ambient);
+  --sn-shadow-hover: var(--nt-shadow-float);
+
+  --color-ink: var(--nt-ink);
+  --color-paper: var(--nt-sidebar);
+  --color-hover-grey: var(--nt-hover);
+  --color-active-grey: var(--nt-active);
+  --color-hairline: var(--nt-line);
+  --color-link-blue: var(--nt-accent);
+  --color-marker-red: #B8422C;
+
+  --notion-bg: var(--nt-canvas);
+  --notion-sidebar: var(--nt-sidebar);
+  --notion-text: var(--nt-ink);
+  --notion-text-muted: var(--nt-muted);
+  --notion-text-subtle: var(--nt-subtle);
+  --notion-hover: var(--nt-hover);
+  --notion-active: var(--nt-active);
+  --notion-border: var(--nt-line);
+  --notion-blue: var(--nt-accent);
+
+  --scrollbar-thumb: rgba(25, 25, 24, 0.16);
+  --scrollbar-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: var(--nt-accent-btn);
+}
+
+/* Smoked Charcoal (Dark): print retains light paper and dark ink even when screen is dark. */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --nt-canvas: #131312;
+    --nt-canvas-rgb: 19 19 18;
+    --nt-sidebar: #1A1A18;
+    --nt-sidebar-rgb: 26 26 24;
+    --nt-surface: #22221F;
+    --nt-surface-rgb: 34 34 31;
+    --nt-subtle-bg: #2A2926;
+    --nt-subtle-bg-rgb: 42 41 38;
+
+    --nt-ink: #F2EFE9;
+    --nt-ink-rgb: 242 239 233;
+    --nt-muted: #B2AFA6;
+    --nt-muted-rgb: 178 175 166;
+    --nt-subtle: #A29F95;
+    --nt-subtle-rgb: 162 159 149;
+
+    --nt-line: rgba(242, 239, 233, 0.095);
+    --nt-line-strong: rgba(242, 239, 233, 0.17);
+    --nt-control: #7D7A72;
+    --nt-focus: #E57357;
+
+    --nt-accent: #E57357;
+    --nt-accent-rgb: 229 115 87;
+    --nt-accent-deep: #F0856A;
+    --nt-accent-deep-rgb: 240 133 106;
+    --nt-accent-btn: #B8422C;
+    --nt-accent-btn-rgb: 184 66 44;
+    --nt-accent-btn-hover: #A43824;
+    --nt-accent-btn-hover-rgb: 164 56 36;
+    --nt-accent-soft: rgba(222, 107, 79, 0.14);
+    --nt-accent-border: rgba(222, 107, 79, 0.36);
+
+    --nt-hover: rgba(242, 239, 233, 0.055);
+    --nt-active: rgba(242, 239, 233, 0.095);
+
+    --nt-topbar: rgba(19, 19, 18, 0.88);
+    --nt-popover: rgba(31, 31, 28, 0.97);
+    --nt-scrim: rgba(10, 10, 9, 0.72);
+
+    --nt-code-bg: #181816;
+    --nt-code-head: #201F1C;
+    --nt-inline-code-bg: rgba(242, 239, 233, 0.085);
+    --nt-inline-code-ink: #EB9A84;
+    --nt-mark-bg: rgba(222, 107, 79, 0.24);
+    /* Anchored comment (annotation) marks */
+    --nt-comment-wash: rgba(229, 115, 87, 0.17);
+    --nt-comment-wash-strong: rgba(229, 115, 87, 0.32);
+    --nt-comment-line: #F0856A;
+    --nt-comment-dot: #F0856A;
+    --nt-comment-dot-ring: rgba(240, 133, 106, 0.26);
+    --nt-comment-glow-rgb: 229 115 87;
+    --nt-comment-resolved-wash: rgba(178, 175, 166, 0.10);
+    --nt-comment-resolved-line: rgba(178, 175, 166, 0.55);
+    /* Semantic text highlight palette (dark charcoal washes) */
+    --nt-highlight-clay: rgba(229, 115, 87, 0.24);
+    --nt-highlight-amber: rgba(217, 164, 65, 0.25);
+    --nt-highlight-sage: rgba(104, 168, 134, 0.23);
+    --nt-highlight-mist: rgba(107, 163, 214, 0.23);
+    --nt-callout-bg: #1B1B18;
+    --nt-status-ready: #68A886;
+    --nt-status-ready-rgb: 104 168 134;
+    --nt-status-wip: #D9A441;
+    --nt-status-wip-rgb: 217 164 65;
+    --nt-status-danger: #E87171;
+    --nt-status-danger-rgb: 232 113 113;
+    --nt-status-danger-btn: #B92B2B;
+    --nt-status-danger-btn-rgb: 185 43 43;
+    --nt-status-warning: #D9A441;
+    --nt-status-warning-rgb: 217 164 65;
+    --nt-status-info: #6BA3D6;
+    --nt-status-info-rgb: 107 163 214;
+
+    --nt-shadow-ambient: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --nt-shadow-float: 0 4px 12px rgba(0, 0, 0, 0.44), 0 18px 40px -10px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(242, 239, 233, 0.1);
+    --nt-shadow: 0 8px 24px rgba(0, 0, 0, 0.52), 0 32px 72px -16px rgba(0, 0, 0, 0.82), 0 0 0 1px rgba(242, 239, 233, 0.11);
+
+    --scrollbar-thumb: rgba(242, 239, 233, 0.18);
+  }
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--nt-canvas);
+    color: var(--nt-ink);
+    font-family: var(--nt-font-ui);
+    @apply antialiased;
+  }
+
+  ::selection {
+    background-color: var(--nt-accent-soft);
+    color: var(--nt-ink);
+  }
+
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 99px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--nt-subtle);
+  }
+}

@@ -355,6 +355,58 @@ await test("版本恢复重置在线房间且不会被旧状态覆盖", async ()
   );
   fresh.provider.destroy();
 });
+await test("历史恢复保留已确认落盘的协同编辑", async () => {
+  const doc = await request("/documents", owner, "POST", {
+    workspaceId: space.id,
+    title: "初版标题",
+    initialAst: {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "初版正文" }] }],
+    },
+  }, 201);
+  const path = `/documents/${doc.id}`;
+  const versions = `${path}/versions`;
+  const [original] = await request(versions, owner);
+  const target = await request(`${versions}/${original.id}`, owner);
+  const snapshotContent = ({ title, contentAst, contentMd }) => ({
+    title, contentAst, contentMd,
+  });
+  const peer = await connect(doc.id, editor);
+  const edit = "已收到保存确认的协同修订";
+  append(peer.doc, edit);
+  const update = Y.encodeStateAsUpdate(peer.doc);
+  await until(() => peer.events.some((event) =>
+    event.type === "DOCUMENT_SAVED" &&
+    Array.isArray(event.snapshot) &&
+    Y.snapshotContainsUpdate(Y.decodeSnapshot(Uint8Array.from(event.snapshot)), update),
+  ));
+  await request(`${path}/title`, editor, "PATCH", { title: "改订标题" });
+  const committed = await request(path, owner);
+  assert.ok(committed.contentMd.includes(edit));
+
+  const restored = await request(`${versions}/${original.id}/restore`, owner, "POST", null, 201);
+  await until(() => peer.events.some((event) =>
+    event.type === "VERSION_RESTORED_RESET" && event.collabRevision === restored.collabRevision,
+  ));
+  const history = await request(versions, owner);
+  assert.deepEqual(history.map((version) => version.versionNum), [3, 2, 1]);
+  assert.equal(restored.newVersion, history[0].versionNum);
+  const current = await request(path, owner);
+  assert.equal(current.currentVersion, restored.newVersion);
+  assert.notEqual(current.collabRevision, committed.collabRevision);
+  assert.equal(current.collabRevision, restored.collabRevision);
+  assert.deepEqual(snapshotContent(current), snapshotContent(target));
+  const [newSnapshot, backup, preserved] = await Promise.all(
+    history.map((version) => request(`${versions}/${version.id}`, owner)),
+  );
+  assert.deepEqual(snapshotContent(backup), snapshotContent(committed));
+  assert.deepEqual(snapshotContent(newSnapshot), snapshotContent(target));
+  assert.deepEqual(preserved, target);
+
+  // Restoring again without new durable edits must not add a duplicate backup.
+  const restoredAgain = await request(`${versions}/${original.id}/restore`, owner, "POST", null, 201);
+  assert.equal(restoredAgain.newVersion, 4);
+});
 await test("权限隔离、目录隐藏与在线撤权", async () => {
   await request(
     `/documents/${page.id}/acls`,
@@ -449,6 +501,34 @@ await test("分享密码、防导出与吊销", async () => {
     401,
   );
 });
+await test("邀请加入空间、已有成员不提权、撤销和一次性使用", async () => {
+  const team = await request("/workspaces", owner, "POST", { name: "邀请回归", slug: run + "-invite" }, 201);
+  const path = `/workspaces/${team.id}/invitations`;
+  const accept = "/workspaces/invitations/accept";
+  const preview = "/workspaces/invitations/preview";
+  await request(path, owner, "POST", { role: "ADMIN" }, 400);
+  const first = await request(path, owner, "POST", { role: "VIEWER" }, 201);
+  const listed = await request(path, owner);
+  assert.equal(listed.length, 1);
+  assert.deepEqual(Object.keys(listed[0]).sort(), ["expiresAt", "id", "role"]);
+  await request(path + "/" + first.id, owner, "DELETE");
+  await request(preview, viewer, "POST", { token: first.token }, 404);
+  const link = await request(path, owner, "POST", { role: "VIEWER" }, 201);
+  const body = { token: link.token };
+  assert.equal((await request(preview, viewer, "POST", body, 201)).workspaceId, team.id);
+  await request(accept, viewer, "POST", body, 201);
+  await request(accept, editor, "POST", body, 404);
+  await request(path, viewer, "POST", { role: "EDITOR" }, 403);
+  const second = await request(path, owner, "POST", { role: "EDITOR" }, 201);
+  const next = { token: second.token };
+  assert.equal((await request(accept, viewer, "POST", next, 201)).alreadyMember, true);
+  const outcomes = await Promise.all([editor, users.outsider.accessToken].map(token =>
+    request(accept, token, "POST", next, [201, 404])));
+  assert.equal(outcomes.filter(Boolean).length, 1);
+  const members = await request(`/workspaces/${team.id}/members`, owner);
+  assert.equal(members.find(m => m.userId === users.viewer.user.id).role, "VIEWER");
+  assert.equal(members.filter(m => m.role === "EDITOR").length, 1);
+});
 await test("匿名外链评论与只读评论权限隔离", async () => {
   const share = await request(
     `/documents/${page.id}/shares`,
@@ -472,6 +552,13 @@ await test("匿名外链评论与只读评论权限隔离", async () => {
     201,
   );
   assert.equal(comment.content, "外部评审意见");
+  assert.equal(comment.isGuest, true);
+  const signed = await request(`/documents/${page.id}/comments`, users.outsider.accessToken, "POST",
+    { content: "实名意见", shareAccessToken: auth.shareAccessToken }, 201);
+  assert.equal(signed.isGuest, false);
+  assert.equal(signed.authorName, users.outsider.user.username);
+  await request(`/documents/${page.id}/comments`, users.outsider.accessToken, "POST",
+    { content: "失效凭据", shareAccessToken: "invalid" }, 401);
   const readonly = await request(
     `/documents/${page.id}/shares`,
     owner,
@@ -485,6 +572,10 @@ await test("匿名外链评论与只读评论权限隔离", async () => {
     "POST",
     {},
     201,
+  );
+  await request(
+    `/documents/${page.id}/comments`,
+    users.outsider.accessToken, "POST", { content: "禁止实名评论", shareAccessToken: readAuth.shareAccessToken }, 403,
   );
   await request(
     `/documents/${page.id}/comments`,

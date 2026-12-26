@@ -13,11 +13,13 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
 
   const docDb = new Map<string, any>();
   const versionDb = new Map<string, any>();
+  const collabStateDb = new Map<string, { collabRevision: string; yjsState: Buffer | null }>();
   const publishedEvents: Array<{ channel: string; message: any }> = [];
 
   beforeEach(async () => {
     docDb.clear();
     versionDb.clear();
+    collabStateDb.clear();
     publishedEvents.length = 0;
 
     docDb.set('doc-1', {
@@ -44,6 +46,10 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
       authorId: 'user-1',
       createdAt: new Date('2026-01-01T00:00:00Z'),
       author: { username: 'Author1' },
+    });
+    collabStateDb.set('doc-1', {
+      collabRevision: 'before-restore',
+      yjsState: Buffer.from([1, 2, 3]),
     });
 
     mockRedis = {
@@ -95,18 +101,31 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
           }
           return list.sort((a, b) => b.versionNum - a.versionNum);
         }),
-        findFirst: jest.fn(async ({ where }: any) => {
-          for (const v of versionDb.values()) {
-            if (v.docId === where.docId) {
-              if (where.versionNum && v.versionNum === where.versionNum) return v;
-              if (where.id && v.id === where.id) return v;
-            }
+        findFirst: jest.fn(async ({ where, orderBy, select }: any) => {
+          const candidates = [...versionDb.values()].filter(
+            (v) => v.docId === where.docId &&
+              (where.versionNum === undefined || v.versionNum === where.versionNum) &&
+              (where.id === undefined || v.id === where.id),
+          );
+          if (orderBy?.versionNum === 'desc') {
+            candidates.sort((a, b) => b.versionNum - a.versionNum);
           }
-          return null;
+          const found = candidates[0];
+          return found && select
+            ? Object.fromEntries(Object.keys(select).map((key) => [key, found[key]]))
+            : found || null;
         }),
         findUnique: jest.fn(async ({ where }: any) => {
           const key = `${where.docId_versionNum.docId}_${where.docId_versionNum.versionNum}`;
           return versionDb.get(key) || null;
+        }),
+      },
+      documentCollabState: {
+        upsert: jest.fn(async ({ where, create, update }: any) => {
+          const current = collabStateDb.get(where.docId);
+          const next = current ? { ...current, ...update } : create;
+          collabStateDb.set(where.docId, next);
+          return next;
         }),
       },
       user: {
@@ -219,11 +238,17 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
   });
 
   describe('Forward Rollback (Forward Append Principle)', () => {
-    it('monotonically generates Vn+1, overwrites document content, retains full history without deletion, and publishes reset signal', async () => {
-      // Current doc is at V3
-      const doc = docDb.get('doc-1');
-      doc.currentVersion = 3;
-      doc.contentMd = 'Completely wrong content in V3';
+    it('backs up committed title and body before restoring the selected version into current and new history', async () => {
+      const historical = versionDb.get('doc-1_1');
+      const durableContent = {
+        title: '当前说明书',
+        contentAst: {
+          type: 'doc',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: '最后一次已保存的正文' }] }],
+        },
+        contentMd: '最后一次已保存的正文',
+      };
+      Object.assign(docDb.get('doc-1'), durableContent, { currentVersion: 3 });
 
       versionDb.set('doc-1_2', {
         id: 'ver-2',
@@ -247,32 +272,54 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
         createdAt: new Date(),
       });
 
-      expect(versionDb.size).toBe(3); // V1, V2, V3
+      const originalHistory = [...versionDb.values()].map((snapshot) => ({ ...snapshot }));
 
-      // Execute Forward Rollback to V1 (auto-backs up unsaved V3 delta as V4, then writes V5)
+      const result = await versionService.restoreVersion('doc-1', historical.id, 'user-1');
+
+      expect(result.newVersion).toBe(5);
+      expect(result.collabRevision).not.toBe('before-restore');
+      expect(versionDb.size).toBe(5);
+      for (const snapshot of originalHistory) {
+        expect(versionDb.get(`doc-1_${snapshot.versionNum}`)).toEqual(snapshot);
+      }
+      expect(versionDb.get('doc-1_4')).toMatchObject({
+        ...durableContent,
+        versionNum: 4,
+        changeNote: '恢复至 V1 前自动备份',
+      });
+      const { title, contentAst, contentMd } = historical;
+      const restoredContent = { title, contentAst, contentMd };
+      expect(docDb.get('doc-1')).toMatchObject({ ...restoredContent, currentVersion: 5 });
+      expect(versionDb.get('doc-1_5')).toMatchObject({
+        ...restoredContent,
+        versionNum: 5,
+        changeNote: '回滚自历史版本 V1',
+      });
+      expect(mockPrisma.documentVersion.findMany).not.toHaveBeenCalled();
+      expect(collabStateDb.get('doc-1')).toEqual({
+        yjsState: null,
+        collabRevision: result.collabRevision,
+      });
+      expect(publishedEvents).toEqual([{
+        channel: 'channel:doc:reset',
+        message: {
+          type: 'VERSION_RESTORED_RESET',
+          docId: 'doc-1',
+          newVersion: 5,
+          collabRevision: result.collabRevision,
+        },
+      }]);
+    });
+
+    it('adds exactly one version when the committed document matches the latest snapshot', async () => {
+      const doc = docDb.get('doc-1');
+      doc.contentAst = { content: doc.contentAst.content, type: 'doc' };
+
       const result = await versionService.restoreVersion('doc-1', '1', 'user-1');
 
-      // 1. Must auto-backup V4 and produce V5
-      expect(result.newVersion).toBe(5);
-      expect(result.collabRevision).toBeDefined();
-
-      // 2. Document table must be overwritten with V1 content and V5 currentVersion
-      const restoredDoc = docDb.get('doc-1');
-      expect(restoredDoc.currentVersion).toBe(5);
-      expect(restoredDoc.contentMd).toBe('Header\nInitial text line 1\nCommon footer');
-
-      // 3. Historical snapshots must NOT decrease; auto-backup V4 + restored V5 added
-      expect(versionDb.size).toBe(5);
-      const v5Snapshot = versionDb.get('doc-1_5');
-      expect(v5Snapshot).toBeDefined();
-      expect(v5Snapshot.versionNum).toBe(5);
-      expect(v5Snapshot.changeNote).toContain('回滚自历史版本 V1');
-
-      // 4. Redis reset signal must be published
-      expect(publishedEvents).toHaveLength(1);
-      expect(publishedEvents[0].channel).toBe('channel:doc:reset');
-      expect(publishedEvents[0].message.type).toBe('VERSION_RESTORED_RESET');
-      expect(publishedEvents[0].message.newVersion).toBe(5);
+      expect(result.newVersion).toBe(2);
+      expect([...versionDb.values()].map((version) => version.versionNum)).toEqual([1, 2]);
+      expect(versionDb.get('doc-1_2').changeNote).toBe('回滚自历史版本 V1');
     });
 
     it('rejects rollback if document is locked by another user with 403 Forbidden', async () => {
@@ -314,6 +361,12 @@ describe('Task-18: Version Snapshot, Myers Diff & Forward Rollback (rollback.spe
       mockPrisma.documentAcl.findUnique.mockResolvedValue({ permission: 'READ' });
       await expect(versionService.getVersions('doc-1', 'user-editor')).rejects.toThrow(ForbiddenException);
       await expect(versionService.restoreVersion('doc-1', '1', 'user-editor')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('treats malformed version identifiers like 1.5 or Infinity as IDs (404, not 500)', async () => {
+      await expect(versionService.getVersionDetail('doc-1', '1.5', 'user-1')).rejects.toThrow(NotFoundException);
+      await expect(versionService.getVersionDetail('doc-1', 'Infinity', 'user-1')).rejects.toThrow(NotFoundException);
+      await expect(versionService.restoreVersion('doc-1', '9999999999999', 'user-1')).rejects.toThrow(NotFoundException);
     });
   });
 });

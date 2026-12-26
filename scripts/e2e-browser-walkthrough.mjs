@@ -1,402 +1,614 @@
+/**
+ * Start a disposable Noter stack, then run:
+ *   CHROME_PATH=/path/to/chrome E2E_REPORT=/tmp/noter-e2e.json pnpm test:e2e
+ * E2E_BASE_URL defaults to http://127.0.0.1:4173. Tests create synthetic users
+ * and documents; never point at a real instance. E2E_FEATURES=k1,k3 opts into
+ * assertions for those integrated features, not silent capability detection.
+ * E2E_APP_REVISION can record a separately built app's supplied SHA. The
+ * script's checkout SHA does not prove which build the origin actually serves.
+ */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import { networkInterfaces } from "node:os";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { control, element, startBrowser } from "./e2e-browser-driver.mjs";
 
-class CDPClient {
-  constructor(wsUrl) {
-    this.wsUrl = wsUrl;
-    this.ws = null;
-    this.msgId = 1;
-    this.pending = new Map();
-    this.eventListeners = new Map();
-  }
+const q = JSON.stringify;
+const checks = [
+  ["owner_search", "OWNER 从空间 A 搜到空间 B 的共享与自有受限正文"],
+  ["editor_search", "EDITOR 跨空间正文检索命中且不显示受限页，打开后进入空间 B"],
+  ["document_link", "通过实际复制的内部页面链接重新打开并刷新"],
+  ["template_persistence", "从当前模板创建页面、写入手册中的环境编号并刷新"],
+  ["share_link", "从分享弹窗生成外链，核对实际剪贴板、访客阅读及无登录状态"],
+  ["guest_comments", "匿名访客评论、回复、解决、重开并打印 PDF"],
+  ["narrow_sidebar", "窄屏侧栏覆盖画布、内容宽度不变并可关闭"],
+  ["review_state", "浏览器指派维护人并核验不可变版本，门户、检索与阅读页一致", "k1"],
+  ["canonical_link", "K3 从另一空间打开规范链接，验证刷新、前进和后退", "k3"],
+];
+const secrets = new Set();
+const runId = `browser-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
+const features = new Set((process.env.E2E_FEATURES || "").split(",").map((part) => part.trim()).filter(Boolean));
+const report = {
+  schemaVersion: 1,
+  runId,
+  startedAt: new Date().toISOString(),
+  checkout: gitState(),
+  appRevision: /^[0-9a-f]{40}$/i.test(process.env.E2E_APP_REVISION || "") ? process.env.E2E_APP_REVISION : null,
+  origin: null,
+  features: [...features],
+  status: "incomplete",
+  phase: "configuration",
+  checks: checks.map(([id, description, feature]) => ({
+    id, description,
+    status: feature && !features.has(feature) ? "skipped" : "not_run",
+    ...(feature && !features.has(feature) && { reason: `Enable E2E_FEATURES=${feature} to require this check.` }),
+  })),
+  fixtures: {},
+};
 
-  async connect(enablePageDomains = true) {
-    this.ws = new WebSocket(this.wsUrl);
-    await new Promise((resolve, reject) => {
-      this.ws.onopen = resolve;
-      this.ws.onerror = reject;
-    });
-
-    this.ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.id && this.pending.has(data.id)) {
-          const { resolve, reject } = this.pending.get(data.id);
-          this.pending.delete(data.id);
-          if (data.error) {
-            reject(new Error(data.error.message || JSON.stringify(data.error)));
-          } else {
-            resolve(data.result);
-          }
-        } else if (data.method) {
-          const listeners = this.eventListeners.get(data.method) || [];
-          for (const fn of listeners) {
-            fn(data.params);
-          }
-        }
-      } catch (err) {
-        console.error("Error parsing CDP message:", err);
-      }
-    };
-
-    // Enable basic domains
-    if (enablePageDomains) {
-      await this.send("Page.enable");
-      await this.send("Runtime.enable");
-      await this.send("DOM.enable");
-    }
-  }
-
-  send(method, params = {}) {
-    return new Promise((resolve, reject) => {
-      const id = this.msgId++;
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  on(event, handler) {
-    if (!this.eventListeners.has(event)) {
-      this.eventListeners.set(event, []);
-    }
-    this.eventListeners.get(event).push(handler);
-  }
-
-  async evaluate(expression, awaitPromise = true) {
-    const res = await this.send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise,
-    });
-    if (res.exceptionDetails) {
-      throw new Error(`JS Exception: ${res.exceptionDetails.text} (${res.exceptionDetails.exception?.description || ""})`);
-    }
-    return res.result?.value;
-  }
-
-  async waitFor(fnExpr, timeoutMs = 15000, intervalMs = 200) {
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-      try {
-        const val = await this.evaluate(fnExpr);
-        if (val) return val;
-      } catch (e) {
-        // Retry
-      }
-      await new Promise((r) => setTimeout(r, intervalMs));
-    }
-    throw new Error(`Timeout waiting for condition: ${fnExpr}`);
-  }
-
-  async setViewport(width, height, isMobile = false) {
-    await this.send("Emulation.setDeviceMetricsOverride", {
-      width,
-      height,
-      deviceScaleFactor: 1,
-      mobile: isMobile,
-    });
-    await this.evaluate(`window.dispatchEvent(new Event('resize'))`);
-    await new Promise((r) => setTimeout(r, 120));
-  }
-
-  async mouseClick(x, y) {
-    await this.send("Input.dispatchMouseEvent", {
-      type: "mousePressed",
-      x,
-      y,
-      button: "left",
-      clickCount: 1,
-    });
-    await new Promise((r) => setTimeout(r, 30));
-    await this.send("Input.dispatchMouseEvent", {
-      type: "mouseReleased",
-      x,
-      y,
-      button: "left",
-      clickCount: 1,
-    });
-  }
-
-  async doubleClick(x, y) {
-    await this.mouseClick(x, y);
-    await new Promise((r) => setTimeout(r, 50));
-    await this.send("Input.dispatchMouseEvent", {
-      type: "mousePressed",
-      x,
-      y,
-      button: "left",
-      clickCount: 2,
-    });
-    await new Promise((r) => setTimeout(r, 30));
-    await this.send("Input.dispatchMouseEvent", {
-      type: "mouseReleased",
-      x,
-      y,
-      button: "left",
-      clickCount: 2,
-    });
-  }
-
-  close() {
-    if (this.ws) {
-      this.ws.close();
-    }
-  }
-}
-
-const origin = new URL(process.env.E2E_BASE_URL || "http://127.0.0.1:4173").origin;
-const host = new URL(origin).hostname;
-if (!["localhost", "127.0.0.1", "[::1]"].includes(host) && process.env.E2E_ALLOW_REMOTE !== "1") {
-  throw new Error("E2E only uses local services by default. Set E2E_ALLOW_REMOTE=1 for an isolated LAN test instance.");
-}
-
-function chromeExecutable() {
-  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
-  const platformCandidates = {
-    darwin: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-      "/Applications/Chromium.app/Contents/MacOS/Chromium"],
-    win32: [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
-      .filter(Boolean).map((directory) => path.join(directory, "Google", "Chrome", "Application", "chrome.exe")),
-    linux: ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"],
-  };
-  const executable = (platformCandidates[process.platform] || []).find(existsSync);
-  if (!executable) throw new Error("Chrome or Chromium was not found. Set CHROME_PATH to its executable.");
-  return executable;
-}
-
-async function api(route, { method = "GET", token, body, expected = 200 } = {}) {
-  const response = await fetch(`${origin}/api/v1${route}`, {
-    method,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(6000),
-  });
-  const result = await response.json();
-  assert.equal(response.status, expected, `${method} ${route}`);
-  return result.data;
-}
-
-async function run() {
-  const profile = await mkdtemp(path.join(tmpdir(), "noter-chrome-"));
-  let chrome;
-  let cdp;
-  const results = [];
-  const check = async (name, work) => {
-    await work();
-    results.push(name);
-    console.log(`PASS ${name}`);
-  };
-
+function gitState() {
   try {
-    const health = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(5000) });
-    assert.ok(health.ok, "Start a Noter instance with /health, /api and /collab proxy routes first");
-    chrome = spawn(chromeExecutable(), [
-      "--headless", "--no-first-run", "--no-default-browser-check", "--no-proxy-server",
-      "--disable-background-networking", "--remote-debugging-port=0",
-      `--user-data-dir=${profile}`, "about:blank",
-    ], { stdio: "ignore" });
-    let launchError;
-    chrome.once("error", (error) => { launchError = error; });
-    let debugPort;
-    for (let attempt = 0; attempt < 60 && !debugPort; attempt += 1) {
-      if (launchError) throw launchError;
-      if (chrome.exitCode !== null) throw new Error("Chrome exited while starting");
-      const activePort = await readFile(path.join(profile, "DevToolsActivePort"), "utf8").catch(() => null);
-      debugPort = activePort?.split("\n")[0];
-      if (!debugPort) await delay(100);
-    }
-    assert.ok(debugPort, "Chrome did not start its debugger");
-    const debugUrl = `http://127.0.0.1:${debugPort}`;
-    const tab = await (await fetch(`${debugUrl}/json/new?about:blank`, { method: "PUT" })).json();
-    cdp = new CDPClient(tab.webSocketDebuggerUrl);
-    await cdp.connect();
-    await cdp.send("Network.enable");
-    const upgrades = [];
-    cdp.on("Network.webSocketHandshakeResponseReceived", ({ response }) => upgrades.push(response.status));
-    await cdp.setViewport(1280, 800);
-
-    const runId = `browser-${Date.now().toString(36)}`;
-    const email = `${runId}@example.test`;
-    const password = randomBytes(18).toString("hex");
-    const { tokens } = await api("/auth/register", {
-      method: "POST", body: { email, password, username: "浏览器回归" }, expected: 201,
-    });
-    const token = tokens.accessToken;
-    const workspace = await api("/workspaces", {
-      method: "POST", token, body: { name: runId, slug: runId }, expected: 201,
-    });
-
-    const clickable = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
-    const namedButton = (name) => `[...document.querySelectorAll('button')].find(button=>button.innerText.trim()===${JSON.stringify(name)})`;
-    const click = async (target, page = cdp) => {
-      await page.waitFor(`Boolean(${target})`);
-      await page.evaluate(`(${target}).scrollIntoView({block:'nearest'})`);
-      const point = await page.waitFor(`(() => {
-        const button = ${target};
-        if (!button || button.disabled) return null;
-        const { x, y, width, height } = button.getBoundingClientRect();
-        const center = { x: x + width / 2, y: y + height / 2 };
-        return width && height && button.contains(document.elementFromPoint(center.x, center.y)) ? center : null;
-      })()`, 8000, 50);
-      await page.mouseClick(point.x, point.y);
-    };
-    const setInput = async (selector, value, page = cdp) => {
-      await page.evaluate(`(() => {
-        const element = document.querySelector(${JSON.stringify(selector)});
-        element.focus();
-        const type = element.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement;
-        Object.getOwnPropertyDescriptor(type.prototype, 'value').set.call(element, ${JSON.stringify(value)});
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-      })()`);
-    };
-
-    await check("从浏览器登录并打开正确工作空间", async () => {
-      await cdp.send("Page.navigate", { url: origin });
-      await cdp.waitFor('Boolean(document.querySelector("input[type=email]"))');
-      await setInput('input[type=email]', email);
-      await setInput('input[type=password]', password);
-      await click(clickable('form button[type=submit]'));
-      await cdp.waitFor(`document.body.innerText.includes(${JSON.stringify(workspace.name)})`);
-    });
-
-    let created;
-    await check("通过模板建文档并连接协同", async () => {
-      await cdp.send("Page.bringToFront");
-      await cdp.evaluate(`(() => {
-        const button = [...document.querySelectorAll('button')].find(item =>
-          /新建|创建/.test(item.getAttribute('aria-label') || item.title || item.innerText) &&
-          /文稿|知识库|文档|页面/.test(item.getAttribute('aria-label') || item.title || item.innerText));
-        if (!button) throw new Error('找不到新建文稿入口');
-        button.click();
-      })()`);
-      await cdp.waitFor('Boolean(document.querySelector("[role=dialog] select"))');
-      const title = `会议纪要 ${runId}`;
-      await setInput('[role=dialog] input[required]', title);
-      await cdp.evaluate(`(() => {
-        const input = document.querySelector('[role=dialog] select');
-        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'meeting');
-        input.dispatchEvent(new Event('change',{bubbles:true}));
-      })()`);
-      await click(namedButton("创建文稿"));
-      await cdp.waitFor('Boolean(document.querySelector(".tiptap.ProseMirror")?.textContent.includes("后续行动"))');
-      assert.ok(upgrades.includes(101), "The editor did not upgrade to a WebSocket");
-      const tree = await api(`/workspaces/${workspace.id}/tree`, { token });
-      created = tree.find((document) => document.title === title);
-      assert.ok(created?.id, "The saved document did not appear in the workspace tree");
-      const document = await api(`/documents/${created.id}`, { token });
-      assert.match(document.contentMd, /后续行动/);
-    });
-
-    await check("生成分享并在普通 HTTP 下核对剪贴板", async () => {
-      await click(clickable('button[title="分享与访问权限"]'));
-      await cdp.waitFor(`Boolean(${namedButton("生成分享链接")})`);
-      await cdp.evaluate(`(${namedButton("生成分享链接")}).form.requestSubmit()`);
-      await click(namedButton("复制"));
-      const shares = await api(`/documents/${created.id}/shares`, { token });
-      const link = `${origin}/share/${shares[0].shareToken}`;
-      if (!await cdp.evaluate("window.isSecureContext")) {
-        await cdp.waitFor(`Boolean(${namedButton("已复制")})`);
-        await cdp.evaluate(`(() => {
-          const input = document.createElement('textarea');
-          input.id = 'paste-check';
-          document.querySelector('[role=dialog]').append(input);
-          input.focus();
-        })()`);
-        const modifiers = process.platform === "darwin" ? 4 : 2;
-        await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", modifiers,
-          key: "v", code: "KeyV", windowsVirtualKeyCode: 86, commands: ["Paste"] });
-        await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", modifiers, key: "v", code: "KeyV", windowsVirtualKeyCode: 86 });
-        const pasted = await cdp.waitFor('document.getElementById("paste-check").value', 4000, 50);
-        assert.equal(pasted, link);
-      }
-      await click(clickable('button[aria-label="关闭分享设置"]'));
-      const debuggerInfo = await (await fetch(`${debugUrl}/json/version`)).json();
-      const browser = new CDPClient(debuggerInfo.webSocketDebuggerUrl);
-      await browser.connect(false);
-      const { browserContextId } = await browser.send('Target.createBrowserContext');
-      try {
-        const { targetId } = await browser.send('Target.createTarget', { url: link, browserContextId });
-        const guest = new CDPClient(`ws://127.0.0.1:${debugPort}/devtools/page/${targetId}`);
-        try {
-          await guest.connect();
-          await guest.waitFor('document.querySelector("article")?.innerText.includes("后续行动")');
-          assert.equal(await guest.evaluate('localStorage.getItem("syncnote_access_token")'), null);
-
-          const commentShare = await api(`/documents/${created.id}/shares`, {
-            token, method: 'POST', expected: 201, body: { permission: 'COMMENT', allowExport: true },
-          });
-          await guest.send('Page.navigate', { url: `${origin}/share/${commentShare.shareToken}` });
-          await guest.waitFor('Boolean(document.querySelector("input[aria-label=\\"访客昵称\\"]"))');
-          await setInput('input[aria-label="访客昵称"]', '回归访客', guest);
-          await setInput('textarea[aria-label="评论内容"]', '外链评论回归', guest);
-          await click(namedButton('发表评论'), guest);
-          await guest.waitFor('document.body.innerText.includes("外链评论回归")');
-          await click(namedButton('回复'), guest);
-          await setInput('textarea[aria-label="评论内容"]', '外链回复回归', guest);
-          await click(namedButton('发表评论'), guest);
-          await guest.waitFor('document.body.innerText.includes("外链回复回归")');
-          await click(namedButton('标记已解决'), guest);
-          await guest.waitFor(`Boolean(${namedButton('重开评论')})`);
-          await click(namedButton('重开评论'), guest);
-          await guest.waitFor(`Boolean(${namedButton('标记已解决')})`);
-
-          const { data: printed } = await guest.send('Page.printToPDF', { preferCSSPageSize: true });
-          const pdf = Buffer.from(printed, 'base64');
-          assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-');
-          if (process.env.E2E_PRINT_FILE) await writeFile(process.env.E2E_PRINT_FILE, pdf);
-        } finally {
-          guest.close();
-        }
-      } finally {
-        await browser.send('Target.disposeBrowserContext', { browserContextId });
-        browser.close();
-      }
-    });
-
-    await check("窄屏打开侧栏且编辑画布不被挤压", async () => {
-      await cdp.send("Page.bringToFront");
-      await cdp.setViewport(390, 844, true);
-      const sidebar = 'aside.noter-sidebar';
-      await cdp.waitFor(`Boolean(${clickable(sidebar)})`);
-      if (!await cdp.evaluate(`(${clickable(sidebar)}).getAttribute("aria-hidden") === "true"`)) {
-        await click(clickable('button[aria-label="收起侧边栏"]'));
-      }
-      const before = await cdp.evaluate('document.querySelector("#main-content").clientWidth');
-      await click(clickable('button[aria-label="展开侧边栏"]'));
-      await cdp.waitFor(`(${clickable(sidebar)}).getAttribute("aria-hidden") === "false"`);
-      assert.equal(await cdp.evaluate(`getComputedStyle(${clickable(sidebar)}).position`), "fixed");
-      assert.equal(await cdp.evaluate('document.querySelector("#main-content").clientWidth'), before);
-      const backdropPoint = await cdp.waitFor(`(() => {
-        const x = innerWidth - 5;
-        const y = innerHeight / 2;
-        return document.elementFromPoint(x, y)?.matches('.sn-sidebar-backdrop') ? { x, y } : null;
-      })()`);
-      await cdp.mouseClick(backdropPoint.x, backdropPoint.y);
-      await cdp.waitFor(`(${clickable(sidebar)}).getAttribute("aria-hidden") === "true"`);
-    });
-
-    if (process.env.E2E_REPORT) {
-      await writeFile(process.env.E2E_REPORT, JSON.stringify({ origin, checks: results }, null, 2) + "\n");
-    }
-    console.log(`${results.length}/4 browser checks passed`);
-  } finally {
-    cdp?.close();
-    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
-      const finished = new Promise((resolve) => chrome.once("close", resolve));
-      chrome.kill();
-      await Promise.race([finished, delay(2000)]);
-    }
-    await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+    const git = (args) => execFileSync("git", ["--no-optional-locks", ...args], {
+      cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return { sha: git(["rev-parse", "HEAD"]), trackedChanges: Boolean(git(["status", "--porcelain", "--untracked-files=no"])) };
+  } catch {
+    return { sha: null, trackedChanges: null };
   }
 }
 
-await run();
+function redact(message) {
+  let safe = String(message ?? "Unknown failure");
+  for (const secret of secrets) safe = safe.replaceAll(secret, "[redacted]");
+  return safe.replace(/\/(share|session)\/[^\s"'?#)]+/g, "/$1/[redacted]").slice(0, 1000);
+}
+
+function localOrigin() {
+  const url = new URL(process.env.E2E_BASE_URL || "http://127.0.0.1:4173");
+  assert.ok(["http:", "https:"].includes(url.protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    && !url.username && !url.password && !url.search && !url.hash && url.pathname === "/",
+  "E2E_BASE_URL must be the HTTP(S) loopback origin of a disposable Noter instance");
+  return url.origin;
+}
+
+function apiClient(origin) {
+  return async (route, { method = "GET", token, body, expected = 200 } = {}) => {
+    const response = await fetch(`${origin}/api/v1${route}`, {
+      method,
+      headers: {
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...(body !== undefined && { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(6500),
+      redirect: "error",
+    });
+    assert.equal(response.status, expected, `${method} ${route.split("?")[0]}`);
+    return (await response.json()).data;
+  };
+}
+
+async function eventually(predicate, message, timeout = 12000) {
+  const end = Date.now() + timeout;
+  do {
+    const value = await predicate();
+    if (value) return value;
+    await delay(230);
+  } while (Date.now() < end);
+  throw new Error(`Timed out: ${message}`);
+}
+
+const record = async (id, run) => {
+  const check = report.checks.find((item) => item.id === id);
+  if (check.status === "skipped") return;
+  report.phase = id;
+  const started = Date.now();
+  try {
+    check.evidence = await run();
+    check.status = "pass";
+    console.log(`PASS ${check.description}`);
+  } catch (err) {
+    check.status = "fail";
+    check.reason = redact(err.message);
+    throw err;
+  } finally {
+    check.elapsedMs = Date.now() - started;
+  }
+};
+
+async function seed(api) {
+  async function account(role) {
+    const email = `${runId}-${role}@example.test`;
+    const password = randomBytes(18).toString("hex");
+    secrets.add(email).add(password);
+    const { tokens, user } = await api("/auth/register", {
+      method: "POST", body: { email, password, username: `浏览器合成${role}` }, expected: 201,
+    });
+    secrets.add(tokens.accessToken).add(tokens.refreshToken);
+    return { email, password, token: tokens.accessToken, id: user.id, username: user.username };
+  }
+  const owner = await account("owner");
+  const editor = await account("editor");
+  const token = owner.token;
+  async function workspace(suffix, label) {
+    const ws = await api("/workspaces", {
+      method: "POST", token, body: { name: `${label} ${runId}`, slug: `${runId}-${suffix}` }, expected: 201,
+    });
+    report.fixtures[`workspace_${suffix}`] = ws.id;
+    await api(`/workspaces/${ws.id}/members`, {
+      method: "POST", token, body: { email: editor.email, role: "EDITOR" }, expected: 201,
+    });
+    return ws;
+  }
+  const library = await workspace("b", "验收 B · 运行手册");
+  const start = await workspace("a", "验收 A · 新人工作台");
+  const keyword = `noterkey${randomBytes(5).toString("hex")}`;
+  const reuse = `ENV-Q1-${randomBytes(4).toString("hex").toUpperCase()}`;
+  async function doc(workspace, title, text, isRestricted = false) {
+    return api("/documents", {
+      method: "POST", token, expected: 201,
+      body: {
+        workspaceId: workspace.id, title, isRestricted,
+        initialAst: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+      },
+    });
+  }
+  await doc(start, "新人任务入口", "从门户检索正文中的报错关键词。");
+  const manual = await doc(library, "适用手册：开通测试环境", `报错：${keyword}。适用环境编号：${reuse}。`);
+  const privatePage = await doc(library, "受限内部记录（合成）", `内部同词样本：${keyword}。`, true);
+  report.fixtures.manual = manual.id;
+  report.fixtures.restricted = privatePage.id;
+  for (const document of [manual, privatePage]) {
+    await api(`/documents/${document.id}/lock`, {
+      method: "POST", token, expected: 201, body: { reason: "合成验收定稿" },
+    });
+  }
+  const search = (actor) => api(`/search?q=${encodeURIComponent(keyword)}&isLocked=true`, { token: actor.token });
+  // Positive control makes "not shown to EDITOR" meaningful, even with asynchronous indexing.
+  await eventually(async () => {
+    const hits = await search(owner);
+    return [manual, privatePage].every(({ id }) => hits.some((hit) => hit.docId === id));
+  }, "owner's search index contains both synthetic documents");
+  return { owner, editor, start, library, keyword, reuse, manual, privatePage, search };
+}
+
+const switcher = element('button[aria-label="Noter 空间切换"]');
+const editorBody = "#main-content .tiptap.ProseMirror";
+const dialog = '[role="dialog"]';
+const button = (name, scope = "") => control(`${scope ? `${scope} ` : ""}button`, name);
+const contains = (selector, text) => `(${element(selector)})?.innerText.includes(${q(text)})`;
+
+async function switchTo(page, workspace) {
+  await page.waitFor(`Boolean(${switcher})`, "workspace switcher");
+  const selected = `(${switcher})?.title === ${q(workspace.name)}`;
+  if (!await page.evaluate(selected)) {
+    await page.click(switcher, "workspace switcher");
+    const menuItem = element('[role="menuitem"][title=' + q(workspace.name) + ']');
+    await page.click(menuItem, "synthetic workspace menu item");
+  }
+  await page.waitFor(selected, "correct active workspace");
+}
+
+async function login(page, origin, user, workspace) {
+  await page.send("Page.bringToFront");
+  await page.navigate(origin);
+  await page.fill(element('form input[type="email"]'), user.email, "login email");
+  await page.fill(element('form input[type="password"]'), user.password, "login password");
+  await page.click(element('form button[type="submit"]'), "sign in");
+  await switchTo(page, workspace);
+  await page.waitFor(contains("#main-content", "知识库首页"), "workspace portal");
+}
+
+async function searchBody(page, keyword) {
+  const searchButton = `(${button("全局检索知识库", "#main-content")} || ${button("全局检索", "#main-content")})`;
+  await page.click(searchButton, "portal global search");
+  await page.click(button("全部空间", dialog), "all workspace search tab");
+  await page.click(button("筛选", dialog), "open search filters");
+  await page.click(button("仅看已定稿", dialog), "locked documents search filter");
+  await page.fill(element(`${dialog} input[aria-label="搜索知识库"], ${dialog} input[role="combobox"]`), keyword, "search body text");
+}
+
+function searchRow(doc) {
+  return element(`${dialog} [role="option"][data-value="${doc.workspaceId}:${doc.id}"]`);
+}
+
+async function readDocument(page, workspace, title, marker) {
+  await page.waitFor(`(${switcher})?.title === ${q(workspace.name)}`, "workspace containing opened document");
+  await page.waitFor(`document.title.includes(${q(title)}) && ${contains(editorBody, marker)}`, "correct page title and body");
+}
+
+async function assertSingleBodyMarker(page, marker) {
+  const copies = await page.evaluate(`((${element(editorBody)})?.innerText ?? "").split(${q(marker)}).length - 1`);
+  assert.equal(copies, 1, "Reader must show the persisted manual's environment marker exactly once");
+}
+
+async function copyInternalLink(page) {
+  await page.click(button("复制页面链接", "#main-content"), "copy internal page link");
+  await page.waitFor(contains("body", "已复制页面链接"), "internal link copied");
+  return new URL(await page.readClipboard());
+}
+
+function documentLink(origin, doc, canonical = false) {
+  const url = new URL(origin);
+  if (canonical) url.searchParams.set("workspaceId", doc.workspaceId);
+  url.searchParams.set("docId", doc.id);
+  return url.href;
+}
+
+async function openPortal(page, origin, workspace) {
+  const url = new URL(origin);
+  if (features.has("k3")) url.searchParams.set("workspaceId", workspace.id);
+  else url.searchParams.set("view", "dashboard");
+  // In legacy builds the async boot may reapply ?docId= from the last reload.
+  // Use the application's explicit portal route rather than racing a cached reader.
+  await page.navigate(url.href);
+  await switchTo(page, workspace);
+  await page.waitFor(contains("#main-content", "知识库首页"), "workspace portal");
+}
+
+async function main() {
+  assert.ok([...features].every((feature) => ["k1", "k3"].includes(feature)), "Unknown E2E_FEATURES entry");
+  const origin = localOrigin();
+  report.origin = origin;
+  const api = apiClient(origin);
+  report.phase = "health";
+  const health = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(5000), redirect: "error" });
+  assert.ok(health.ok && (await health.json()).data?.status === "ok", "Start an isolated Noter instance with /health, /api and /collab proxy routes");
+
+  report.phase = "browser_startup";
+  let browser;
+  try {
+    browser = await startBrowser();
+    report.browser = browser.version;
+    report.phase = "fixture_setup";
+    const { owner, editor, start, library, keyword, reuse, manual, privatePage, search } = await seed(api);
+    const ownerPage = await browser.newPage();
+    const editorPage = await browser.newPage({ clipboardOrigin: origin });
+    await editorPage.send("Network.enable");
+    const sockets = new Set();
+    let upgradedCount = 0;
+    editorPage.on("Network.webSocketCreated", ({ requestId, url }) => {
+      if (new URL(url).pathname.startsWith("/collab")) sockets.add(requestId);
+    });
+    editorPage.on("Network.webSocketHandshakeResponseReceived", ({ requestId, response }) => {
+      if (response.status === 101 && sockets.has(requestId)) upgradedCount++;
+    });
+
+    await record("owner_search", async () => {
+      await login(ownerPage, origin, owner, start);
+      await searchBody(ownerPage, keyword);
+      for (const doc of [manual, privatePage]) {
+        await ownerPage.waitFor(`(${searchRow(doc)})?.innerText.includes(${q(doc.title)})`, "owner search positive control");
+      }
+      return { role: "OWNER", workspaceId: start.id, resultIds: [manual.id, privatePage.id] };
+    });
+    await record("editor_search", async () => {
+      await login(editorPage, origin, editor, start);
+      await searchBody(editorPage, keyword);
+      const row = searchRow(manual);
+      await editorPage.waitFor(`(${row})?.innerText.includes(${q(manual.title)}) && (${row})?.innerText.includes(${q(library.name)})`,
+        "cross-space result shows the correct page and source space");
+      const hits = await search(editor);
+      assert.ok(hits.some((hit) => hit.docId === manual.id), "Authorized result missing from editor search");
+      assert.ok(!hits.some((hit) => hit.docId === privatePage.id), "Restricted fixture appeared in editor search API");
+      assert.ok(await editorPage.evaluate(`!(${searchRow(privatePage)}) && !(${element(dialog)})?.innerText.includes(${q(privatePage.title)})`),
+        "Restricted fixture appeared in editor search UI");
+      await editorPage.click(row, "shared cross-space search result");
+      await readDocument(editorPage, library, manual.title, reuse);
+      return { role: "EDITOR", fromWorkspaceId: start.id, workspaceId: library.id, documentId: manual.id };
+    });
+    await record("document_link", async () => {
+      const link = await copyInternalLink(editorPage);
+      assert.ok(link.origin === origin && link.pathname === "/" && link.searchParams.get("docId") === manual.id,
+        "Clipboard did not contain the expected internal page URL");
+      await editorPage.navigate(link.href);
+      await readDocument(editorPage, library, manual.title, reuse);
+      await editorPage.reload();
+      await readDocument(editorPage, library, manual.title, reuse);
+      return { workspaceId: library.id, documentId: manual.id, clipboard: true, refreshed: true };
+    });
+    let created;
+    const title = `环境申请纪要 ${runId}`;
+    await record("template_persistence", async () => {
+      await openPortal(editorPage, origin, library);
+      await editorPage.click(button("新建页面", "#main-content"), "open the portal's real creation actions");
+      await editorPage.click(control('[role="menuitem"]', "按模板创建页面"), "open current template picker");
+      const templateTitle = "团队会议纪要";
+      const card = `[...document.querySelectorAll(${q(`${dialog} button[aria-pressed]`)})].find(
+        el => [...el.querySelectorAll('div')].some(title => title.textContent.trim() === ${q(templateTitle)}))`;
+      await editorPage.click(card, "meeting minutes template card");
+      await editorPage.waitFor(`(${card})?.getAttribute('aria-pressed') === 'true'`, "meeting template selected");
+      const titleField = `[...document.querySelectorAll(${q(`${dialog} label`)})]
+        .find(label => label.textContent.trim().startsWith('页面标题'))?.control`;
+      await editorPage.fill(titleField, title, "optional page title");
+      const before = upgradedCount;
+      await editorPage.click(button("使用此模板创建", dialog), "create from selected template");
+      const heading = "三、后续行动待办";
+      await readDocument(editorPage, library, title, heading);
+      await eventually(() => upgradedCount > before, "new document collaboration WebSocket upgraded");
+      const tree = await api(`/workspaces/${library.id}/tree`, { token: editor.token });
+      created = tree.find((item) => item.title === title);
+      assert.ok(created?.id, "Created page is not in the library's tree");
+      report.fixtures.created = created.id;
+      const createdDetail = await api(`/documents/${created.id}`, { token: editor.token });
+      assert.ok(createdDetail.createdBy === editor.id && createdDetail.workspaceId === library.id, "The editor did not create the page in space B");
+
+      const body = element(`${editorBody}[contenteditable="true"]`);
+      if (!await editorPage.evaluate(`Boolean(${body})`)) {
+        await editorPage.click(button("进入编辑模式", "#main-content"), "enter page editing mode");
+      }
+      await editorPage.waitFor(`Boolean(${body})`, "editable document body");
+      // Append to the first template paragraph without selecting/replacing its content.
+      await editorPage.evaluate(`(() => {
+        const body = ${body};
+        const range = document.createRange();
+        range.selectNodeContents(body.querySelector('p'));
+        range.collapse(false);
+        body.focus();
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      })()`);
+      await editorPage.send("Input.insertText", { text: ` 验收引用手册环境 ${reuse}` });
+      const persisted = await eventually(async () => {
+        const doc = await api(`/documents/${created.id}`, { token: editor.token });
+        return doc.contentMd.includes(reuse) && doc;
+      }, "template page content is durable");
+      assert.ok(persisted.contentMd.includes("一、基本信息") && persisted.contentMd.includes(heading),
+        "Saved template page lost headings after the edit");
+      await editorPage.navigate(documentLink(origin, { ...created, workspaceId: library.id }, features.has("k3")));
+      await editorPage.reload();
+      await readDocument(editorPage, library, title, reuse);
+      await editorPage.waitFor(contains(editorBody, heading), "template is intact after reload");
+      return { workspaceId: library.id, documentId: created.id, retainedTemplateHeading: heading, refreshed: true };
+    });
+
+    let guestPage;
+    await record("share_link", async () => {
+      await editorPage.click(element('#main-content button[title="分享与访问权限"]'), "sharing dialog");
+      await editorPage.click(button("生成分享链接", dialog), "generate public share");
+      const copy = button("复制链接", dialog);
+      await editorPage.click(copy, "copy share URL");
+      await editorPage.waitFor(`Boolean(${button("已复制链接", dialog)})`, "share link copied");
+      const link = new URL(await editorPage.readClipboard(dialog));
+      const [share] = await api(`/documents/${created.id}/shares`, { token: editor.token });
+      assert.ok(share?.shareToken, "Share was not created");
+      secrets.add(share.shareToken);
+      const localAddress = Object.values(networkInterfaces()).flat().some(
+        address => address && !address.internal && address.address === link.hostname,
+      );
+      assert.ok(localAddress && link.protocol === new URL(origin).protocol && link.port === new URL(origin).port
+        && link.pathname === `/share/${share.shareToken}` && !link.search && !link.hash,
+        "Clipboard did not contain the expected share URL");
+      await editorPage.click(button("关闭分享设置", dialog), "close sharing dialog");
+      await editorPage.navigate(origin + link.pathname);
+      await editorPage.click(control("header a", "进入编辑"), "open shared page with member edit permissions");
+      await editorPage.waitFor('document.querySelector(".ProseMirror")?.isContentEditable === true',
+        "member can edit the original document");
+      assert.equal(await editorPage.evaluate('new URLSearchParams(location.search).get("docId")'), created.id);
+      guestPage = await browser.newPage();
+      await guestPage.send("Page.bringToFront");
+      await guestPage.navigate(link.href);
+      await guestPage.waitFor(contains("article", reuse), "public reader contains the saved template result");
+      assert.ok(await guestPage.evaluate('localStorage.getItem("syncnote_access_token") === null'), "Guest page unexpectedly has a login");
+      await guestPage.waitFor(`Boolean(${button("登录 / 注册")})`, "guest can sign in from the reader");
+      assert.ok(!await guestPage.evaluate(`Boolean(${control("header a", "进入编辑")})`), "Guest has an edit action");
+      return { documentId: created.id, clipboard: true, guestWithoutLogin: true, memberCanEdit: true };
+    });
+    await record("guest_comments", async () => {
+      const share = await api(`/documents/${created.id}/shares`, {
+        token: editor.token, method: "POST", expected: 201, body: { permission: "COMMENT", allowExport: true },
+      });
+      secrets.add(share.shareToken);
+      await guestPage.navigate(`${origin}/share/${share.shareToken}`);
+      const discussion = 'section[aria-label="分享讨论"]';
+      const field = (name) => `(${control(`${discussion} label`, name)})?.control`;
+      await guestPage.fill(field("访客昵称（可选）"), "合成访客", "visitor display name");
+      await guestPage.fill(field("评论内容"), "外链评论回归", "new public comment");
+      // Browser can see a form before the chapter's discussion load is complete.
+      await guestPage.waitFor(
+        'Boolean(' + button('刷新讨论', discussion) + ') && !(' + button('刷新讨论', discussion) + ').disabled',
+        "the chapter discussion has loaded",
+      );
+      await guestPage.click(button("发表评论", discussion), "publish public comment");
+      try {
+        await guestPage.waitFor(contains(discussion, "外链评论回归"), "new public comment visible");
+      } catch (error) {
+        const state = await guestPage.evaluate(
+          '(() => { const root = document.querySelector(' + q(discussion) + '); '
+            + 'return [Boolean(root), Boolean(root?.querySelector(\'[role="alert"]\')), '
+            + 'Boolean(root?.querySelector(\'[role="status"]\')), root?.querySelector("textarea")?.value.length || 0]; })()',
+        );
+        throw new Error(error.message + ' (discussion/error/loading/draftLength=' + state.join('/') + ')');
+      }
+      await guestPage.click(button("回复", discussion), "reply to public comment");
+      await guestPage.fill(element(`${discussion} input[placeholder="输入回复内容…"]`), "外链回复回归", "public reply");
+      await guestPage.click(button("发送", discussion), "publish public reply");
+      await guestPage.waitFor(contains(discussion, "外链回复回归"), "public reply visible");
+      await guestPage.click(button("标记解决", discussion), "resolve public comment");
+      await guestPage.click(button("重新打开", discussion), "reopen public comment");
+      await guestPage.waitFor(`Boolean(${button("标记解决", discussion)})`, "comment can be resolved again");
+      const { data } = await guestPage.send("Page.printToPDF", { preferCSSPageSize: true });
+      const pdf = Buffer.from(data, "base64");
+      assert.equal(pdf.subarray(0, 5).toString("ascii"), "%PDF-");
+      if (process.env.E2E_PRINT_FILE) await writeFile(process.env.E2E_PRINT_FILE, pdf, { mode: 0o600 });
+      return { documentId: created.id, printedPdfHeader: true };
+    });
+    await record("narrow_sidebar", async () => {
+      await editorPage.send("Page.bringToFront");
+      await editorPage.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      await editorPage.viewport(390, 844, true);
+      const sidebar = element("#noter-left-sidebar");
+      await editorPage.waitFor(`Boolean(${sidebar})`, "responsive sidebar");
+      if (await editorPage.evaluate(`(${sidebar}).getAttribute("aria-hidden") !== "true"`)) {
+        await editorPage.click(button("收起侧边栏", "aside"), "collapse sidebar on mobile");
+      }
+      await editorPage.waitFor(`(${sidebar}).getAttribute("aria-hidden") === "true"`, "initial sidebar is collapsed");
+      const before = await editorPage.evaluate('document.querySelector("#main-content").clientWidth');
+      await editorPage.click(button("展开侧边栏", "#main-content"), "expand sidebar on mobile");
+      await editorPage.waitFor(`(${sidebar}).getAttribute("aria-hidden") === "false"`, "sidebar expanded");
+      assert.equal(await editorPage.evaluate(`getComputedStyle(${sidebar}).position`), "fixed");
+      assert.equal(await editorPage.evaluate('document.querySelector("#main-content").clientWidth'), before);
+      const backdrop = await editorPage.waitFor(`(() => {
+        const x = innerWidth - 5, y = innerHeight / 2;
+        return document.elementFromPoint(x, y)?.matches('.sn-sidebar-backdrop') ? { x, y } : null;
+      })()`, "sidebar backdrop");
+      await editorPage.mouseClick(backdrop.x, backdrop.y);
+      await editorPage.waitFor(`(${sidebar}).getAttribute("aria-hidden") === "true"`, "backdrop closed sidebar");
+      const widths = [[320, 568], [390, 844], [844, 390]];
+      for (const [width, height] of widths) {
+        await editorPage.viewport(width, height, true);
+        await editorPage.waitFor(`(() => {
+          const bar = document.querySelector(".noter-docbar");
+          if (!bar || bar.scrollWidth > bar.clientWidth || document.documentElement.scrollWidth > innerWidth) return false;
+          const controls = Array.from(bar.querySelectorAll("button")).filter(button => button.offsetWidth);
+          return controls.some(button => button.getAttribute("aria-label") === "展开侧边栏") &&
+            controls.every(button => {
+              const box = button.getBoundingClientRect();
+              return box.left >= 0 && box.right <= innerWidth &&
+                button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+            });
+        })()`, `touch controls are reachable at ${width}x${height}`);
+        if (width === 320) {
+          await editorPage.click(button("更多文稿操作", "#main-content"), "mobile document actions");
+          await editorPage.click(control('[role="menuitem"]', "文档附件资产"), "open attachments from compact menu");
+          await editorPage.click(button("关闭文档附件"), "close mobile attachments");
+          await editorPage.click(button("展开侧边栏", "#main-content"), "open compact navigation");
+          await editorPage.click(button("收起侧边栏", "aside"), "close compact navigation");
+        }
+      }
+      await editorPage.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await editorPage.viewport(1280, 800);
+      return { viewport: "390x844", contentWidth: before, touchViewports: widths };
+    });
+
+    await record("review_state", async () => {
+      const route = `/documents/${manual.id}/knowledge-review`;
+      const auth = { token: owner.token };
+      const panel = "section[aria-labelledby]";
+      const summary = control(`${panel} summary`, "管理维护与核验");
+      const heading = control(`${panel} h2`, "知识核验");
+      assert.equal((await api(route, auth)).knowledgeReview.status, "UNVERIFIED");
+      await ownerPage.send("Page.bringToFront");
+      await ownerPage.click(searchRow(manual), "owner opens unverified source document");
+      await readDocument(ownerPage, library, manual.title, reuse);
+      await ownerPage.waitFor(`(${heading})?.closest('section')?.innerText.includes("未核验")`, "UNVERIFIED in reader");
+      await ownerPage.click(summary, "review management");
+      await ownerPage.click(element(`${panel} button[aria-label="指派维护人"]`), "open maintainer list");
+      await ownerPage.click(control('[role="option"]', owner.username), "choose eligible owner");
+      await ownerPage.click(button("保存维护人", panel), "save maintainer selection");
+      await ownerPage.waitFor(`(${heading})?.closest('section')?.innerText.includes("维护人设置已保存")`, "maintainer saved in the reader");
+      const { reviewableSnapshotId, knowledgeReview } = await api(route, auth);
+      assert.equal(knowledgeReview.maintainerId, owner.id, "Selected owner is the saved maintainer");
+      assert.ok(reviewableSnapshotId, "No matching persisted snapshot is eligible for review");
+      await ownerPage.click(button("确认仍有效（90 天）", panel), "confirm saved snapshot is still valid");
+      await ownerPage.waitFor(`(${heading})?.closest('section')?.innerText.includes("已核验")`, "owner reader is VERIFIED");
+      const editorReview = await api(route, { token: editor.token });
+      assert.equal(editorReview.knowledgeReview.status, "VERIFIED");
+      assert.equal(editorReview.canRecordReview, false, "Editor without maintainer assignment cannot record a review");
+
+      const verifiedReader = `(${heading})?.closest('section')?.innerText.includes("已核验")`;
+      const coldReader = await browser.newPage();
+      await login(coldReader, origin, editor, start);
+      await searchBody(coldReader, keyword);
+      await coldReader.click(searchRow(manual), "verified source in clean editor profile");
+      await readDocument(coldReader, library, manual.title, reuse);
+      await coldReader.waitFor(verifiedReader, "verified status in a clean reader");
+      await assertSingleBodyMarker(coldReader, reuse);
+
+      await editorPage.send("Page.bringToFront");
+      await editorPage.navigate(origin);
+      await switchTo(editorPage, start);
+      await searchBody(editorPage, keyword);
+      const row = searchRow(manual);
+      await editorPage.waitFor(`(${row})?.innerText.includes("已核验")`, "review status is visible in search result");
+      await editorPage.click(row, "verified source document search result");
+      await readDocument(editorPage, library, manual.title, reuse);
+      await editorPage.waitFor(verifiedReader, "review status is visible in editor's reader");
+      await assertSingleBodyMarker(editorPage, reuse);
+      // Use the same context and retained client data so that rejoining cannot hide duplicate Y.js content.
+      await editorPage.reload();
+      await readDocument(editorPage, library, manual.title, reuse);
+      await editorPage.waitFor(verifiedReader, "review status after reloading the same reader");
+      await assertSingleBodyMarker(editorPage, reuse);
+      await openPortal(editorPage, origin, library);
+      const catalog = '#main-content section[aria-label="知识目录"]';
+      const expand = button("浏览知识目录", catalog);
+      const verifiedTab = button("已核验知识", catalog);
+      await editorPage.waitFor(`Boolean(${expand} || (${verifiedTab})?.getClientRects().length)`, "catalog ready");
+      if (await editorPage.evaluate(`Boolean(${expand})`)) {
+        await editorPage.click(expand, "expand knowledge catalog");
+      }
+      await editorPage.click(verifiedTab, "show only verified sources in the knowledge index");
+      await editorPage.waitFor(
+        (` (${verifiedTab})?.getAttribute("aria-pressed") === "true" && ${contains('section[aria-label="知识目录"]', manual.title)} `),
+        "verified source appears in the library portal",
+      );
+      return { documentId: manual.id, snapshotId: reviewableSnapshotId, state: "VERIFIED",
+        recordedVia: "browser", surfaces: ["portal", "search", "reader"], bodyMarkerOccurrences: 1,
+        readerProfiles: ["cold", "previously_opened_and_reloaded"] };
+    });
+    await record("canonical_link", async () => {
+      await editorPage.navigate(origin);
+      await switchTo(editorPage, start);
+      await searchBody(editorPage, keyword);
+      await editorPage.click(searchRow(manual), "cross-space search result");
+      await readDocument(editorPage, library, manual.title, reuse);
+      const matches = `new URLSearchParams(location.search).get('workspaceId') === ${q(library.id)} &&
+        new URLSearchParams(location.search).get('docId') === ${q(manual.id)}`;
+      await editorPage.waitFor(matches, "cross-space result updated the canonical address");
+      const link = await copyInternalLink(editorPage);
+      assert.ok(link.origin === origin && link.pathname === "/" && link.searchParams.get("workspaceId") === library.id &&
+        link.searchParams.get("docId") === manual.id, "Clipboard did not include the canonical destination space and page");
+      // History uses the browser itself, including same-document pushState entries.
+      await editorPage.evaluate("history.back()");
+      await editorPage.waitFor(`!(${matches}) && (${switcher})?.title === ${q(start.name)}`, "Back restores the source workspace");
+      await editorPage.evaluate("history.forward()");
+      await readDocument(editorPage, library, manual.title, reuse);
+      await editorPage.waitFor(matches, "Forward restores the destination URL");
+      await editorPage.reload();
+      await readDocument(editorPage, library, manual.title, reuse);
+      await assertSingleBodyMarker(editorPage, reuse);
+      await editorPage.navigate(origin);
+      await switchTo(editorPage, start);
+      await editorPage.navigate(link.href);
+      await readDocument(editorPage, library, manual.title, reuse);
+      await assertSingleBodyMarker(editorPage, reuse);
+      return { startWorkspaceId: start.id, workspaceId: library.id, documentId: manual.id,
+        canonicalSearchUrl: true, backForward: true, linkFromDifferentActiveWorkspace: true, refreshed: true };
+    });
+    report.phase = "complete";
+    report.status = "pass";
+  } finally {
+    try {
+      await browser?.close();
+    } catch {
+      report.cleanup = "Temporary browser profile could not be removed";
+    }
+  }
+}
+
+try {
+  await main();
+} catch (error) {
+  report.status = report.checks.some((check) => check.status === "fail") ? "fail" : "incomplete";
+  report.failure = { phase: report.phase, reason: redact(error.message) };
+  if (error.startupDiagnostic) report.failure.chromeStartupStderr = error.startupDiagnostic;
+  console.error(`${report.status.toUpperCase()} [${report.phase}]: ${report.failure.reason}`);
+  if (report.failure.chromeStartupStderr) console.error(report.failure.chromeStartupStderr);
+  process.exitCode = 1;
+} finally {
+  report.finishedAt = new Date().toISOString();
+  if (process.env.E2E_REPORT) {
+    try {
+      await writeFile(process.env.E2E_REPORT, JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
+    } catch {
+      console.error("Could not write E2E_REPORT");
+      process.exitCode = 1;
+    }
+  }
+  const required = report.checks.filter((check) => check.status !== "skipped");
+  console.log(`${required.filter((check) => check.status === "pass").length}/${required.length} required browser checks passed`);
+}

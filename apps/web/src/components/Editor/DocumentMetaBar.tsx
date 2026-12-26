@@ -8,13 +8,16 @@ import {
   Unlock,
   ShieldAlert,
   CalendarClock,
+  ChevronRight,
+  Settings2,
   AlertCircle,
 } from 'lucide-react';
 import { TagItem, LockState } from '../../services/knowledgeBaseStore';
-import { isDocReviewDue } from '../Dashboard/dashboardInsights';
+import { isDocReviewDue } from '../KnowledgeReview/knowledgeReviewStatus';
+import { KnowledgeReviewPanel } from '../KnowledgeReview/KnowledgeReviewPanel';
 import { COVER_PLATE_OPTIONS } from './coverPlates';
 import { GEOMETRIC_EMBLEMS, DocEmblemIcon } from './emblems';
-import { Button, Badge, Popover, PopoverTrigger, PopoverContent } from '../ui';
+import { Button, Badge, Popover, PopoverTrigger, PopoverContent, DateTimeField } from '../ui';
 import { cn } from '../../lib/utils';
 
 export function formatReviewAtDate(reviewAt: string | null | undefined): string {
@@ -45,12 +48,19 @@ export interface DocumentMetaBarProps {
   charCount: number;
   isConnected: boolean;
   isSynced: boolean;
+  knowledgeContentChanging?: boolean;
+  knowledgeContentConnecting?: boolean;
+  knowledgeSnapshotKey?: string;
+  canSaveReviewSnapshot?: boolean;
+  knowledgePersistenceEpoch?: number;
   lockState: LockState;
   canUnlock: boolean;
   reviewAt?: string | null;
   workspaceTags: TagItem[];
   attachedTagIds: string[];
   ownerName?: string;
+  workspaceId?: string;
+  /** Space identity is rendered only by the breadcrumb. */
   workspaceName?: string;
   isRestricted?: boolean;
   canViewHistory?: boolean;
@@ -84,15 +94,19 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   isEditorReadOnly,
   canEdit,
   charCount,
-  isConnected,
   isSynced,
+  knowledgeContentChanging = false,
+  knowledgeContentConnecting = false,
+  knowledgeSnapshotKey = '',
+  canSaveReviewSnapshot = false,
+  knowledgePersistenceEpoch = 0,
   lockState,
   canUnlock,
   reviewAt,
   workspaceTags,
   attachedTagIds,
-  ownerName = '当前协作者',
-  workspaceName,
+  ownerName,
+  workspaceId,
   isRestricted = false,
   onUpdateReviewAt,
   onSelectEmoji,
@@ -120,6 +134,7 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   const isReviewOverdue = isDocReviewDue(effectiveReviewAt);
   const canEditReview =
     (canEdit ?? !isEditorReadOnly) && !lockState.isLocked && Boolean(onUpdateReviewAt);
+  const canChangeEmblem = (canEdit ?? !isEditorReadOnly) && !lockState.isLocked;
 
   const attachedTags = workspaceTags.filter((t) => attachedTagIds.includes(t.id));
   const availableTags = workspaceTags.filter((t) => !attachedTagIds.includes(t.id));
@@ -144,212 +159,243 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
   const estimatedMins = Math.max(1, Math.ceil(charCount / 350));
 
   return (
-    <div className="mb-7">
-      {lockState.isLocked && (
-        <div className="mb-5 flex items-center justify-between gap-3 rounded-md border border-accent-border bg-accent-soft px-3.5 py-2.5 text-xs text-ink">
-          <div className="flex min-w-0 items-center gap-2">
-            <Lock size={13} className="shrink-0 text-accent" />
-            <div className="truncate">
-              <span className="font-medium text-accent">已定稿只读</span>
-              <span className="ml-2 text-ink-muted">
-                由 {lockState.lockedByName || '协作者'} 锁定
-                {lockState.lockReason ? ` · ${lockState.lockReason}` : ''}
-              </span>
-            </div>
-          </div>
-          {canUnlock && (
-            <Button variant="outline" size="sm" onClick={onUnlock} className="h-6 px-2 text-[11px]">
-              <Unlock size={11} />
-              <span>解除锁定</span>
-            </Button>
-          )}
-        </div>
-      )}
-
-      {/* Emblem & Typographic Index Strip + Functional Radix Cover Popover */}
-      <div className="mb-4 flex select-none items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+    <div className="noter-doc-heading">
+      <div className="noter-doc-title-row">
+        {!canChangeEmblem ? (
+          <span className="noter-doc-emblem" aria-hidden="true">
+            <DocEmblemIcon icon={docEmoji} size={16} />
+          </span>
+        ) : (
           <Popover open={emblemOpen} onOpenChange={setEmblemOpen}>
             <PopoverTrigger asChild>
               <button
                 type="button"
-                disabled={isEditorReadOnly}
+                aria-label="更换文稿徽章"
                 title="更换文稿徽章"
-                className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-line-strong bg-surface text-ink shadow-ambient transition-all hover:border-accent-border hover:text-accent disabled:cursor-default disabled:opacity-80"
+                className="noter-doc-emblem"
               >
                 <DocEmblemIcon icon={docEmoji} size={16} />
               </button>
             </PopoverTrigger>
-            {!isEditorReadOnly && (
-              <PopoverContent align="start" className="w-64 space-y-2.5">
-                <div className="text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
-                  几何徽章
+            <PopoverContent align="start" className="w-64 space-y-2.5">
+              <div className="text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
+                几何徽章
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {GEOMETRIC_EMBLEMS.map((em) => {
+                  const active = docEmoji === em.value;
+                  return (
+                    <button
+                      key={em.id}
+                      type="button"
+                      aria-label={`选择徽章 ${em.label}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        onSelectEmoji(em.value);
+                        setEmblemOpen(false);
+                      }}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs transition-colors',
+                        active
+                          ? 'border-accent-border bg-accent-soft font-medium text-accent'
+                          : 'border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink',
+                      )}
+                    >
+                      <DocEmblemIcon icon={em.value} size={13} />
+                      <span>{em.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="border-t border-line pt-2">
+                <div className="mb-1.5 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
+                  印记符号
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {GEOMETRIC_EMBLEMS.map((em) => {
-                    const active = docEmoji === em.value;
+                <div className="grid grid-cols-6 gap-1">
+                  {SYMBOL_OPTIONS.map((sym) => {
+                    const active = docEmoji === sym;
                     return (
-                      <button
-                        key={em.id}
-                        type="button"
-                        onClick={() => {
-                          onSelectEmoji(em.value);
-                          setEmblemOpen(false);
-                        }}
-                        className={cn(
-                          'flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs transition-colors',
-                          active
-                            ? 'border-accent-border bg-accent-soft font-medium text-accent'
-                            : 'border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink',
-                        )}
-                      >
-                        <DocEmblemIcon icon={em.value} size={13} />
-                        <span>{em.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="border-t border-line pt-2">
-                  <div className="mb-1.5 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
-                    印记符号
-                  </div>
-                  <div className="grid grid-cols-6 gap-1">
-                    {SYMBOL_OPTIONS.map((sym) => (
                       <button
                         key={sym}
                         type="button"
+                        aria-label={`选择符号 ${sym}`}
+                        aria-pressed={active}
                         onClick={() => {
                           onSelectEmoji(sym);
                           setEmblemOpen(false);
                         }}
-                        className="font-serif-editorial flex h-7 items-center justify-center rounded-[5px] text-sm text-ink transition-colors hover:bg-hover"
+                        className={cn(
+                          'font-serif-editorial flex h-7 items-center justify-center rounded-[5px] text-sm transition-colors',
+                          active
+                            ? 'bg-accent-soft font-medium text-accent'
+                            : 'text-ink hover:bg-hover',
+                        )}
                       >
                         {sym}
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
-              </PopoverContent>
-            )}
+              </div>
+            </PopoverContent>
           </Popover>
+        )}
 
-          <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-ink-subtle">
-            <span className="font-medium text-ink-muted">
-              {workspaceName || '团队知识库'}
+        <div className="noter-doc-title-stack">
+          {isEditorReadOnly ? (
+            <h1 className="noter-doc-title">{localTitle || '无标题知识页'}</h1>
+          ) : (
+            <textarea
+              ref={titleTextareaRef}
+              rows={1}
+              value={localTitle}
+              aria-label="文档标题"
+              onChange={(e) => {
+                onTitleChange(e.target.value);
+                if (!window.CSS?.supports?.('field-sizing', 'content')) {
+                  e.target.style.height = 'auto';
+                  e.target.style.height = `${e.target.scrollHeight}px`;
+                }
+              }}
+              onFocus={onTitleFocus}
+              onBlur={onTitleBlur}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onTitleEnter();
+                }
+              }}
+              placeholder="无标题知识页"
+              className="noter-doc-title noter-doc-title-input"
+            />
+          )}
+          {isRestricted && (
+            <span className="noter-doc-access">
+              <ShieldAlert size={13} aria-hidden="true" />受限访问
             </span>
-            <span aria-hidden="true">·</span>
-            {lockState.isLocked ? (
-              <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-medium text-accent">
-                <Lock size={10} />
-                <span>权威定稿章节</span>
-              </span>
-            ) : isRestricted ? (
-              <span className="inline-flex items-center gap-1 rounded bg-subtle px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">
-                <ShieldAlert size={10} />
-                <span>受限访问章节</span>
-              </span>
-            ) : (
-              <span>团队共享章节</span>
-            )}
-          </div>
+          )}
         </div>
 
-        {!isEditorReadOnly && !coverGradient && (
+        {!isEditorReadOnly && (
           <Popover open={coverOpen} onOpenChange={setCoverOpen}>
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-[5px] px-2 py-1 text-[11.5px] text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
+                aria-label={coverGradient ? '更换封面' : '添加封面'}
+                title={coverGradient ? '更换封面' : '添加封面'}
+                className="noter-doc-cover-action"
               >
-                <ImageIcon size={12.5} />
-                <span>添加版画封面</span>
+                <ImageIcon size={15} aria-hidden="true" />
+                <span>{coverGradient ? '更换封面' : '添加封面'}</span>
               </button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-80">
+            <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
               <div className="mb-2 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
                 选择版画封面
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {COVER_PLATE_OPTIONS.map((c) => (
-                  <button
-                    key={c.id}
+                {COVER_PLATE_OPTIONS.map((c) => {
+                  const active = coverGradient === c.value;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-label={`选择封面 ${c.name}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        onSelectCover(c.value);
+                        setCoverOpen(false);
+                      }}
+                      style={{ background: c.previewBg }}
+                      className={cn(
+                        'flex h-12 items-end rounded-md border p-1.5 transition-colors hover:border-accent',
+                        active ? 'border-accent ring-1 ring-accent' : 'border-line-strong',
+                      )}
+                    >
+                      <span className="rounded-[4px] border border-line bg-[var(--nt-popover)] px-1.5 py-0.5 text-[10.5px] font-medium text-ink">
+                        {c.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {coverGradient && (
+                <div className="mt-2 border-t border-line pt-2">
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => {
-                      onSelectCover(c.value);
+                      onSelectCover(null);
                       setCoverOpen(false);
                     }}
-                    style={{ background: c.previewBg }}
-                    className="flex h-12 items-end rounded-md border border-line-strong p-1.5 transition-colors hover:border-accent"
                   >
-                    <span className="rounded-[4px] border border-line bg-[var(--nt-popover)] px-1.5 py-0.5 text-[10.5px] font-medium text-ink">
-                      {c.name}
-                    </span>
-                  </button>
-                ))}
-              </div>
+                    <X size={14} aria-hidden="true" />
+                    移除封面
+                  </Button>
+                </div>
+              )}
             </PopoverContent>
           </Popover>
         )}
       </div>
 
-      {/* Editorial Serif Main Title */}
-      <textarea
-        ref={titleTextareaRef}
-        rows={1}
-        value={localTitle}
-        disabled={isEditorReadOnly}
-        onChange={(e) => {
-          onTitleChange(e.target.value);
-          e.target.style.height = 'auto';
-          e.target.style.height = `${e.target.scrollHeight}px`;
-        }}
-        onFocus={onTitleFocus}
-        onBlur={onTitleBlur}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            onTitleEnter();
-          }
-        }}
-        placeholder="无标题知识页"
-        className="font-serif-editorial mb-5 block w-full resize-none overflow-hidden border-none bg-transparent p-0 text-[clamp(26px,3.2vw,36px)] font-semibold leading-[1.24] tracking-[-0.02em] text-ink outline-none placeholder:text-ink-subtle/45 focus:ring-0 [field-sizing:content]"
+      {lockState.isLocked && (
+        <div className="noter-doc-lock" aria-label="定稿锁定章节">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Lock size={14} aria-hidden="true" />已定稿只读
+            </span>
+            {lockState.lockedByName && <span className="text-ink-muted">由 {lockState.lockedByName} 锁定</span>}
+          </div>
+          {canUnlock && (
+            <Button variant="ghost" size="sm" onClick={onUnlock} className="shrink-0">
+              <Unlock size={14} aria-hidden="true" />解除锁定
+            </Button>
+          )}
+        </div>
+      )}
+
+      <KnowledgeReviewPanel
+        key={lockState.docId}
+        docId={lockState.docId}
+        workspaceId={workspaceId}
+        isReading={isEditorReadOnly}
+        contentChanging={knowledgeContentChanging}
+        contentConnecting={knowledgeContentConnecting}
+        canSaveSnapshot={canSaveReviewSnapshot}
+        isLocked={lockState.isLocked}
+        canUnlock={canUnlock}
+        freshnessKey={`${lockState.isLocked}:${lockState.lockedAt ?? ''}:${isSynced}:${isEditorReadOnly}:${knowledgePersistenceEpoch}:${knowledgeSnapshotKey}:${localTitle}`}
       />
 
-      {/* Knowledge Base Colophon Metadata & Governance Shortcuts */}
-      <section
-        aria-label="章节属性与治理入口"
-        className="grid select-none grid-cols-1 gap-x-7 gap-y-2.5 border-y border-line py-3.5 text-xs sm:grid-cols-2"
-      >
-        <div className="flex min-h-[24px] items-center gap-3.5">
-          <span className="w-11 shrink-0 text-[11.5px] text-ink-subtle">状态</span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
-            <span
-              className={cn(
-                'h-1.5 w-1.5 rounded-full',
-                lockState.isLocked
-                  ? 'bg-accent'
-                  : isConnected && isSynced
-                    ? 'bg-status-ready'
-                    : 'bg-status-wip',
-              )}
-            />
-            <span>
-              {lockState.isLocked
-                ? '已定稿归档'
-                : isConnected && isSynced
-                  ? isEditorReadOnly
-                    ? '只读浏览'
-                    : '协同编辑中'
-                  : '草稿 / 本地缓存'}
+      <details className="noter-doc-properties">
+        <summary>
+          <ChevronRight size={14} aria-hidden="true" className="noter-doc-property-chevron" />
+          <Settings2 size={14} aria-hidden="true" />
+          <span>页面属性</span>
+          {!lockState.isLocked && <span className="noter-doc-property-caption">{isEditorReadOnly ? '只读浏览' : '协同编辑'}</span>}
+          {attachedTags.length > 0 && (
+            <span className="noter-doc-property-caption truncate">
+              {attachedTags.slice(0, 2).map((tag) => tag.name).join(' · ')}
+              {attachedTags.length > 2 ? ` +${attachedTags.length - 2}` : ''}
             </span>
-          </span>
-        </div>
-
-        <div className="flex min-h-[24px] items-center gap-3.5">
-          <span className="w-11 shrink-0 text-[11.5px] text-ink-subtle">负责人</span>
-          <span className="truncate font-medium text-ink">{ownerName}</span>
-        </div>
+          )}
+        </summary>
+        <section aria-label="章节属性与治理入口" className="noter-doc-properties-body">
+        {lockState.lockReason && lockState.isLocked && (
+          <div className="flex min-h-[24px] gap-3.5">
+            <span className="w-11 shrink-0 text-ink-muted">定稿备注</span>
+            <span className="min-w-0 break-words">{lockState.lockReason}</span>
+          </div>
+        )}
+        {ownerName && (
+          <div className="flex min-h-[24px] min-w-0 items-center gap-3.5">
+            <span className="w-11 shrink-0 text-xs text-ink-muted">创建者</span>
+            <span className="truncate font-medium text-ink" title={ownerName}>{ownerName}</span>
+          </div>
+        )}
 
         <div className="flex min-h-[24px] items-center gap-3.5">
           <span className="flex w-11 shrink-0 items-center gap-1 text-[11.5px] text-ink-subtle">
@@ -455,34 +501,26 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
           </span>
         </div>
 
-        <div className="flex min-h-[24px] items-center gap-3.5">
-          <span className="flex w-11 shrink-0 items-center gap-1 text-[11.5px] text-ink-subtle">
-            <CalendarClock size={11} />
-            <span>复审</span>
+        {(reviewDateStr || canEditReview) && (
+        <div className="flex min-h-[24px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1.5">
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-muted">
+            <CalendarClock size={13} aria-hidden="true" />
+            <span>文档复审提醒</span>
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             {reviewDateStr ? (
               <Badge
-                variant="neutral"
+                variant={isReviewOverdue ? 'wip' : 'neutral'}
                 className={cn(
                   'gap-1 py-0.5 text-[11px]',
-                  isReviewOverdue
-                    ? 'border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                    : 'border border-line bg-subtle text-ink-muted',
+                  !isReviewOverdue && 'border border-line bg-subtle text-ink-muted',
                 )}
               >
                 {isReviewOverdue && <AlertCircle size={10} />}
-                <span>
-                  {isReviewOverdue
-                    ? `已到复审期 · ${reviewDateStr}`
-                    : `下次复审 · ${reviewDateStr}`}
-                </span>
+                {isReviewOverdue && <span>已到提醒日 · </span>}
+                <time dateTime={effectiveReviewAt ?? undefined}>{reviewDateStr}</time>
               </Badge>
-            ) : (
-              !canEditReview && (
-                <span className="text-[11px] text-ink-subtle">未设定</span>
-              )
-            )}
+            ) : null}
 
             {canEditReview && (
               <Popover open={reviewOpen} onOpenChange={setReviewOpen}>
@@ -492,20 +530,22 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
                     className="inline-flex items-center gap-1 rounded-[4px] border border-dashed border-line px-1.5 py-0.5 text-[11px] text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
                   >
                     <CalendarClock size={10} />
-                    <span>{reviewDateStr ? '调整' : '设置复审'}</span>
+                    <span>{reviewDateStr ? '调整提醒' : '设置提醒'}</span>
                   </button>
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
-                  <div className="text-[11px] font-medium text-ink">设置知识复审到期日</div>
-                  <input
+                  <div className="text-xs font-medium text-ink">设置文档复审提醒</div>
+                  <p className="text-xs text-ink-muted">设置后在文档属性中显示，不会更改此版核验结论或有效期。</p>
+                  <DateTimeField
                     type="date"
-                    aria-label="复审到期日"
+                    size="sm"
                     value={reviewDateStr}
-                    onChange={(event) => {
-                      const nextIso = dateInputToReviewAtIso(event.target.value);
+                    placeholder="选择复审日期"
+                    aria-label="文档复审提醒日期"
+                    onChange={(value) => {
+                      const nextIso = dateInputToReviewAtIso(value);
                       onUpdateReviewAt?.(nextIso);
                     }}
-                    className="nt-input h-8 w-full px-2 text-xs"
                   />
                   <div className="flex flex-wrap items-center gap-1.5">
                     {([30, 90, 180] as const).map((days) => (
@@ -537,8 +577,10 @@ export const DocumentMetaBar: React.FC<DocumentMetaBarProps> = ({
             )}
           </div>
         </div>
+        )}
 
-      </section>
+        </section>
+      </details>
     </div>
   );
 };

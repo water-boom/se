@@ -1536,6 +1536,44 @@ describe('Task-21: MinIO S3 Presigned Upload, SHA-256 Deduplication & Attachment
           } as any),
       ).toThrow(/MINIO_PUBLIC_URL/);
     });
+
+    it('re-checks lock/ACL and cleans up unreferenced objects on failed confirmUpload', async () => {
+      const realBytes = Buffer.from('presigned-bytes!');
+      const expectedSha = createHash('sha256').update(realBytes).digest('hex');
+      const presign = await attachmentService.presignUpload('user-editor', {
+        filename: 'verify.bin',
+        fileSize: realBytes.length,
+        mimeType: 'application/octet-stream',
+        fileSha256: expectedSha,
+        docId: 'doc-1',
+      });
+
+      s3Storage.add(presign.fileKey);
+      mockMinio.inspectObject = jest.fn(async () => ({
+        size: realBytes.length,
+        sha256: '0'.repeat(64),
+      }));
+
+      await expect(
+        attachmentService.confirmUpload('user-editor', {
+          attachmentId: presign.attachmentId,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockMinio.deleteObject).toHaveBeenCalledWith(presign.fileKey);
+
+      s3Storage.add(presign.fileKey);
+      mockMinio.inspectObject = jest.fn(async () => ({
+        size: realBytes.length,
+        sha256: expectedSha,
+      }));
+      documentDb.get('doc-1').isLocked = true;
+      await expect(
+        attachmentService.confirmUpload('user-editor', {
+          attachmentId: presign.attachmentId,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      documentDb.get('doc-1').isLocked = false;
+    });
   });
 });
 

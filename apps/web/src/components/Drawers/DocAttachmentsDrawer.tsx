@@ -4,14 +4,15 @@ import {
   Paperclip,
   Download,
   Trash2,
-  FileText,
   Upload,
-  Image as ImageIcon,
   Loader2,
   Lock,
 } from 'lucide-react';
+import { AttachmentPreview, downloadAttachment } from '../Files/AttachmentPreview';
 import { AttachmentDto } from '@syncnote/shared';
 import { apiClient } from '../../services/apiClient';
+import { teamRequirement, useTeamAvailability } from '../../hooks/useTeamAvailability';
+import { formatApiErrorMessage } from '../../lib/errorMessage';
 import { kbStore } from '../../services/knowledgeBaseStore';
 import { Dialog, DialogClose, DialogDescription, DialogTitle, SheetContent } from '../ui/dialog';
 import { Button, ConfirmDialog } from '../ui';
@@ -44,17 +45,22 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
 }) => {
   const [attachments, setAttachments] = useState<AttachmentDto[]>([]);
   const [loading, setLoading] = useState(false);
+  const [listLoaded, setListLoaded] = useState(false);
+  const [attempt, retry] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [confirmDeleteAtt, setConfirmDeleteAtt] = useState<AttachmentDto | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const isOfflineMode = !kbStore.isOnline();
+  const workspaceId = kbStore.findDoc(docId)?.workspaceId || kbStore.getActiveWorkspace()?.id;
+  const availability = useTeamAvailability(workspaceId);
+  const isOfflineMode = availability !== 'ready';
 
   useEffect(() => {
     if (!isOpen || !docId) return;
-    if (!kbStore.isOnline()) {
+    setListLoaded(false);
+    if (isOfflineMode) {
       setLoading(false);
       setError('');
       setAttachments([]);
@@ -66,28 +72,25 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
     setAttachments([]);
     void apiClient.getDocumentAttachments(docId)
       .then((list) => {
-        if (active) setAttachments(list);
+        if (active) {
+          setAttachments(list);
+          setListLoaded(true);
+        }
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : '加载文档附件失败');
+        if (active) setError(formatApiErrorMessage(err, '文档附件暂不可用'));
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [isOpen, docId, listRevision]);
+  }, [isOpen, docId, listRevision, isOfflineMode, attempt]);
 
   const handleDownload = async (att: AttachmentDto) => {
     setBusyId(att.id);
     setError('');
     try {
-      const { downloadUrl, filename } = await apiClient.getAttachmentDownloadUrl(att.id);
-      const a = document.createElement('a');
-      a.href = downloadUrl;
-      a.download = filename || att.filename;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.click();
+      await downloadAttachment(att);
     } catch (err) {
       setError(err instanceof Error ? err.message : '获取下载链接失败');
     } finally {
@@ -100,7 +103,7 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
   };
 
   const handleUploadFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !docId || !canEdit || isLocked) return;
+    if (!files || files.length === 0 || !docId || isOfflineMode || !canEdit || isLocked) return;
     setUploading(true);
     setError('');
     try {
@@ -108,8 +111,8 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
       for (const file of Array.from(files)) {
         await apiClient.uploadAttachment(file, workspaceId, docId);
       }
-      const list = await apiClient.getDocumentAttachments(docId);
-      setAttachments(list);
+      // Use the same loader so a successful read also recovers an unknown list.
+      retry((n) => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : '上传附件失败，请稍后重试');
     } finally {
@@ -151,7 +154,7 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
             <Paperclip size={16} className="text-[var(--nt-accent)] flex-shrink-0" />
             <div className="min-w-0">
               <DialogTitle className="text-sm font-semibold text-[var(--nt-ink)]">
-                文档附件 ({attachments.length})
+                文档附件{!isOfflineMode && listLoaded ? ` (${attachments.length})` : ''}
               </DialogTitle>
               <DialogDescription className="text-[11px] text-[var(--nt-muted)] truncate">{docTitle}</DialogDescription>
             </div>
@@ -171,67 +174,70 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
           </p>
         )}
 
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--nt-line)] bg-[var(--nt-surface)] px-4 py-2.5 text-xs">
-          {isOfflineMode ? (
-            <span className="flex items-center gap-1.5 text-[11px] text-[var(--nt-muted)]">
-              <Paperclip size={12} className="shrink-0 text-[var(--nt-subtle)]" aria-hidden="true" />
-              <span>当前为本地离线体验模式，启动后端服务后可上传与管理文档附件</span>
-            </span>
-          ) : canEdit && !isLocked ? (
-            <>
-              <span className="text-[11px] text-[var(--nt-muted)]">
-                支持将文档资料、PDF、压缩包或图片直接挂载到当前页面
+        {!isOfflineMode && (
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--nt-line)] bg-[var(--nt-surface)] px-4 py-2.5 text-xs">
+            {canEdit && !isLocked ? (
+              <>
+                <span className="text-[11px] text-[var(--nt-muted)]">
+                  支持将文档资料、PDF、压缩包或图片直接挂载到当前页面
+                </span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  aria-label="选择要上传的附件文件"
+                  className="hidden"
+                  onChange={(e) => void handleUploadFiles(e.target.files)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="accent"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px]"
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2 size={12} className="animate-spin" />
+                      <span>上传中…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={12} />
+                      <span>上传文件</span>
+                    </>
+                  )}
+                </Button>
+              </>
+            ) : (
+              <span className="flex items-center gap-1.5 text-[11px] text-[var(--nt-muted)]">
+                <Lock size={12} className="shrink-0 text-[var(--nt-subtle)]" aria-hidden="true" />
+                <span>
+                  {isLocked ? '当前文档已定稿锁定，附件仅支持下载查看' : '当前为只读权限，仅支持下载附件'}
+                </span>
               </span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                aria-label="选择要上传的附件文件"
-                className="hidden"
-                onChange={(e) => void handleUploadFiles(e.target.files)}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="accent"
-                disabled={uploading}
-                onClick={() => fileInputRef.current?.click()}
-                className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px]"
-              >
-                {uploading ? (
-                  <>
-                    <Loader2 size={12} className="animate-spin" />
-                    <span>上传中…</span>
-                  </>
-                ) : (
-                  <>
-                    <Upload size={12} />
-                    <span>上传文件</span>
-                  </>
-                )}
-              </Button>
-            </>
-          ) : (
-            <span className="flex items-center gap-1.5 text-[11px] text-[var(--nt-muted)]">
-              <Lock size={12} className="shrink-0 text-[var(--nt-subtle)]" aria-hidden="true" />
-              <span>
-                {isLocked ? '当前文档已定稿锁定，附件仅支持下载查看' : '当前为只读权限，仅支持下载附件'}
-              </span>
-            </span>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[var(--nt-canvas)]">
           {isOfflineMode ? (
             <div className="rounded-xl border border-dashed border-[var(--nt-line-strong)] bg-[var(--nt-surface)] px-5 py-10 text-center space-y-2">
               <Paperclip size={20} className="mx-auto text-[var(--nt-subtle)]" aria-hidden="true" />
-              <div className="text-xs font-medium text-[var(--nt-ink)]">本地离线体验模式</div>
+              <div className="text-xs font-medium text-[var(--nt-ink)]">
+                {availability === 'demo' ? '本地离线体验模式' : '附件不可用'}
+              </div>
               <p className="text-[11px] leading-relaxed text-[var(--nt-muted)]">
-                当前为本地离线体验模式，启动后端服务后可上传与管理文档附件
+                {availability === 'demo'
+                  ? '当前为本地离线体验模式，启动后端服务后可上传与管理文档附件'
+                  : teamRequirement(availability, '查看和管理文档附件')}
               </p>
             </div>
           ) : loading ? (
             <div role="status" className="py-12 text-center text-xs text-[var(--nt-subtle)]">正在加载附件...</div>
+          ) : !listLoaded ? (
+            error && <Button variant="outline" size="sm" onClick={() => retry((n) => n + 1)}>重试读取附件</Button>
           ) : attachments.length === 0 ? (
             <div className="py-12 text-center text-xs text-[var(--nt-subtle)]">
               当前文档尚未上传附件{canEdit && !isLocked ? '，点击上方“上传文件”即可添加' : ''}
@@ -243,15 +249,8 @@ export const DocAttachmentsDrawer: React.FC<DocAttachmentsDrawerProps> = ({
                 className="p-3 rounded-xl border border-[var(--nt-line)] bg-[var(--nt-surface)] flex items-center justify-between gap-3 text-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  {att.mimeType?.startsWith('image/') ? (
-                    <ImageIcon size={16} className="text-[var(--nt-accent)] flex-shrink-0" />
-                  ) : (
-                    <FileText size={16} className="text-[var(--nt-accent)] flex-shrink-0" />
-                  )}
                   <div className="min-w-0">
-                    <div className="font-medium text-[var(--nt-ink)] truncate" title={att.filename}>
-                      {att.filename}
-                    </div>
+                    <AttachmentPreview file={att} />
                     <div className="text-[11px] text-[var(--nt-muted)]">
                       {formatBytes(att.fileSize)} · {att.uploaderName || '成员'}
                     </div>

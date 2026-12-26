@@ -28,6 +28,7 @@ import { SearchService } from '../search/search.service';
 import { RedisService } from '../../redis/redis.service';
 import { AuditService } from '../audit/audit.service';
 import { CreateDocumentRequestDto } from './dto/create-document.dto';
+import { DuplicateDocumentRequestDto } from './dto/duplicate-document.dto';
 import { UpdateDocumentTitleRequestDto } from './dto/update-document-title.dto';
 import { MoveDocumentRequestDto } from './dto/move-document.dto';
 import {
@@ -137,6 +138,243 @@ export class DocumentService {
     this.searchService?.syncDocument(createdDoc.id).catch(() => {});
 
     return this.mapToDetailResponse(createdDoc, effectivePermission);
+  }
+
+  /**
+   * 复制单篇文档或整棵可见子树。严格裁剪无权后代，保留图标/封面/标签/受限白名单，并在单事务内生成新版本与协同状态。
+   */
+  async duplicate(
+    docId: string,
+    userId: string,
+    dto: DuplicateDocumentRequestDto = {},
+  ): Promise<DocumentDetailResponse> {
+    const MAX_DUPLICATE_NODES = 100;
+    const includeChildren = Boolean(dto?.includeChildren);
+    const source = await this.prisma.document.findUnique({
+      where: { id: docId },
+    });
+    if (!source || source.isDeleted) {
+      throw new NotFoundException('文档不存在或已被删除');
+    }
+
+    const sourcePerm = await this.permissionGuard.resolveEffectivePermission(source, { userId });
+    if (sourcePerm === DocPermission.NONE) {
+      throw new NotFoundException('文档不存在或已被删除');
+    }
+
+    await this.assertWorkspaceMemberWritable(source.workspaceId, userId);
+
+    const normalizedSourcePath = source.treePath && source.treePath.endsWith('/')
+      ? source.treePath
+      : `${source.treePath || `/${source.id}/`}/`;
+
+    const result = await runInTransaction(this.prisma, async (tx) => {
+      await lockWorkspaceForUpdate(tx, source.workspaceId);
+
+      const latestSource = await tx.document.findUnique({ where: { id: docId } });
+      if (!latestSource || latestSource.isDeleted) {
+        throw new NotFoundException('文档不存在或已被删除');
+      }
+
+      const targetParentId = latestSource.parentId ?? null;
+      const rootNewId = randomUUID();
+      const rootTreePath = await this.resolveCreateTreePath(
+        tx,
+        latestSource.workspaceId,
+        targetParentId,
+        rootNewId,
+        userId,
+      );
+      const rootRank = await this.resolveInitialRank(tx, latestSource.workspaceId, targetParentId);
+
+      const candidates: any[] = [latestSource];
+      if (includeChildren) {
+        const rawDescendants = await tx.document.findMany({
+          where: {
+            workspaceId: latestSource.workspaceId,
+            treePath: { startsWith: normalizedSourcePath },
+            isDeleted: false,
+            id: { not: latestSource.id },
+          },
+          orderBy: [{ treePath: 'asc' }, { rank: 'asc' }],
+        });
+        candidates.push(...rawDescendants);
+      }
+
+      // Breadth/depth-safe filtering: skip unauthorized nodes and any descendant whose parent was skipped.
+      const depthOf = (p: string | null | undefined) => (p || '').split('/').filter(Boolean).length;
+      const sorted = [
+        latestSource,
+        ...candidates.slice(1).sort((a, b) => depthOf(a.treePath) - depthOf(b.treePath)),
+      ];
+
+      const idMap = new Map<string, string>();
+      const pathMap = new Map<string, string>();
+      const nodesToCopy: any[] = [];
+      for (const node of sorted) {
+        if (node.id === latestSource.id) {
+          idMap.set(node.id, rootNewId);
+          pathMap.set(node.id, rootTreePath);
+          nodesToCopy.push(node);
+          continue;
+        }
+        if (!node.parentId || !idMap.has(node.parentId)) {
+          continue;
+        }
+        const perm = await this.permissionGuard.resolveEffectivePermission(
+          node,
+          { userId },
+          undefined,
+          tx,
+        );
+        if (perm === DocPermission.NONE) {
+          continue;
+        }
+        if (nodesToCopy.length >= MAX_DUPLICATE_NODES) {
+          throw new BadRequestException(`单次最多复制 ${MAX_DUPLICATE_NODES} 篇页面，请拆分目录后重试`);
+        }
+        const newId = randomUUID();
+        const parentNewPath = pathMap.get(node.parentId)!;
+        idMap.set(node.id, newId);
+        pathMap.set(node.id, `${parentNewPath}${newId}/`);
+        nodesToCopy.push(node);
+      }
+
+      const sourceIds = nodesToCopy.map((n) => n.id);
+      const allAcls = typeof tx.documentAcl?.findMany === 'function'
+        ? await tx.documentAcl.findMany({
+            where: { docId: { in: sourceIds } },
+            select: { docId: true, userId: true, permission: true },
+          })
+        : [];
+      const aclsByDoc = new Map<string, Array<{ userId: string; permission: string }>>();
+      for (const acl of allAcls || []) {
+        const list = aclsByDoc.get(acl.docId) ?? [];
+        list.push({ userId: acl.userId, permission: acl.permission });
+        aclsByDoc.set(acl.docId, list);
+      }
+
+      const allTags = typeof tx.relDocumentTag?.findMany === 'function'
+        ? await tx.relDocumentTag.findMany({
+            where: { docId: { in: sourceIds } },
+            select: { docId: true, tagId: true },
+          })
+        : [];
+      const tagsByDoc = new Map<string, string[]>();
+      for (const rel of allTags || []) {
+        const list = tagsByDoc.get(rel.docId) ?? [];
+        if (rel.tagId && !list.includes(rel.tagId)) list.push(rel.tagId);
+        tagsByDoc.set(rel.docId, list);
+      }
+
+      let createdRoot: any = null;
+      const createdIds: string[] = [];
+      for (const node of nodesToCopy) {
+        const isRoot = node.id === latestSource.id;
+        const newId = idMap.get(node.id)!;
+        const newParentId = isRoot ? targetParentId : idMap.get(node.parentId)!;
+        const newTreePath = pathMap.get(node.id)!;
+        const newTitle = isRoot
+          ? (dto?.title && dto.title.trim() ? dto.title.trim() : `${node.title || '无标题'} (副本)`)
+          : (node.title || '无标题');
+        const cleanAst = publicDocumentAst(node.contentAst);
+        const contentAst = Object.keys(cleanAst).length > 0 ? cleanAst : { type: 'doc', content: [] };
+        const contentMd = node.contentMd || astToMarkdown(contentAst);
+
+        const created = await tx.document.create({
+          data: {
+            id: newId,
+            workspaceId: node.workspaceId,
+            parentId: newParentId,
+            treePath: newTreePath,
+            rank: isRoot ? rootRank : node.rank,
+            title: newTitle,
+            icon: node.icon ?? null,
+            cover: node.cover ?? null,
+            contentAst,
+            contentMd,
+            currentVersion: 1,
+            isRestricted: Boolean(node.isRestricted),
+            isLocked: false,
+            lockedBy: null,
+            isDeleted: false,
+            createdBy: userId,
+          },
+        });
+        if (isRoot) createdRoot = created;
+        createdIds.push(newId);
+
+        await tx.documentCollabState?.create?.({
+          data: {
+            docId: newId,
+            collabRevision: randomUUID(),
+          },
+        });
+
+        await tx.documentVersion.create({
+          data: {
+            docId: newId,
+            versionNum: 1,
+            title: newTitle,
+            contentAst,
+            contentMd,
+            changeNote: `Duplicated from ${node.id}`,
+            authorId: userId,
+          },
+        });
+
+        if (node.isRestricted) {
+          const entries = [...(aclsByDoc.get(node.id) ?? [])];
+          if (!entries.some((e) => e.userId === userId)) {
+            entries.push({ userId, permission: 'EDIT' });
+          }
+          for (const entry of entries) {
+            await tx.documentAcl.create({
+              data: { docId: newId, userId: entry.userId, permission: entry.permission },
+            });
+          }
+        }
+
+        const tagIds = tagsByDoc.get(node.id) ?? [];
+        for (const tagId of tagIds) {
+          await tx.relDocumentTag?.create?.({
+            data: { docId: newId, tagId },
+          });
+        }
+      }
+
+      return { createdRoot, createdIds };
+    });
+
+    const effectivePermission = await this.permissionGuard.resolveEffectivePermission(
+      result.createdRoot,
+      { userId },
+    );
+
+    await this.auditService
+      ?.recordLog({
+        workspaceId: source.workspaceId,
+        userId,
+        docId: result.createdRoot.id,
+        action: AuditAction.DOC_CREATE,
+        details: {
+          title: result.createdRoot.title,
+          duplicatedFrom: source.id,
+          includeChildren,
+          createdDocIds: result.createdIds,
+        },
+      })
+      ?.catch?.(() => {});
+
+    if (this.searchService) {
+      if (typeof (this.searchService as any).syncDocuments === 'function') {
+        this.searchService.syncDocuments(result.createdIds).catch(() => {});
+      } else {
+        this.searchService.syncDocument(result.createdRoot.id).catch(() => {});
+      }
+    }
+
+    return this.mapToDetailResponse(result.createdRoot, effectivePermission);
   }
 
   private async assertWorkspaceMemberWritable(workspaceId: string, userId: string) {
@@ -611,9 +849,13 @@ export class DocumentService {
         dto,
       );
 
-      // 节点转为受限后，原有外链不能再绕过新的边界
+      const targetInsideRestricted = Boolean(
+        targetParent && (await this.permissionGuard.hasRestrictedBoundary(targetParent, tx)),
+      );
+
+      // 节点转为受限或移入受限子树后，原有外链不能再绕过边界（防止日后移出时休眠外链复活）
       if (
-        (restrictionApplied || freshDoc.isRestricted) &&
+        (restrictionApplied || freshDoc.isRestricted || targetInsideRestricted) &&
         typeof tx.documentShare?.deleteMany === 'function'
       ) {
         await tx.documentShare.deleteMany({
@@ -817,11 +1059,14 @@ export class DocumentService {
       return [];
     }
 
+    const normalizedOldPath = oldTreePath.endsWith('/') ? oldTreePath : `${oldTreePath}/`;
+    const normalizedNewPath = newTreePath.endsWith('/') ? newTreePath : `${newTreePath}/`;
+
     const descendants = await tx.document.findMany({
       where: {
         workspaceId: doc.workspaceId,
         treePath: {
-          startsWith: oldTreePath,
+          startsWith: normalizedOldPath,
         },
         id: {
           not: doc.id,
@@ -833,9 +1078,27 @@ export class DocumentService {
       },
     });
 
+    if (descendants.length === 0) {
+      return [];
+    }
+
+    // Subtree prefix homomorphism: single atomic O(1) SQL round-trip on PostgreSQL.
+    if (typeof tx?.$executeRaw === 'function') {
+      const escapedPrefix = normalizedOldPath.replace(/[\\%_]/g, '\\$&');
+      const likePattern = `${escapedPrefix}%`;
+      await tx.$executeRaw`
+        UPDATE "document"
+        SET "tree_path" = ${normalizedNewPath} || substring("tree_path" FROM ${normalizedOldPath.length + 1}::int)
+        WHERE "workspace_id" = ${doc.workspaceId}
+          AND "id" <> ${doc.id}
+          AND "tree_path" LIKE ${likePattern} ESCAPE '\'
+      `;
+      return descendants.map((d: any) => d.id);
+    }
+
     for (const descendant of descendants) {
-      const suffix = descendant.treePath.slice(oldTreePath.length);
-      const replacedPath = `${newTreePath}${suffix}`;
+      const suffix = descendant.treePath.slice(normalizedOldPath.length);
+      const replacedPath = `${normalizedNewPath}${suffix}`;
       await tx.document.update({
         where: { id: descendant.id },
         data: {
@@ -844,7 +1107,7 @@ export class DocumentService {
       });
     }
 
-    return descendants.map((d) => d.id);
+    return descendants.map((d: any) => d.id);
   }
 
   private mapToDetailResponse(doc: any, permission: DocPermission): DocumentDetailResponse {
@@ -1094,8 +1357,7 @@ export class DocumentService {
 
     if (
       dto.isRestricted &&
-      doc.createdBy === userId &&
-      permission === DocPermission.EDIT &&
+      permission !== DocPermission.OWNER &&
       !normalizedWhitelist.some((entry) => entry.userId === userId)
     ) {
       normalizedWhitelist.push({ userId, permission: 'EDIT' });

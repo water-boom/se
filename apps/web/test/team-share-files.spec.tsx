@@ -169,11 +169,19 @@ describe('Team Management, External Share & File Library UX', () => {
     });
     vi.spyOn(apiClient, 'getToken').mockReturnValue('');
 
+    const offline = renderToStaticMarkup(<StorageQuotaView workspaceId="ws-1" canViewStats canEditFiles />);
+    expect(offline).toContain('共享资料暂不可用');
+    expect(offline).not.toContain('1 GB');
+    expect(offline).not.toContain('上传空间共享资料');
+    vi.spyOn(apiClient, 'getToken').mockReturnValue('team-test-session');
     const viewerHtml = renderToStaticMarkup(
       <StorageQuotaView workspaceId="ws-1" canViewStats={false} canEditFiles={false} />,
     );
     expect(viewerHtml).toContain('团队空间文件资料库');
-    expect(viewerHtml).not.toContain('MinIO 对象存储配额进度');
+    // The initial/unknown result must not pretend the server returned an empty list.
+    expect(viewerHtml).toContain('空间文件清单</div>');
+    expect(viewerHtml).not.toContain('空间文件清单 (0)');
+    expect(viewerHtml).not.toContain('存储空间');
     expect(viewerHtml).not.toContain('上传空间共享资料');
     expect(viewerHtml).toContain('id="workspace-attachments-search"');
     expect(viewerHtml).toContain('全部归属');
@@ -192,7 +200,7 @@ describe('Team Management, External Share & File Library UX', () => {
       <StorageQuotaView workspaceId="ws-1" canViewStats={true} canEditFiles={true} />,
     );
     expect(adminHtml).toContain('存储用量与附件资产');
-    expect(adminHtml).toContain('MinIO 对象存储配额进度');
+    expect(adminHtml).not.toContain('1 GB');
     expect(adminHtml).toContain('上传空间共享资料');
   });
 

@@ -1,13 +1,76 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { ArrowRight, CircleAlert, Compass, Eye, EyeOff, Loader2, Moon, Sun, Users } from 'lucide-react';
 import { UserProfile } from '@syncnote/shared';
+import { isDemoEnabled } from '../config/demo';
+import { formatApiErrorMessage } from '../lib/errorMessage';
 import { apiClient } from '../services/apiClient';
-import { ArrowRight, ArrowUpRight, Compass, Eye, EyeOff } from 'lucide-react';
+import { useTheme } from '../stores/themeStore';
 import { BrandMark } from './BrandMark';
 import { Button, Input } from './ui';
-import { formatApiErrorMessage } from '../lib/errorMessage';
-import { isDemoEnabled } from '../config/demo';
 
-export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserProfile) => void }) {
+function Wordmark() {
+  return (
+    <div className="inline-flex items-center gap-2.5 text-xl font-semibold tracking-tight text-ink">
+      <BrandMark className="h-8 w-8" />
+      <span>Noter</span>
+    </div>
+  );
+}
+
+/** The same three folded planes as the mark, drawn as a ruled, open folio. */
+function IndexFolio() {
+  return (
+    <svg
+      className="block h-auto w-full max-w-[440px]"
+      viewBox="0 0 440 254"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M14 28h412M14 68h412M14 108h412M14 148h412M14 188h412M14 228h412M44 12v232M102 12v232M160 12v232M218 12v232M276 12v232M334 12v232M392 12v232"
+        stroke="var(--nt-line)"
+      />
+      <path
+        d="M40 28h8m-4-4v8m344-4h8m-4-4v8M40 228h8m-4-4v8m344-4h8m-4-4v8"
+        stroke="var(--nt-control)"
+      />
+      <path d="m76 222 86-32 86 43 112-34v-16l-111 33-88-43-85 32v17Z" fill="var(--nt-accent-soft)" />
+      <path d="m74 78 86-34v134l-86 34V78Z" fill="var(--nt-surface)" stroke="var(--nt-line-strong)" />
+      <path d="m160 44 88 47v134l-88-47V44Z" fill="var(--nt-accent-btn)" />
+      <path d="m248 91 112-36v134l-112 36V91Z" fill="var(--nt-surface)" stroke="var(--nt-line-strong)" />
+      <path d="m74 78 9-3.6v134l-9 3.6V78Z" fill="var(--nt-accent)" />
+      <path
+        d="m99 101 39-15m-39 42 46-18m-46 34 46-18m-46 34 37-15m-37 31 46-18m-46 33 25-9"
+        stroke="var(--nt-control)"
+        strokeOpacity=".65"
+        strokeWidth="1.5"
+      />
+      <path
+        d="m177 80 54 29m-54-11 39 21m-39 0 54 29m-54-11 39 21m-39 0 54 29"
+        stroke="white"
+        strokeOpacity=".34"
+        strokeWidth="1.5"
+      />
+      <path d="m269 107 48-15v13l-48 15v-13Z" fill="var(--nt-accent-soft)" />
+      <path
+        d="m269 138 69-22m-69 39 69-22m-69 39 57-18m-57 35 69-22"
+        stroke="var(--nt-control)"
+        strokeOpacity=".65"
+        strokeWidth="1.5"
+      />
+      <path d="m352 57 8-2v26l-8 3V57Z" fill="var(--nt-accent)" />
+    </svg>
+  );
+}
+
+export function AuthScreen({
+  onAuthenticated,
+  context,
+}: {
+  context?: 'invite' | 'share';
+  onAuthenticated: (user: UserProfile, meta?: { isNewAccount?: boolean }) => void;
+}) {
   const [registering, setRegistering] = useState(false);
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -15,6 +78,16 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const modeHeading = useRef<HTMLHeadingElement>(null);
+  const focusHeading = useRef(false);
+  const { resolved, toggle } = useTheme();
+
+  useEffect(() => {
+    if (focusHeading.current) {
+      focusHeading.current = false;
+      modeHeading.current?.focus({ preventScroll: true });
+    }
+  }, [registering]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -26,7 +99,7 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
         ? await apiClient.register(email.trim(), username.trim(), password)
         : await apiClient.login(email.trim(), password);
       setPassword('');
-      onAuthenticated(user);
+      onAuthenticated(user, { isNewAccount: registering });
     } catch (err) {
       setError(formatApiErrorMessage(err, '请求失败，请稍后重试'));
     } finally {
@@ -34,184 +107,180 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserPr
     }
   };
 
+  const switchMode = () => {
+    focusHeading.current = true;
+    setRegistering((previous) => !previous);
+    setError('');
+    setPassword('');
+    setShowPassword(false);
+  };
+
   return (
-    <main className="sn-auth grid min-h-dvh grid-cols-1 bg-canvas text-ink lg:grid-cols-2">
-      {/* Left Architectural Editorial Column */}
-      <aside className="hidden lg:flex flex-col justify-between border-r border-line bg-sidebar px-12 py-11 xl:px-20">
-        <div className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-ink">
-          <BrandMark />
-          <span>Noter</span>
-        </div>
-
-        <div className="my-auto py-8">
-          <p className="font-mono-tabular mb-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-accent">
-            ATELIER KNOWLEDGE STUDIO
-          </p>
-          <h2 className="font-serif-editorial text-[clamp(30px,3.2vw,44px)] font-semibold leading-[1.32] tracking-[-0.02em] text-ink">
-            让每一个想法，
-            <br />
-            都有<span className="text-accent">生长的空间。</span>
-          </h2>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-ink-muted">
-            记录灵感，沉淀体系。在静谧的纸墨空间里，与团队完成真正高效的长期写作与评审。
-          </p>
-
-          {/* Architectural Geometric Plate */}
-          <div className="mt-8 w-full max-w-[300px]" aria-hidden="true">
-            <svg viewBox="0 0 280 150" fill="none" className="w-full">
-              <path d="M0 120 Q 70 70, 140 96 T 280 58" stroke="var(--nt-line-strong)" strokeWidth="1" />
-              <path d="M0 98 Q 85 50, 155 78 T 280 38" stroke="var(--nt-line)" strokeWidth="1" />
-              <rect x="40" y="16" width="168" height="114" rx="8" fill="var(--nt-surface)" stroke="var(--nt-line-strong)" strokeWidth="1" />
-              <rect x="56" y="34" width="64" height="6" rx="3" fill="var(--nt-ink)" opacity="0.82" />
-              <rect x="56" y="48" width="132" height="4" rx="2" fill="var(--nt-line-strong)" />
-              <rect x="56" y="59" width="118" height="4" rx="2" fill="var(--nt-line-strong)" />
-              <rect x="56" y="70" width="96" height="4" rx="2" fill="var(--nt-line-strong)" />
-              <line x1="56" y1="90" x2="192" y2="90" stroke="var(--nt-line)" strokeWidth="1" />
-              <circle cx="62" cy="105" r="3.5" fill="var(--nt-accent)" />
-              <rect x="72" y="102.5" width="52" height="5" rx="2.5" fill="var(--nt-muted)" opacity="0.55" />
-            </svg>
+    <main className="sn-auth min-h-dvh bg-canvas text-ink lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <aside className="hidden flex-col border-r border-line bg-sidebar px-[clamp(2rem,5.2vw,6rem)] py-10 lg:flex">
+        <header className="flex items-center justify-between gap-4 border-b border-line pb-5">
+          <Wordmark />
+          <span className="text-xs font-medium text-ink-muted">团队知识库</span>
+        </header>
+        <div className="flex flex-1 flex-col justify-center self-center py-12">
+          <IndexFolio />
+          <div className="mt-8 border-l-[3px] border-accent pl-4">
+            <p className="text-[clamp(1.5rem,2.2vw,2.125rem)] font-semibold leading-[1.32] tracking-tight text-ink">
+              做过的事，<br />
+              下一位同事找得到。
+            </p>
+            <p className="mt-3 text-sm leading-relaxed text-ink-muted">
+              查阅规范、手册和决策，知道下一步怎么做。
+            </p>
           </div>
         </div>
-
-        <p className="flex items-center gap-2 text-xs text-ink-muted">
-          <span className="h-2 w-2 rounded-full bg-accent ring-4 ring-accent-soft" />
-          <span>100% 本地自托管 · 静谧写作与实时协同</span>
+        <p className="flex items-center gap-2 border-t border-line pt-5 text-xs font-medium text-ink-muted">
+          <Users size={15} aria-hidden="true" />
+          在线文档 · 实时协作
         </p>
       </aside>
 
-      {/* Right Auth Form Column */}
-      <div className="flex items-center justify-center px-6 py-12 sm:px-10">
-        <section className="w-full max-w-[360px]">
-          <div className="mb-8 inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-ink lg:hidden">
-            <BrandMark />
-            <span>Noter</span>
-          </div>
-
-          <h1 className="font-serif-editorial text-3xl font-semibold tracking-tight text-ink">
-            {registering ? '开启你的知识工坊' : '欢迎回到 Noter'}
+      <div className="relative flex min-h-dvh min-w-0 items-center justify-center px-6 pb-10 pt-20 sm:px-10 lg:min-h-0 lg:py-16">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="absolute right-5 top-5 h-11 w-11 sm:right-8 sm:top-8"
+          onClick={toggle}
+          aria-label={resolved === 'dark' ? '切换浅色主题' : '切换深色主题'}
+          title={resolved === 'dark' ? '浅色主题' : '深色主题'}
+        >
+          {resolved === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+        </Button>
+        <section className="w-full max-w-[392px]" aria-labelledby="noter-auth-title">
+          <div className="mb-8 lg:hidden"><Wordmark /></div>
+          <p className="mb-3 flex items-center gap-2 text-xs font-semibold text-accent">
+            <span aria-hidden="true" className="h-0.5 w-4 bg-accent" />
+            {context === 'invite' ? '空间邀请' : context === 'share' ? '共享文档' : '工作空间'}
+          </p>
+          <h1 id="noter-auth-title" ref={modeHeading} tabIndex={-1} className="text-[clamp(1.75rem,2.5vw,2.25rem)] font-semibold leading-tight tracking-tight focus:outline-none">
+            {registering ? '创建个人账号' : '登录 Noter'}
           </h1>
-          <p className="mt-2 mb-7 text-xs leading-relaxed text-ink-muted">
-            {registering
-              ? '创建团队账号，开启协同知识沉淀。'
-              : '登录工作空间，继续未完的写作与评审。'}
+          <p className="mb-7 mt-2.5 text-sm leading-relaxed text-ink-muted">
+            {context === 'invite' ? '登录或创建账号后，查看邀请并确认加入空间。' :
+              context === 'share' ? '登录或创建账号后返回当前分享页。已有编辑权限的成员可进入编辑器。' :
+              registering ? '注册后可通过邀请链接加入已有空间。' : '使用注册时的邮箱和密码。'}
           </p>
 
-          <form onSubmit={submit} className="space-y-4">
-            <label className="block space-y-1.5 text-xs font-medium text-ink">
-              <span>邮箱地址</span>
+          <form onSubmit={submit} className="space-y-4" aria-busy={busy}>
+            <div className="space-y-1.5">
+              <label className="block text-[13px] font-medium" htmlFor="noter-auth-email">邮箱地址</label>
               <Input
+                id="noter-auth-email"
+                name="email"
                 type="email"
-                placeholder="请输入你的工作邮箱"
                 required
-                autoComplete="email"
+                disabled={busy}
+                autoComplete={registering ? 'email' : 'username'}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                className="h-10 px-3.5"
+                className="h-11 px-3 text-base sm:text-sm"
               />
-            </label>
+            </div>
 
             {registering && (
-              <label className="block space-y-1.5 text-xs font-medium text-ink">
-                <span>你的名字</span>
+              <div className="space-y-1.5">
+                <label className="block text-[13px] font-medium" htmlFor="noter-auth-username">显示名称</label>
                 <Input
-                  placeholder="团队中该如何称呼你？"
+                  id="noter-auth-username"
+                  name="username"
                   required
-                  autoComplete="username"
+                  disabled={busy}
+                  autoComplete="nickname"
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
-                  className="h-10 px-3.5"
+                  className="h-11 px-3 text-base sm:text-sm"
                 />
-              </label>
+              </div>
             )}
 
-            <label className="block space-y-1.5 text-xs font-medium text-ink">
-              <span>密码</span>
-              <div className="relative flex items-center">
+            <div className="space-y-1.5">
+              <label className="block text-[13px] font-medium" htmlFor="noter-auth-password">密码</label>
+              <div className="relative">
                 <Input
+                  id="noter-auth-password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder={registering ? '设置至少 8 位密码' : '请输入你的密码'}
                   required
+                  disabled={busy}
                   minLength={registering ? 8 : undefined}
                   autoComplete={registering ? 'new-password' : 'current-password'}
+                  aria-describedby={registering ? 'noter-auth-password-hint' : undefined}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  className="h-10 pl-3.5 pr-10"
+                  className="h-11 pl-3 pr-12 text-base sm:text-sm"
                 />
-                <button
+                <Button
                   type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
+                  variant="ghost"
+                  size="icon"
+                  disabled={busy}
+                  onClick={() => setShowPassword((previous) => !previous)}
                   aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                  aria-pressed={showPassword}
-                  className="absolute right-2 rounded p-1 text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
+                  className="absolute inset-y-0 right-0 h-11 w-11"
                 >
-                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
+                  {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                </Button>
               </div>
-            </label>
+              {registering && <p id="noter-auth-password-hint" className="text-xs text-ink-muted">至少 8 位字符。</p>}
+            </div>
 
             {error && (
-              <p
+              <div
                 role="alert"
-                className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400"
+                className="flex items-start gap-2 rounded-md border border-status-danger/30 bg-status-danger/10 px-3 py-2.5 text-sm leading-relaxed text-status-danger"
               >
-                {error}
-              </p>
+                <CircleAlert size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <p>{error}</p>
+              </div>
             )}
 
-            <Button
-              disabled={busy}
-              variant="default"
-              size="lg"
-              className="mt-2 h-10 w-full"
-              type="submit"
-            >
-              <span>{busy ? '请稍候…' : registering ? '创建账号' : '登录工作空间'}</span>
-              <ArrowRight size={15} />
+            <Button disabled={busy} size="lg" className="h-11 w-full justify-between px-3.5" type="submit">
+              <span>{busy ? (registering ? '正在创建…' : '正在登录…') : (registering ? '创建账号' : '登录工作空间')}</span>
+              {busy ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <ArrowRight size={17} aria-hidden="true" />}
             </Button>
           </form>
 
-          {isDemoEnabled && (
-            <div className="mt-3">
-              <Button
-                type="button"
-                disabled={busy}
-                variant="outline"
-                size="lg"
-                className="h-10 w-full border-line-strong"
-                onClick={() => {
-                  if (busy) return;
-                  const demoUser: UserProfile = {
-                    id: 'user-demo',
-                    username: '体验用户',
-                    email: 'demo@noter.app',
-                    avatarUrl: '/avatars/slate.svg',
-                    createdAt: new Date().toISOString(),
-                  };
-                  onAuthenticated(demoUser);
-                }}
-              >
-                <Compass size={15} className="text-accent" />
-                <span>先逛逛体验空间</span>
-                <ArrowUpRight size={13} className="text-ink-subtle" />
-              </Button>
-            </div>
+          {!context && isDemoEnabled && (
+            <Button
+              type="button"
+              disabled={busy}
+              variant="outline"
+              size="lg"
+              className="mt-3 h-11 w-full justify-start px-3.5"
+              onClick={() => {
+                if (busy) return;
+                const demoUser: UserProfile = {
+                  id: 'user-demo',
+                  username: '体验用户',
+                  email: 'demo@noter.app',
+                  avatarUrl: '/avatars/slate.svg',
+                  createdAt: new Date().toISOString(),
+                };
+                onAuthenticated(demoUser);
+              }}
+            >
+              <Compass size={16} className="text-accent" aria-hidden="true" />
+              <span>先逛逛体验空间</span>
+            </Button>
           )}
 
-          <button
-            type="button"
-            disabled={busy}
-            className="mt-6 block w-full text-center text-xs text-ink-muted transition-colors hover:text-ink disabled:opacity-50"
-            onClick={() => {
-              setRegistering(!registering);
-              setError('');
-              setPassword('');
-            }}
-          >
-            {registering ? '已经有账号？' : '第一次来到这里？'}
-            <span className="ml-1 font-medium text-accent">
+          <div className="mt-6 flex flex-wrap items-center gap-x-2 border-t border-line text-[13px] text-ink-muted">
+            <span>{registering ? '已有账号？' : '还没有账号？'}</span>
+            <button
+              type="button"
+              disabled={busy}
+              className="nt-focus min-h-11 rounded-sm font-medium text-accent hover:text-accent-deep hover:underline disabled:opacity-50"
+              onClick={switchMode}
+            >
               {registering ? '返回登录' : '创建账号'}
-            </span>
-          </button>
+            </button>
+          </div>
         </section>
       </div>
     </main>

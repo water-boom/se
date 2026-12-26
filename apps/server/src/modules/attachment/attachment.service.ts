@@ -838,17 +838,66 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
       return this.toDto(att);
     }
 
+    // 预签名后到确认完成之间可能发生成员移除、撤权或定稿锁定；确认前按当前状态复核。
+    if (att.docId) {
+      const doc = await this.prisma.document.findUnique({
+        where: { id: att.docId },
+      });
+      if (!doc || doc.isDeleted) {
+        throw new NotFoundException('文档记录不存在或已被删除');
+      }
+      const permission = await this.permissionGuard.resolveEffectivePermission(doc, {
+        userId,
+      });
+      if (!isAtLeastEdit(permission)) {
+        throw new ForbiddenException('没有该文档的附件确认权限');
+      }
+      this.permissionGuard.assertUnlocked(doc);
+    } else {
+      const member = await this.prisma.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId: att.workspaceId,
+            userId,
+          },
+        },
+      });
+      if (!member || member.role === UserRole.VIEWER) {
+        throw new ForbiddenException('无权确认该工作空间的附件');
+      }
+    }
+
+    const cleanupRejectedObject = async () => {
+      if (typeof this.minioService?.deleteObject !== 'function') return;
+      const otherActiveCount =
+        typeof this.prisma.attachment?.count === 'function'
+          ? await this.prisma.attachment.count({
+              where: {
+                id: { not: att.id },
+                fileKey: att.fileKey,
+                removedAt: null,
+                status: AttachmentStatus.CONFIRMED,
+              },
+            })
+          : 0;
+      if (otherActiveCount === 0) {
+        await this.minioService.deleteObject(att.fileKey).catch(() => {});
+      }
+    };
+
     if (typeof (this.minioService as any).inspectObject === 'function') {
       const verified = await (this.minioService as any).inspectObject(att.fileKey);
       if (!verified) {
         throw new BadRequestException('附件尚未上传完成，请先完成上传');
       }
       if (verified.size !== Number(att.fileSize) || verified.size > MAX_ATTACHMENT_SIZE_BYTES) {
+        await cleanupRejectedObject();
         throw new BadRequestException('实际文件大小与申报大小不一致或超过 100MB');
       }
       const expectedSha = (att.fileSha256 || '').trim().toLowerCase();
       const actualSha = (verified.sha256 || '').trim().toLowerCase();
       if (expectedSha && actualSha !== expectedSha) {
+        await cleanupRejectedObject();
         throw new BadRequestException('附件实际 SHA-256 校验与申报值不匹配，拒绝确认');
       }
     } else {
@@ -857,6 +906,7 @@ export class AttachmentService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException('附件尚未上传完成，请先完成上传');
       }
       if (stat.size !== Number(att.fileSize) || stat.size > MAX_ATTACHMENT_SIZE_BYTES) {
+        await cleanupRejectedObject();
         throw new BadRequestException('实际文件大小与申报大小不一致或超过 100MB');
       }
     }

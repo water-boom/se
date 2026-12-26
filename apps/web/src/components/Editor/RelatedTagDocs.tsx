@@ -1,38 +1,51 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Lock, Network, Tag as TagIcon } from 'lucide-react';
 import { kbStore } from '../../services/knowledgeBaseStore';
+import type { VisibleDocumentDirectory } from '../../services/sidebarDirectoryProjection';
 import { DocEmblemIcon } from './emblems';
 import { RelatedTagDocItem, findRelatedDocsByTags } from '../Topology/topologyGraph';
 
 export interface RelatedTagDocsProps {
   docId: string;
+  directory?: Pick<VisibleDocumentDirectory, 'docs' | 'tags'>;
   onSelectDoc?: (docId: string) => void;
   onOpenTopology?: () => void;
 }
 
-function getCrossDirectoryRelatedDocs(docId: string): RelatedTagDocItem[] {
-  const candidates = kbStore
-    .getAllDocs()
-    .filter((doc) => doc.id === docId || doc.parentId !== docId);
-  return findRelatedDocsByTags(docId, candidates, kbStore.getTags(), 4);
+export function getCrossDirectoryRelatedDocs(
+  docId: string,
+  directory: Pick<VisibleDocumentDirectory, 'docs' | 'tags'>,
+): RelatedTagDocItem[] {
+  const candidates = directory.docs.filter((doc) => doc.id === docId || doc.parentId !== docId);
+  return findRelatedDocsByTags(docId, candidates, directory.tags, 4);
+}
+
+function getLocalRelatedDocs(docId: string) {
+  return getCrossDirectoryRelatedDocs(docId, { docs: kbStore.getAllDocs(), tags: kbStore.getTags() });
 }
 
 export const RelatedTagDocs: React.FC<RelatedTagDocsProps> = ({
   docId,
+  directory,
   onSelectDoc,
   onOpenTopology,
 }) => {
-  const [related, setRelated] = useState<RelatedTagDocItem[]>(() =>
-    getCrossDirectoryRelatedDocs(docId),
+  const scoped = directory !== undefined;
+  const [localRelated, setLocalRelated] = useState<RelatedTagDocItem[]>(() =>
+    scoped ? [] : getLocalRelatedDocs(docId),
   );
 
   useEffect(() => {
-    const sync = () => {
-      setRelated(getCrossDirectoryRelatedDocs(docId));
-    };
+    if (scoped) return;
+    const sync = () => setLocalRelated(getLocalRelatedDocs(docId));
     sync();
     return kbStore.subscribe(sync);
-  }, [docId]);
+  }, [docId, scoped]);
+
+  const related = useMemo(
+    () => directory ? getCrossDirectoryRelatedDocs(docId, directory) : localRelated,
+    [docId, directory, localRelated],
+  );
 
   if (related.length === 0) return null;
 

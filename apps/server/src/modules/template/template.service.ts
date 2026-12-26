@@ -11,6 +11,7 @@ import {
   UserRole,
   WorkspaceTemplateDto,
 } from '@syncnote/shared';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPermissionGuard } from '../../guards/document-permission.guard';
 import { AuditService } from '../audit/audit.service';
@@ -20,6 +21,18 @@ import {
 } from './dto/template.dto';
 
 const EMPTY_DOC_AST = { type: 'doc', content: [] };
+
+const TEMPLATE_DTO_INCLUDE = {
+  creator: { select: { username: true } },
+  sourceDocument: {
+    select: { id: true, workspaceId: true, isDeleted: true, title: true },
+  },
+} satisfies Prisma.WorkspaceTemplateInclude;
+
+type TemplateWithSource = Prisma.WorkspaceTemplateGetPayload<{
+  include: typeof TEMPLATE_DTO_INCLUDE;
+}>;
+type ReadableSource = NonNullable<WorkspaceTemplateDto['sourceDocument']>;
 
 function toIsoString(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
@@ -69,7 +82,22 @@ export class TemplateService {
     return role === UserRole.EDITOR && templateCreatedBy === userId;
   }
 
-  private toDto(template: any): WorkspaceTemplateDto {
+  private async resolveReadableSource(
+    template: TemplateWithSource,
+    userId: string,
+  ): Promise<ReadableSource | undefined> {
+    const source = template.sourceDocument;
+    if (!source || source.isDeleted || source.workspaceId !== template.workspaceId) return;
+    // Template membership alone grants no access to the source. Check the current
+    // document ACL (including inherited restrictions) before returning even its title.
+    const permission = await this.permissionGuard
+      .resolveEffectivePermission(source.id, { userId })
+      .catch(() => DocPermission.NONE);
+    if (permission === DocPermission.NONE) return;
+    return { id: source.id, title: source.title };
+  }
+
+  private toDto(template: TemplateWithSource, sourceDocument?: ReadableSource): WorkspaceTemplateDto {
     return {
       id: template.id,
       workspaceId: template.workspaceId,
@@ -81,6 +109,7 @@ export class TemplateService {
         (template.contentAst as Record<string, any>) ?? { ...EMPTY_DOC_AST },
       createdBy: template.createdBy,
       creatorName: template.creator?.username ?? null,
+      ...(sourceDocument ? { sourceDocument } : {}),
       createdAt: toIsoString(template.createdAt),
       updatedAt: toIsoString(template.updatedAt),
     };
@@ -93,14 +122,19 @@ export class TemplateService {
     const templates = await this.prisma.workspaceTemplate.findMany({
       where: { workspaceId: wsId },
       orderBy: { updatedAt: 'desc' },
-      include: {
-        creator: {
-          select: { username: true },
-        },
-      },
+      include: TEMPLATE_DTO_INCLUDE,
     });
 
-    return templates.map((t: any) => this.toDto(t));
+    const bySource = new Map<string, Promise<ReadableSource | undefined>>();
+    return Promise.all(templates.map(async (template) => {
+      if (!template.sourceDocumentId) return this.toDto(template);
+      let source = bySource.get(template.sourceDocumentId);
+      if (!source) {
+        source = this.resolveReadableSource(template, userId);
+        bySource.set(template.sourceDocumentId, source);
+      }
+      return this.toDto(template, await source);
+    }));
   }
 
   /** 创建工作空间自定义模板（EDITOR+，支持从可读文档快照内容与图标）。 */
@@ -121,6 +155,7 @@ export class TemplateService {
 
     let contentAst: Record<string, any> = dto.contentAst ?? { ...EMPTY_DOC_AST };
     let icon: string | null = dto.icon !== undefined ? dto.icon : null;
+    let sourceDocumentId: string | null = null;
 
     if (dto.sourceDocId) {
       const sourceDoc = await this.prisma.document.findUnique({
@@ -138,6 +173,7 @@ export class TemplateService {
         throw new NotFoundException('源文档不存在或无权访问');
       }
 
+      sourceDocumentId = sourceDoc.id;
       contentAst = (sourceDoc.contentAst as Record<string, any>) ?? { ...EMPTY_DOC_AST };
       if (dto.icon === undefined) {
         icon = sourceDoc.icon ?? null;
@@ -153,30 +189,27 @@ export class TemplateService {
         icon,
         contentAst,
         createdBy: userId,
+        sourceDocumentId,
       },
-      include: {
-        creator: {
-          select: { username: true },
-        },
-      },
+      include: TEMPLATE_DTO_INCLUDE,
     });
 
     await this.getAuditRecorder()
       .recordLog({
         workspaceId: wsId,
-        docId: dto.sourceDocId || null,
+        docId: sourceDocumentId,
         userId,
         action: AuditAction.TEMPLATE_CREATE,
         details: {
           templateId: created.id,
           title: created.title,
           category: created.category,
-          ...(dto.sourceDocId ? { sourceDocId: dto.sourceDocId } : {}),
+          ...(sourceDocumentId ? { sourceDocId: sourceDocumentId } : {}),
         },
       })
       .catch(() => {});
 
-    return this.toDto(created);
+    return this.toDto(created, await this.resolveReadableSource(created, userId));
   }
 
   /** 更新工作空间自定义模板（ADMIN/OWNER 或创建该模板的 EDITOR）。 */
@@ -223,11 +256,7 @@ export class TemplateService {
     const updated = await this.prisma.workspaceTemplate.update({
       where: { id: templateId },
       data,
-      include: {
-        creator: {
-          select: { username: true },
-        },
-      },
+      include: TEMPLATE_DTO_INCLUDE,
     });
 
     await this.getAuditRecorder()
@@ -242,7 +271,7 @@ export class TemplateService {
       })
       .catch(() => {});
 
-    return this.toDto(updated);
+    return this.toDto(updated, await this.resolveReadableSource(updated, userId));
   }
 
   /** 删除工作空间自定义模板（ADMIN/OWNER 或创建该模板的 EDITOR）。 */

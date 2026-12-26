@@ -33,6 +33,8 @@ export enum AuditAction {
   DOC_TITLE_UPDATE = 'DOC_TITLE_UPDATE',
   DOC_MOVE = 'DOC_MOVE',
   DOC_LOCK = 'DOC_LOCK',
+  KNOWLEDGE_MAINTAINER_CHANGE = 'KNOWLEDGE_MAINTAINER_CHANGE',
+  KNOWLEDGE_REVIEW_RECORD = 'KNOWLEDGE_REVIEW_RECORD',
   DOC_UNLOCK = 'DOC_UNLOCK',
   DOC_FORCE_UNLOCK = 'DOC_FORCE_UNLOCK',
   DOC_TRASH = 'DOC_TRASH',
@@ -143,6 +145,18 @@ export interface WorkspaceSummary {
   createdAt: string;
 }
 
+export interface WorkspaceInvitation {
+  id: string;
+  role: UserRole.VIEWER | UserRole.EDITOR;
+  expiresAt: string;
+}
+
+export interface InvitationPreview extends WorkspaceInvitation {
+  workspaceName: string;
+  workspaceId: string;
+  alreadyMember: boolean;
+}
+
 export interface WorkspaceMemberDto {
   id: string;
   userId: string;
@@ -160,6 +174,11 @@ export interface AddMemberDto {
 
 export interface UpdateMemberRoleDto {
   role: UserRole;
+}
+
+export interface DuplicateDocumentDto {
+  includeChildren?: boolean;
+  title?: string;
 }
 
 export interface CreateDocumentDto {
@@ -341,11 +360,13 @@ export interface TrashItemDto {
   rank: string;
   title: string;
   isDeleted: boolean;
+  effectivePermission?: DocPermission;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface CreateCommentDto {
+  shareAccessToken?: string;
   content: string;
   parentId?: string | null;
   anchorMarkId?: string | null;
@@ -512,6 +533,8 @@ export interface WorkspaceTemplateDto {
   contentAst: Record<string, any>;
   createdBy: string;
   creatorName?: string | null;
+  /** Original source page, included only when the requesting member can read it now. */
+  sourceDocument?: { id: string; title: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -538,6 +561,8 @@ export interface AttachmentDownloadResponse {
   filename: string;
 }
 
+export type SearchSortOrder = 'relevance' | 'updated_desc' | 'updated_asc';
+
 export interface SearchQueryDto {
   q?: string;
   limit?: number;
@@ -546,6 +571,7 @@ export interface SearchQueryDto {
   createdBy?: string;
   updatedAfter?: string;
   updatedBefore?: string;
+  sort?: SearchSortOrder;
 }
 
 export interface SearchResultItem {

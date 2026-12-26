@@ -403,6 +403,11 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
       }),
     },
     relDocumentTag: {
+      findMany: jest.fn(async ({ where }: any) =>
+        Array.from(mockRelDocumentTags.values())
+          .filter((rel) => (!where?.tagId || rel.tagId === where.tagId) && (!where?.docId || rel.docId === where.docId))
+          .map((rel) => ({ ...rel })),
+      ),
       findUnique: jest.fn(async ({ where }: any) => {
         if (where.docId_tagId) {
           const key = `${where.docId_tagId.docId}_${where.docId_tagId.tagId}`;
@@ -1344,6 +1349,40 @@ describe('Tag, Favorite, and Trash Modules (API-20~34)', () => {
         .send({ tagId: tagInWs2.id });
 
       expect(attachCrossRes.status).toBe(HttpStatus.BAD_REQUEST);
+    });
+
+    it('Edge Cases: Blocks global tag deletion when linked to a locked document', async () => {
+      const { token: ownerToken } = await registerAndLogin('owner-tag-lock@test.com');
+      const ws = (
+        await request(app.getHttpServer())
+          .post('/api/v1/workspaces')
+          .set('Authorization', `Bearer ${ownerToken}`)
+          .send({ name: 'Tag Lock WS', slug: 'tag-lock-ws' })
+      ).body.data;
+      const doc = (
+        await request(app.getHttpServer())
+          .post('/api/v1/documents')
+          .set('Authorization', `Bearer ${ownerToken}`)
+          .send({ workspaceId: ws.id, title: 'Locked Tag Doc' })
+      ).body.data;
+      const tag = (
+        await request(app.getHttpServer())
+          .post(`/api/v1/workspaces/${ws.id}/tags`)
+          .set('Authorization', `Bearer ${ownerToken}`)
+          .send({ name: '冻结标签' })
+      ).body.data;
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/documents/${doc.id}/tags`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ tagId: tag.id })
+        .expect(HttpStatus.CREATED);
+
+      mockDocuments.get(doc.id).isLocked = true;
+      await request(app.getHttpServer())
+        .delete(`/api/v1/tags/${tag.id}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(HttpStatus.FORBIDDEN);
     });
   });
 });

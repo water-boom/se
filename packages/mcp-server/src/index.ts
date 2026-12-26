@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createSyncNoteMcpServer } from './server.js';
@@ -19,11 +20,13 @@ export async function startStdioServer(options: CreateMcpServerOptions = {}): Pr
   return server;
 }
 
-// Auto-run if executed directly via CLI
+// Auto-run if executed directly via CLI (case-insensitive comparison on Windows)
+const normalizeEntry = (p: string) =>
+  process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p);
 if (
   typeof process !== 'undefined' &&
   process.argv[1] &&
-  fileURLToPath(import.meta.url) === process.argv[1]
+  normalizeEntry(fileURLToPath(import.meta.url)) === normalizeEntry(process.argv[1])
 ) {
   startStdioServer().catch((error) => {
     console.error('Failed to start SyncNote MCP server on stdio:', error);

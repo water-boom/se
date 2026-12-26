@@ -1,0 +1,174 @@
+/* Refined pull-cord theme switch: anchored flush beneath the 48px topbar line.
+   A slender brass/slate cord suspends a compact medallion pendant; pulling gives
+   a crisp, restrained elastic bounce without sweeping across reading content. */
+.nt-theme-lamp {
+  --lamp-anchor: #8E8579;
+  --lamp-cord: #A99F91;
+  --lamp-cord-hover: #7D7366;
+  --lamp-medallion-bg: linear-gradient(180deg, #FFFFFF 0%, #F5F1EA 100%);
+  --lamp-medallion-border: rgba(74, 68, 60, 0.22);
+  --lamp-medallion-shadow: 0 2px 6px rgba(25, 25, 24, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --lamp-pendant: #B8422C;
+  --lamp-pendant-fill: rgba(184, 66, 44, 0.14);
+  position: fixed;
+  top: 48px;
+  right: 20px;
+  z-index: 25;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  inline-size: 32px;
+  padding: 0 0 4px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--nt-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nt-theme-lamp--dark {
+  --lamp-anchor: #6F6A5F;
+  --lamp-cord: #8B8373;
+  --lamp-cord-hover: #C2B391;
+  --lamp-medallion-bg: linear-gradient(180deg, #2D2C29 0%, #22211F 100%);
+  --lamp-medallion-border: rgba(232, 211, 164, 0.32);
+  --lamp-medallion-shadow: 0 2px 8px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --lamp-pendant: #E8D3A4;
+  --lamp-pendant-fill: rgba(232, 211, 164, 0.18);
+}
+
+.nt-theme-lamp:focus-visible {
+  outline: none;
+}
+
+.nt-theme-lamp:focus-visible .nt-theme-lamp-pendant {
+  outline: 2px solid var(--nt-focus);
+  outline-offset: 2px;
+}
+
+/* Small rounded ceiling/topbar plate that seats the cord cleanly on the 1px divider. */
+.nt-theme-lamp-anchor {
+  display: block;
+  flex: 0 0 auto;
+  inline-size: 10px;
+  block-size: 3.5px;
+  border-radius: 0 0 4px 4px;
+  background: var(--lamp-anchor);
+  box-shadow: 0 1px 1px rgba(25, 25, 24, 0.12);
+  transition: background-color 180ms ease;
+}
+
+.nt-theme-lamp-cord {
+  display: block;
+  flex: 0 0 auto;
+  inline-size: 1.5px;
+  block-size: 24px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    var(--lamp-anchor) 0%,
+    var(--lamp-cord) 45%,
+    var(--lamp-anchor) 100%
+  );
+  transform-origin: top center;
+  transition: block-size 160ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease;
+}
+
+.nt-theme-lamp-pendant {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--lamp-medallion-border);
+  background: var(--lamp-medallion-bg);
+  box-shadow: var(--lamp-medallion-shadow);
+  color: var(--lamp-pendant);
+  transform-origin: top center;
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    background 220ms ease,
+    color 220ms ease,
+    box-shadow 180ms ease;
+}
+
+/* Tiny eyelet collar connecting the slender cord to the medallion rim. */
+.nt-theme-lamp-pendant::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  inline-size: 4.5px;
+  block-size: 3px;
+  margin-left: -2.25px;
+  border-radius: 2px 2px 0 0;
+  background: var(--lamp-anchor);
+}
+
+.nt-theme-lamp-pendant svg {
+  display: block;
+  fill: var(--lamp-pendant-fill);
+  stroke: currentColor;
+}
+
+.nt-theme-lamp:hover .nt-theme-lamp-cord {
+  block-size: 28px;
+  background: linear-gradient(
+    180deg,
+    var(--lamp-cord-hover) 0%,
+    var(--lamp-cord) 55%,
+    var(--lamp-cord-hover) 100%
+  );
+}
+
+.nt-theme-lamp:hover .nt-theme-lamp-pendant {
+  border-color: var(--nt-accent-border);
+  box-shadow: 0 4px 10px rgba(25, 25, 24, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.nt-theme-lamp--dark:hover .nt-theme-lamp-pendant {
+  border-color: rgba(232, 211, 164, 0.56);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.nt-theme-lamp--pulling .nt-theme-lamp-cord {
+  animation: nt-lamp-cord-pull 540ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.nt-theme-lamp--pulling .nt-theme-lamp-pendant {
+  animation: nt-lamp-pendant-swing 540ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+@keyframes nt-lamp-cord-pull {
+  0% { block-size: 24px; }
+  32% { block-size: 56px; }
+  58% { block-size: 48px; }
+  78% { block-size: 52px; }
+  100% { block-size: 24px; }
+}
+
+@keyframes nt-lamp-pendant-swing {
+  0% { transform: rotate(0deg); }
+  32% { transform: rotate(0deg); }
+  48% { transform: rotate(4deg); }
+  64% { transform: rotate(-3deg); }
+  80% { transform: rotate(1.5deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nt-theme-lamp-anchor,
+  .nt-theme-lamp-cord,
+  .nt-theme-lamp-pendant,
+  .nt-theme-lamp--pulling .nt-theme-lamp-cord,
+  .nt-theme-lamp--pulling .nt-theme-lamp-pendant {
+    animation: none !important;
+    transition: none !important;
+  }
+}

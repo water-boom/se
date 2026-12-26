@@ -8,7 +8,6 @@ import {
   Italic,
   Underline,
   Strikethrough,
-  Highlighter,
   Code,
   SquareCode,
   Quote,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Separator, Tooltip, TooltipTrigger, TooltipContent } from '../ui';
 import { cn } from '../../lib/utils';
+import { HighlightPicker } from './HighlightPicker';
 
 export interface BubbleToolbarProps {
   editor: Editor;
@@ -71,7 +71,7 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
     >
       <div
         role="toolbar"
-        aria-label="划词快速格式工具栏"
+        aria-label="选中文字操作"
         onMouseDown={(e) => e.preventDefault()}
         className="flex items-center gap-0.5"
       >
@@ -105,12 +105,20 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
           <TooltipContent>斜体 (Ctrl+I)</TooltipContent>
         </Tooltip>
 
-            <button type="button" title="下划线" aria-label="下划线"
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
               onClick={() => editor.chain().focus().toggleUnderline().run()}
               aria-pressed={editor.isActive('underline')}
-              className={pillClass(editor.isActive('underline'))}>
+              aria-label="下划线"
+              className={pillClass(editor.isActive('underline'))}
+            >
               <Underline size={14} />
             </button>
+          </TooltipTrigger>
+          <TooltipContent>下划线 (Ctrl+U)</TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -126,20 +134,7 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
           <TooltipContent>删除线</TooltipContent>
         </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={() => (editor.chain().focus() as any).toggleHighlight().run()}
-              aria-pressed={editor.isActive('highlight')}
-              aria-label="朱砂高亮"
-              className={pillClass(editor.isActive('highlight'))}
-            >
-              <Highlighter size={13} />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>朱砂墨晕高亮</TooltipContent>
-        </Tooltip>
+        <HighlightPicker editor={editor} variant="bubble" />
 
         <Tooltip>
           <TooltipTrigger asChild>
@@ -191,7 +186,7 @@ export const BubbleToolbar: React.FC<BubbleToolbarProps> = ({
         <button
           type="button"
           onClick={onStartInlineComment}
-          className="syncnote-comment-btn inline-flex h-7 items-center gap-1.5 rounded-md bg-accent-soft px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent hover:text-white"
+          className="syncnote-comment-btn inline-flex h-7 items-center gap-1.5 rounded-md bg-accent-soft px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent-btn hover:text-white"
           title="引用选区并添加批注"
         >
           <MessageSquare size={12.5} />

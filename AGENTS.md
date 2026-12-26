@@ -52,6 +52,7 @@ pnpm test:smoke
 pnpm --filter @syncnote/server db:generate
 pnpm --filter @syncnote/server db:migrate -- --name <name>   # 改了 schema
 pnpm --filter @syncnote/server db:deploy              # 应用现有迁移
+pnpm --filter @syncnote/server db:starter user@example.org  # 给已有账号导入示例空间
 
 # 开发服务（三个终端分别启动）
 pnpm --filter @syncnote/server dev
@@ -60,7 +61,7 @@ pnpm --filter @syncnote/web dev
 ```
 
 - 格式化用 `pnpm format`（Prettier，会写入文件）。仓库没有配置 ESLint，也没有 `lint` 脚本；不要把格式化或不存在 lint 当质量门禁。
-- `pnpm test:e2e` 使用本机 Chrome 或 Chromium 访问已经启动的同源测试实例，默认地址为 `http://127.0.0.1:4173`。可通过 `E2E_BASE_URL`、`CHROME_PATH` 与 `E2E_REPORT` 指定入口、浏览器和报告路径。
+- `pnpm test:e2e` 使用本机 Chrome 或 Chromium 访问已经启动的同源测试实例，默认地址为 `http://127.0.0.1:4173`。分享走查要求测试实例同时监听可信局域网（`pnpm --filter @syncnote/web preview --host 0.0.0.0`）。可通过 `E2E_BASE_URL`、`CHROME_PATH` 与 `E2E_REPORT` 指定入口、浏览器和报告路径。
 
 ## 3. 工作方式
 

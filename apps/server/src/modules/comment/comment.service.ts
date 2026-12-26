@@ -69,7 +69,7 @@ export class CommentService {
 
     const perm = await this.permissionGuard.resolveEffectivePermission(
       doc,
-      userId ? { userId } : undefined,
+      userId && !liveShare ? { userId } : undefined,
       liveShare?.shareContext,
     );
 

@@ -27,6 +27,7 @@ import { AuditService } from '../audit/audit.service';
 import { RegisterRequestDto } from './dto/register.dto';
 import { LoginRequestDto } from './dto/login.dto';
 import { RefreshTokenRequestDto } from './dto/refresh-token.dto';
+import { StarterService } from '../starter/starter.service';
 import { JwtPayload } from './jwt.strategy';
 
 const BCRYPT_SALT_ROUNDS = 10;
@@ -48,6 +49,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly redis: RedisService,
     @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly starter?: StarterService,
   ) {
     const security = loadAuthSecurityConfig(this.configService);
     this.accessSecret = security.accessSecret;
@@ -83,6 +85,7 @@ export class AuthService {
       },
     });
 
+    await this.starter?.onRegistration(user.id);
     const tokens = await this.generateTokens(user);
     await this.auditService?.recordLog({
       workspaceId: null,
@@ -333,8 +336,23 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      expiresIn: JWT_ACCESS_EXPIRES_IN_S,
+      expiresIn: this.parseExpiresInSeconds(this.accessExpiresIn),
     };
+  }
+
+  private parseExpiresInSeconds(value: string): number {
+    const trimmed = String(value || '').trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : JWT_ACCESS_EXPIRES_IN_S;
+    }
+    const match = /^(\d+)\s*([smhd])$/i.exec(trimmed);
+    if (!match) return JWT_ACCESS_EXPIRES_IN_S;
+    const amount = Number(match[1]);
+    const multipliers: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
+    const unit = multipliers[match[2].toLowerCase()];
+    const total = amount * unit;
+    return Number.isSafeInteger(total) && total > 0 ? total : JWT_ACCESS_EXPIRES_IN_S;
   }
 
   private formatUserProfile(user: User): UserProfile {

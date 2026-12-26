@@ -16,7 +16,7 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 
 ### 1. 无限层级目录树与拓扑防环 (LexoRank Engine)
 - **Base-36 任意插入单调排序**：基于 LexoRank 算法，在任意两个相邻文档之间仅需一次 O(1) 数据库更新即可实现稳定排序，杜绝全表重排锁表风险。
-- **物化路径与拓扑防环**：通过 	reePath 物化路径机制实现严格环路拦截，杜绝父节点被拖入自身后代节点产生孤岛。
+- **物化路径与拓扑防环**：通过 `treePath` 物化路径机制实现严格环路拦截，杜绝父节点被拖入自身后代节点产生孤岛。
 - **回收站孤儿自愈 (Orphan Self-Healing)**：级联软删除；当从回收站恢复孤儿子节点时，若原父节点已不存在，自动提升至空间根目录。
 
 ### 2. Yjs CRDT 毫秒级多端协同与 Awareness
@@ -53,7 +53,7 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 ├── docs/                 # 系统架构设计、需求规格与数据字典文档
 ├── docker-compose.yml    # PostgreSQL, Redis, MinIO, Meilisearch 容器化依赖
 └── pnpm-workspace.yaml   # Monorepo 工作空间依赖配置
-`
+```
 
 ---
 
@@ -61,7 +61,7 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 
 ### 环境准备
 
-安装 Node.js 20 或更高版本、pnpm 9 和 Docker Desktop。启动 Docker Desktop 并确认 Docker 引擎已运行。
+安装 Node.js 20.6 或更高版本（Prisma 脚本使用 `node --env-file`）、pnpm 9 和 Docker Desktop。启动 Docker Desktop 并确认 Docker 引擎已运行。
 
 ### 首次初始化
 
@@ -69,14 +69,19 @@ Noter 是面向团队的协同知识库，支持多级目录、Yjs 实时协同�
 
 ```bash
 # 仅在文件不存在时创建配置，避免覆盖已有配置
+# macOS / Linux / Git Bash:
 [ -f .env ] || cp .env.example .env
+# Windows PowerShell:
+# if (!(Test-Path .env)) { Copy-Item .env.example .env }
+
+# 先安装依赖，再执行环境自检与数据库初始化
+pnpm install
 pnpm preflight
 
 # 启动数据库及其他依赖
 docker compose up -d
 
-# 安装依赖、生成 Prisma 客户端并应用已有数据库迁移
-pnpm install
+# 生成 Prisma 客户端并应用已有数据库迁移
 pnpm --filter @syncnote/server db:generate
 pnpm --filter @syncnote/server db:deploy
 # server 与 collab 都优先读取仓库根目录 .env；不要在子包再复制一份配置
@@ -94,6 +99,22 @@ pnpm run dev
 ```
 
 打开 [http://localhost:5173](http://localhost:5173)，使用自己的账号登录或注册。后端 API 位于 `http://localhost:3000/api/v1`，协同服务位于 `ws://localhost:1234`。
+
+**文档分享与空间邀请**。分享页可直接登录或注册。有内部访问权限的成员可以打开当前章节，具备编辑权限且文档未定稿时可直接进入编辑。可评论的外链支持实名或匿名评论。文档外链不授予空间成员身份。
+
+空间所有者或管理员可在「分享 → 团队权限」或「设置 → 成员与权限」生成只读或编辑邀请，手动发送给受邀人。链接 7 天内一次有效，登录或注册并确认后加入整个空间。链接可以撤销，请勿公开转发。受限页面仍需单独授权。
+
+### 首次使用示例知识库
+
+新账号注册后，可在左上角空间菜单切换 **Noter 使用手册**（8 篇）、**Noter 练习场**（9 篇）和 **技术复习资料**（13 篇，含计算机网络与软件工程）。每个账号拥有独立副本，可直接编辑练习页。定稿页需要先解锁。版本备注里的核验结论仅供教学。
+
+请先确保数据库迁移完成且 MinIO 存储桶已就绪。已有账号或初始化失败时，在仓库根目录运行以下命令，把邮箱换成已注册账号的邮箱。
+
+```bash
+pnpm --filter @syncnote/server db:starter user@example.org
+```
+
+若该账号已拥有任一同名空间或已导入的示例空间，命令会整组跳过。登录和重启不会重建已删除的内容。在根目录 `.env` 中设置 `SEED_STARTER_WORKSPACES=false` 并重启服务，可关闭新账号自动导入。
 
 ### 上传与下载文档附件
 
@@ -117,7 +138,7 @@ pnpm test
 
 应用启动后运行 `pnpm test:smoke` 可使用真实基础设施回归。脚本默认只允许 localhost/127.0.0.1，避免误打公网；在隔离的局域网测试环境可显式设置 `SMOKE_ALLOW_REMOTE=1` 并配合 `SMOKE_API_URL` / `SMOKE_WS_URL`。脚本会创建独立测试账号和工作空间，覆盖 20 客户端协同、定稿锁在断开连接后保持、授权解锁及附件直传下载。测试数据保留用于复查。
 
-在数据库和后端已启动后，可运行 `pnpm --filter @syncnote/web preview --host 127.0.0.1` 提供同源入口，再执行 `pnpm test:e2e` 走查浏览器登录、模板创建、分享、外链评论与移动布局。默认使用本机 Chrome 或 Chromium。可通过 `CHROME_PATH` 指定浏览器路径，并通过 `E2E_REPORT` 保存走查结果。
+在可信的隔离局域网启动测试数据库和后端后，使用未指定公网地址的前端构建，运行 `pnpm --filter @syncnote/web preview --host 0.0.0.0` 提供同源入口，再执行 `pnpm test:e2e` 走查浏览器登录、模板创建、分享、外链评论与移动布局。默认使用本机 Chrome 或 Chromium。可通过 `CHROME_PATH` 指定浏览器路径，并通过 `E2E_REPORT` 保存走查结果。
 
 早期测试记录见 [功能测试与修复报告](docs/archive/功能测试与修复报告.md)。部署服务端 PDF 导出时需保留 `apps/server/assets/fonts/` 字体和许可文件。
 
